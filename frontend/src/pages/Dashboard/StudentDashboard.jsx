@@ -1,0 +1,168 @@
+import { useState, useEffect } from 'react';
+import { Link } from 'react-router-dom';
+import { FaMapMarkedAlt, FaExclamationCircle, FaBookOpen, FaBell } from 'react-icons/fa';
+import axios from 'axios';
+import useAuth from '../../hooks/useAuth';
+
+const StudentDashboard = () => {
+    const [notifications, setNotifications] = useState([]);
+    const [recentNotes, setRecentNotes] = useState([]);
+    const { user } = useAuth();
+
+    useEffect(() => {
+        fetchNotifications();
+        fetchRecentNotes();
+    }, []);
+
+    const fetchNotifications = async () => {
+        try {
+            const res = await axios.get('http://localhost:5001/api/notifications/student');
+            setNotifications(res.data);
+        } catch (error) {
+            console.error('Failed to fetch notifications', error);
+        }
+    };
+
+    const fetchRecentNotes = async () => {
+        try {
+            const res = await axios.get('http://localhost:5001/api/academic/notes');
+            setRecentNotes(res.data.slice(0, 3));
+        } catch (error) {
+            console.error('Failed to fetch notes', error);
+        }
+    };
+
+    return (
+        <div>
+            <h1 className="text-3xl font-bold mb-8">Student Dashboard</h1>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                <Link to="/student/map" className="bg-white p-6 rounded-xl shadow-md hover:shadow-lg transition-shadow border-l-4 border-blue-500">
+                    <div className="flex items-center space-x-4">
+                        <div className="p-3 bg-blue-100 rounded-full text-blue-600">
+                            <FaMapMarkedAlt size={24} />
+                        </div>
+                        <div>
+                            <h3 className="text-xl font-semibold">Campus Map</h3>
+                            <p className="text-gray-500 text-sm">Navigate the university</p>
+                        </div>
+                    </div>
+                </Link>
+
+                <Link to="/student/complaints" className="bg-white p-6 rounded-xl shadow-md hover:shadow-lg transition-shadow border-l-4 border-red-500">
+                    <div className="flex items-center space-x-4">
+                        <div className="p-3 bg-red-100 rounded-full text-red-600">
+                            <FaExclamationCircle size={24} />
+                        </div>
+                        <div>
+                            <h3 className="text-xl font-semibold">Complaints</h3>
+                            <p className="text-gray-500 text-sm">Report issues & track status</p>
+                        </div>
+                    </div>
+                </Link>
+
+                <Link to="/student/academics" className="bg-white p-6 rounded-xl shadow-md hover:shadow-lg transition-shadow border-l-4 border-green-500">
+                    <div className="flex items-center space-x-4">
+                        <div className="p-3 bg-green-100 rounded-full text-green-600">
+                            <FaBookOpen size={24} />
+                        </div>
+                        <div>
+                            <h3 className="text-xl font-semibold">Academics</h3>
+                            <p className="text-gray-500 text-sm">Notes and Syllabus</p>
+                        </div>
+                    </div>
+                </Link>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 mt-12">
+                {/* Academic Resources Card */}
+                <div>
+                    <h2 className="text-2xl font-black mb-6 flex items-center gap-2">
+                        <FaBookOpen className="text-green-500" />
+                        Academic Resources
+                    </h2>
+                    <div className="bg-white rounded-[32px] shadow-xl shadow-gray-200/50 overflow-hidden border border-gray-100 flex flex-col h-[400px]">
+                        {recentNotes.length === 0 ? (
+                            <div className="flex-1 flex flex-col items-center justify-center p-8 text-center">
+                                <div className="p-4 bg-gray-50 text-gray-200 rounded-2xl mb-4">
+                                    <FaBookOpen size={48} />
+                                </div>
+                                <h3 className="text-lg font-bold text-gray-400">No resources available</h3>
+                                <p className="text-gray-400 text-sm mt-1">Check back later for class notes.</p>
+                            </div>
+                        ) : (
+                            <div className="flex-1 divide-y divide-gray-50 overflow-y-auto">
+                                {recentNotes.map(note => (
+                                    <div key={note._id} className="p-6 hover:bg-gray-50 transition-colors group">
+                                        <div className="flex items-start justify-between">
+                                            <div>
+                                                <span className="px-2 py-0.5 bg-green-50 text-green-600 text-[10px] font-black uppercase tracking-widest rounded-md mb-2 inline-block">
+                                                    {note.subject}
+                                                </span>
+                                                <h3 className="font-bold text-gray-900 group-hover:text-blue-600 transition-colors line-clamp-1">{note.title}</h3>
+                                                <p className="text-gray-500 text-xs mt-1">By Prof. {note.faculty?.name || 'Faculty'}</p>
+                                            </div>
+                                            <a
+                                                href={note.fileUrl}
+                                                target="_blank"
+                                                rel="noopener noreferrer"
+                                                className="p-3 bg-blue-50 text-blue-600 rounded-xl hover:bg-blue-600 hover:text-white transition-all shadow-blue-500/5"
+                                            >
+                                                <FaBookOpen size={14} />
+                                            </a>
+                                        </div>
+                                    </div>
+                                ))}
+                            </div>
+                        )}
+                        <Link to="/student/academics" className="p-6 bg-gray-50 border-t border-gray-100 text-center font-black text-xs uppercase tracking-widest text-gray-500 hover:text-blue-600 transition-colors uppercase">
+                            View All Materials
+                        </Link>
+                    </div>
+                </div>
+
+                {/* Notifications Card */}
+                <div>
+                    <h2 className="text-2xl font-black mb-6 flex items-center gap-2">
+                        <FaBell className="text-yellow-500" />
+                        Recent Notifications
+                    </h2>
+                    <div className="bg-white rounded-[32px] shadow-xl shadow-gray-200/50 overflow-hidden border border-gray-100 flex flex-col h-[400px]">
+                        {notifications.length === 0 ? (
+                            <div className="flex-1 flex flex-col items-center justify-center p-8 text-center">
+                                <div className="p-4 bg-gray-50 text-gray-200 rounded-2xl mb-4">
+                                    <FaBell size={48} />
+                                </div>
+                                <h3 className="text-lg font-bold text-gray-400">No new updates</h3>
+                                <p className="text-gray-400 text-sm mt-1">Stay tuned for important announcements.</p>
+                            </div>
+                        ) : (
+                            <div className="flex-1 divide-y divide-gray-50 overflow-y-auto">
+                                {notifications.slice(0, 5).map(notification => (
+                                    <div key={notification._id} className="p-6">
+                                        <div className="flex items-start justify-between mb-1">
+                                            <h3 className="font-bold text-gray-900 line-clamp-1">{notification.title}</h3>
+                                            <span className="text-[10px] text-gray-400 font-bold whitespace-nowrap ml-4">
+                                                {new Date(notification.createdAt).toLocaleDateString()}
+                                            </span>
+                                        </div>
+                                        <p className="text-gray-600 text-sm mb-3 line-clamp-2 leading-relaxed">{notification.message}</p>
+                                        <span className={`px-2 py-0.5 rounded-md text-[9px] font-black uppercase tracking-widest ${notification.targetRole === 'all' ? 'bg-purple-100 text-purple-800' : 'bg-blue-100 text-blue-800'
+                                            }`}>
+                                            {notification.targetRole === 'all' ? 'All' : 'Students'}
+                                        </span>
+                                    </div>
+                                ))}
+                            </div>
+                        )}
+                        <div className="p-6 bg-gray-50 border-t border-gray-100 text-center font-black text-xs uppercase tracking-widest text-gray-300 cursor-not-allowed">
+                            Notification History
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    );
+};
+
+export default StudentDashboard;

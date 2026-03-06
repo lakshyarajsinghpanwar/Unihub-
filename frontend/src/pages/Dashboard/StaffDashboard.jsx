@@ -1,65 +1,55 @@
 import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
-import { FaBed, FaUtensils, FaTools, FaBell } from 'react-icons/fa';
+import { FaBed, FaUtensils, FaTools, FaBell, FaExclamationCircle } from 'react-icons/fa';
 import axios from 'axios';
+import useAuth from '../../hooks/useAuth';
+import { STAFF_FEATURES } from '../../constants/staffPositionFeatures';
 
 const StaffDashboard = () => {
+    const { user } = useAuth();
     const [notifications, setNotifications] = useState([]);
 
+    const positionFeatures = STAFF_FEATURES[user?.staffPosition] || [];
+
     useEffect(() => {
+        const fetchNotifications = async () => {
+            try {
+                const res = await axios.get('http://localhost:5001/api/notifications/staff');
+                setNotifications(res.data);
+            } catch (error) {
+                console.error('Failed to fetch notifications', error);
+            }
+        };
+
         fetchNotifications();
     }, []);
 
-    const fetchNotifications = async () => {
-        try {
-            const res = await axios.get('http://localhost:5001/api/notifications/staff');
-            setNotifications(res.data);
-        } catch (error) {
-            console.error('Failed to fetch notifications', error);
-        }
-    };
-
     return (
         <div>
-            <h1 className="text-3xl font-bold mb-8">Staff Dashboard</h1>
+            <h1 className="text-3xl font-bold mb-8">{user?.staffPosition || 'Staff'} Dashboard</h1>
 
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-                <Link to="/staff/hostel" className="bg-white p-6 rounded-xl shadow-md hover:shadow-lg transition-shadow border-l-4 border-orange-500">
-                    <div className="flex items-center space-x-4">
-                        <div className="p-3 bg-orange-100 rounded-full text-orange-600">
-                            <FaBed size={24} />
-                        </div>
-                        <div>
-                            <h3 className="text-xl font-semibold">Hostel Management</h3>
-                            <p className="text-gray-500 text-sm">Room allocation & blocks</p>
-                        </div>
-                    </div>
-                </Link>
-
-                <Link to="/staff/mess" className="bg-white p-6 rounded-xl shadow-md hover:shadow-lg transition-shadow border-l-4 border-yellow-500">
-                    <div className="flex items-center space-x-4">
-                        <div className="p-3 bg-yellow-100 rounded-full text-yellow-600">
-                            <FaUtensils size={24} />
-                        </div>
-                        <div>
-                            <h3 className="text-xl font-semibold">Mess Menu</h3>
-                            <p className="text-gray-500 text-sm">Update food schedule</p>
-                        </div>
-                    </div>
-                </Link>
-
-                <Link to="/staff/maintenance" className="bg-white p-6 rounded-xl shadow-md hover:shadow-lg transition-shadow border-l-4 border-gray-500">
-                    <div className="flex items-center space-x-4">
-                        <div className="p-3 bg-gray-100 rounded-full text-gray-600">
-                            <FaTools size={24} />
-                        </div>
-                        <div>
-                            <h3 className="text-xl font-semibold">Maintenance</h3>
-                            <p className="text-gray-500 text-sm">Handle repair requests</p>
-                        </div>
-                    </div>
-                </Link>
-            </div>
+            {positionFeatures.length > 0 ? (
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+                    {positionFeatures.map((feature, index) => (
+                        <Link key={index} to={feature.path} className="bg-white p-6 rounded-xl shadow-md hover:shadow-lg transition-all hover:-translate-y-1 border-l-4 border-primary">
+                            <div className="flex items-center space-x-4">
+                                <div className="p-3 bg-blue-50 rounded-full text-primary">
+                                    {feature.icon}
+                                </div>
+                                <div>
+                                    <h3 className="text-lg font-bold text-gray-900 leading-tight">{feature.name}</h3>
+                                    <p className="text-gray-500 text-[10px] uppercase tracking-widest font-bold mt-1">MODULE</p>
+                                </div>
+                            </div>
+                        </Link>
+                    ))}
+                </div>
+            ) : (
+                <div className="bg-white p-12 rounded-xl shadow-md border-l-4 border-yellow-500 text-center">
+                    <h3 className="text-xl font-bold text-gray-900 mb-2">No assigned modules found</h3>
+                    <p className="text-gray-500">Please contact the administrator to assign features for your position: <span className="font-bold">{user?.staffPosition || 'None'}</span></p>
+                </div>
+            )}
 
             <div className="mt-8">
                 <h2 className="text-2xl font-bold mb-4 flex items-center gap-2">

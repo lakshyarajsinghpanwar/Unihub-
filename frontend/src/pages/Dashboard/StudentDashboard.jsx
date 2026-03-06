@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
-import { FaMapMarkedAlt, FaExclamationCircle, FaBookOpen, FaBell } from 'react-icons/fa';
+import { FaMapMarkedAlt, FaExclamationCircle, FaBookOpen, FaBell, FaCalendarAlt, FaClock, FaUserCheck, FaBus, FaClipboardList, FaAward, FaMoneyBillWave, FaCommentDots, FaBed } from 'react-icons/fa';
 import axios from 'axios';
 import useAuth from '../../hooks/useAuth';
 
@@ -10,33 +10,69 @@ const StudentDashboard = () => {
     const { user } = useAuth();
 
     useEffect(() => {
+        const fetchNotifications = async () => {
+            try {
+                const res = await axios.get('http://localhost:5001/api/notifications/student');
+                setNotifications(res.data);
+            } catch (error) {
+                console.error('Failed to fetch notifications', error);
+            }
+        };
+
+        const fetchRecentNotes = async () => {
+            try {
+                const res = await axios.get('http://localhost:5001/api/academic/notes');
+                setRecentNotes(res.data.slice(0, 3));
+            } catch (error) {
+                console.error('Failed to fetch notes', error);
+            }
+        };
+
         fetchNotifications();
         fetchRecentNotes();
     }, []);
-
-    const fetchNotifications = async () => {
-        try {
-            const res = await axios.get('http://localhost:5001/api/notifications/student');
-            setNotifications(res.data);
-        } catch (error) {
-            console.error('Failed to fetch notifications', error);
-        }
-    };
-
-    const fetchRecentNotes = async () => {
-        try {
-            const res = await axios.get('http://localhost:5001/api/academic/notes');
-            setRecentNotes(res.data.slice(0, 3));
-        } catch (error) {
-            console.error('Failed to fetch notes', error);
-        }
-    };
 
     return (
         <div>
             <h1 className="text-3xl font-bold mb-8">Student Dashboard</h1>
 
             <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                <Link to="/student/academics" className="bg-white p-6 rounded-xl shadow-md hover:shadow-lg transition-shadow border-l-4 border-green-500">
+                    <div className="flex items-center space-x-4">
+                        <div className="p-3 bg-green-100 rounded-full text-green-600">
+                            <FaBookOpen size={24} />
+                        </div>
+                        <div>
+                            <h3 className="text-xl font-semibold">Academics</h3>
+                            <p className="text-gray-500 text-sm">Notes and Syllabus</p>
+                        </div>
+                    </div>
+                </Link>
+
+                <Link to="/student/attendance" className="bg-white p-6 rounded-xl shadow-md hover:shadow-lg transition-shadow border-l-4 border-teal-500">
+                    <div className="flex items-center space-x-4">
+                        <div className="p-3 bg-teal-100 rounded-full text-teal-600">
+                            <FaUserCheck size={24} />
+                        </div>
+                        <div>
+                            <h3 className="text-xl font-semibold">Attendance</h3>
+                            <p className="text-gray-500 text-sm">Track your presence</p>
+                        </div>
+                    </div>
+                </Link>
+
+                <Link to="/student/timetable" className="bg-white p-6 rounded-xl shadow-md hover:shadow-lg transition-shadow border-l-4 border-orange-500">
+                    <div className="flex items-center space-x-4">
+                        <div className="p-3 bg-orange-100 rounded-full text-orange-600">
+                            <FaClock size={24} />
+                        </div>
+                        <div>
+                            <h3 className="text-xl font-semibold">Time Table</h3>
+                            <p className="text-gray-500 text-sm">Class schedules</p>
+                        </div>
+                    </div>
+                </Link>
+
                 <Link to="/student/map" className="bg-white p-6 rounded-xl shadow-md hover:shadow-lg transition-shadow border-l-4 border-blue-500">
                     <div className="flex items-center space-x-4">
                         <div className="p-3 bg-blue-100 rounded-full text-blue-600">
@@ -48,6 +84,80 @@ const StudentDashboard = () => {
                         </div>
                     </div>
                 </Link>
+
+                <Link to="/student/calendar" className="bg-white p-6 rounded-xl shadow-md hover:shadow-lg transition-shadow border-l-4 border-purple-500">
+                    <div className="flex items-center space-x-4">
+                        <div className="p-3 bg-purple-100 rounded-full text-purple-600">
+                            <FaCalendarAlt size={24} />
+                        </div>
+                        <div>
+                            <h3 className="text-xl font-semibold">Academic Calendar</h3>
+                            <p className="text-gray-500 text-sm">View important dates</p>
+                        </div>
+                    </div>
+                </Link>
+
+                <Link to="/student/exams" className="bg-white p-6 rounded-xl shadow-md hover:shadow-lg transition-shadow border-l-4 border-indigo-500">
+                    <div className="flex items-center space-x-4">
+                        <div className="p-3 bg-indigo-100 rounded-full text-indigo-600">
+                            <FaClipboardList size={24} />
+                        </div>
+                        <div>
+                            <h3 className="text-xl font-semibold">Exam Schedule</h3>
+                            <p className="text-gray-500 text-sm">Upcoming assessments</p>
+                        </div>
+                    </div>
+                </Link>
+
+                <Link to="/student/results" className="bg-white p-6 rounded-xl shadow-md hover:shadow-lg transition-shadow border-l-4 border-pink-500">
+                    <div className="flex items-center space-x-4">
+                        <div className="p-3 bg-pink-100 rounded-full text-pink-600">
+                            <FaAward size={24} />
+                        </div>
+                        <div>
+                            <h3 className="text-xl font-semibold">Results</h3>
+                            <p className="text-gray-500 text-sm">Grades and marksheets</p>
+                        </div>
+                    </div>
+                </Link>
+
+                <Link to="/student/fees" className="bg-white p-6 rounded-xl shadow-md hover:shadow-lg transition-shadow border-l-4 border-green-600">
+                    <div className="flex items-center space-x-4">
+                        <div className="p-3 bg-green-100 rounded-full text-green-700">
+                            <FaMoneyBillWave size={24} />
+                        </div>
+                        <div>
+                            <h3 className="text-xl font-semibold">Fees</h3>
+                            <p className="text-gray-500 text-sm">Dues and payments</p>
+                        </div>
+                    </div>
+                </Link>
+
+                <Link to="/student/transport" className="bg-white p-6 rounded-xl shadow-md hover:shadow-lg transition-shadow border-l-4 border-yellow-500">
+                    <div className="flex items-center space-x-4">
+                        <div className="p-3 bg-yellow-100 rounded-full text-yellow-600">
+                            <FaBus size={24} />
+                        </div>
+                        <div>
+                            <h3 className="text-xl font-semibold">Transport</h3>
+                            <p className="text-gray-500 text-sm">Bus routes & timing</p>
+                        </div>
+                    </div>
+                </Link>
+
+                {user?.isHostelite && (
+                    <Link to="/student/hostel-leave" className="bg-white p-6 rounded-xl shadow-md hover:shadow-lg transition-shadow border-l-4 border-cyan-500">
+                        <div className="flex items-center space-x-4">
+                            <div className="p-3 bg-cyan-100 rounded-full text-cyan-600">
+                                <FaBed size={24} />
+                            </div>
+                            <div>
+                                <h3 className="text-xl font-semibold">Hostel Leave</h3>
+                                <p className="text-gray-500 text-sm">Apply for leave/outpass</p>
+                            </div>
+                        </div>
+                    </Link>
+                )}
 
                 <Link to="/student/complaints" className="bg-white p-6 rounded-xl shadow-md hover:shadow-lg transition-shadow border-l-4 border-red-500">
                     <div className="flex items-center space-x-4">
@@ -61,14 +171,14 @@ const StudentDashboard = () => {
                     </div>
                 </Link>
 
-                <Link to="/student/academics" className="bg-white p-6 rounded-xl shadow-md hover:shadow-lg transition-shadow border-l-4 border-green-500">
+                <Link to="/student/feedback" className="bg-white p-6 rounded-xl shadow-md hover:shadow-lg transition-shadow border-l-4 border-blue-400">
                     <div className="flex items-center space-x-4">
-                        <div className="p-3 bg-green-100 rounded-full text-green-600">
-                            <FaBookOpen size={24} />
+                        <div className="p-3 bg-blue-100 rounded-full text-blue-500">
+                            <FaCommentDots size={24} />
                         </div>
                         <div>
-                            <h3 className="text-xl font-semibold">Academics</h3>
-                            <p className="text-gray-500 text-sm">Notes and Syllabus</p>
+                            <h3 className="text-xl font-semibold">Feedback</h3>
+                            <p className="text-gray-500 text-sm">Share your opinion</p>
                         </div>
                     </div>
                 </Link>

@@ -26,7 +26,7 @@ const AdminDashboard = () => {
                         </div>
                         <div>
                             <h3 className="text-xl font-semibold">Register User</h3>
-                            <p className="text-gray-500 text-sm">Add new faculty/staff</p>
+                            <p className="text-gray-500 text-sm">Add new teaching/non-teaching staff</p>
                         </div>
                     </div>
                 </Link>

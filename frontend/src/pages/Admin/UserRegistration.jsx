@@ -3,6 +3,7 @@ import axios from 'axios';
 import { toast, ToastContainer } from 'react-toastify';
 import 'react-toastify/dist/ReactToastify.css';
 import { useNavigate } from 'react-router-dom';
+import { FaEye, FaEyeSlash } from 'react-icons/fa';
 
 const UserRegistration = () => {
     const navigate = useNavigate();
@@ -14,9 +15,12 @@ const UserRegistration = () => {
         password: '',
         role: 'student',
         phoneNumber: '',
+        alternatePhone: '',
         dob: '',
         gender: '',
         bloodGroup: '',
+        maritalStatus: '',
+        nationalId: '',
 
         // Address
         currentAddress: '',
@@ -27,11 +31,14 @@ const UserRegistration = () => {
 
         // Student fields
         enrollmentNo: '',
+        rollNumber: '',
+        admissionYear: '',
         department: '',
         course: '',
         semester: '',
         year: '',
         division: '',
+        studentSpecialization: '',
         fatherName: '',
         motherName: '',
         parentPhoneNumber: '',
@@ -39,6 +46,13 @@ const UserRegistration = () => {
         isHostelite: false,
         hostelBlock: '',
         roomNumber: '',
+
+        // Shared Staff/Faculty fields
+        staffId: '',
+        employmentType: '',
+        workStatus: '',
+        officeRoomNumber: '',
+        shiftTiming: '',
 
         // Faculty fields
         divisions: [],
@@ -52,9 +66,51 @@ const UserRegistration = () => {
         // Staff fields
         staffPosition: '',
         staffDepartment: '',
-        staffType: ''
+        staffType: '',
+
+        // Admin fields
+        adminRole: '',
+        adminDepartment: '',
+        officeLocation: '',
+        adminLevel: '',
+        permissions: [],
+
+        // Position Specific Dynamic Fields
+        hostelName: '',
+        hostelType: '',
+        hostelFloor: '',
+        totalRoomsManaged: '',
+        libraryName: '',
+        librarySection: '',
+        libraryWorkingShift: '',
+        financeDepartmentOffice: '',
+        accountSection: '',
+        authorizationLevel: '',
+        placementCellName: '',
+        industryPartnerships: '',
+        placementOfficeLocation: '',
+        transportOffice: '',
+        numberOfBusesManaged: '',
+        driverManagementAccess: false,
+        securityZone: '',
+        securityShiftTiming: '',
+        numberOfSecurityStaffManaged: '',
+        itOfficeLocation: '',
+        systemAccessLevel: '',
+        serverAccessPermission: '',
+        examCellOffice: '',
+        examResponsibilityArea: '',
+        examSystemAccess: '',
+        officeSection: '',
+        administrativeArea: '',
+        reportingDepartment: '',
+        registrarOfficeLocation: '',
+        academicAuthorityLevel: '',
+        administrativeAuthorityLevel: '',
+        bedNumber: ''
     });
     const [loading, setLoading] = useState(false);
+    const [showPassword, setShowPassword] = useState(false);
 
     const departments = [
         { name: 'Computer Science Engineering', code: 'CSE' },
@@ -67,7 +123,8 @@ const UserRegistration = () => {
         { name: 'Civil Engineering', code: 'CE' }
     ];
 
-    const facultyPositions = ['Professor', 'Associate Professor', 'Assistant Professor', 'Lecturer', 'Visiting Faculty'];
+    const facultyPositions = ['Professor', 'Associate Professor', 'Assistant Professor', 'Lecturer', 'HOD', 'Dean', 'Teaching Assistant', 'Lab Instructor'];
+    const staffPositions = ['Registrar', 'Administrative Officer', 'Examination Officer', 'Librarian', 'IT Administrator', 'Hostel Warden', 'Finance Officer', 'Placement Officer', 'Transport Manager', 'Security Officer'];
     const courses = ['B.Tech', 'M.Tech', 'BCA', 'MCA', 'B.Sc', 'M.Sc', 'Diploma'];
     const bloodGroups = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'];
     const staffTypes = ['Administrative', 'Technical', 'Support', 'Maintenance', 'Security', 'Other'];
@@ -206,8 +263,21 @@ const UserRegistration = () => {
                 delete dataToSend.staffPosition;
                 delete dataToSend.staffDepartment;
                 delete dataToSend.staffType;
+                delete dataToSend.staffId;
+                delete dataToSend.employmentType;
+                delete dataToSend.workStatus;
+                delete dataToSend.officeRoomNumber;
+                delete dataToSend.shiftTiming;
+                delete dataToSend.adminRole;
+                delete dataToSend.adminDepartment;
+                delete dataToSend.officeLocation;
+                delete dataToSend.adminLevel;
+                delete dataToSend.permissions;
             } else if (formData.role === 'faculty') {
                 delete dataToSend.enrollmentNo;
+                delete dataToSend.rollNumber;
+                delete dataToSend.admissionYear;
+                delete dataToSend.studentSpecialization;
                 delete dataToSend.semester;
                 delete dataToSend.year;
                 delete dataToSend.division;
@@ -217,11 +287,76 @@ const UserRegistration = () => {
                 delete dataToSend.isHostelite;
                 delete dataToSend.hostelBlock;
                 delete dataToSend.roomNumber;
+                delete dataToSend.bedNumber;
+                delete dataToSend.hostelName;
                 delete dataToSend.staffPosition;
                 delete dataToSend.staffDepartment;
                 delete dataToSend.staffType;
+                delete dataToSend.adminRole;
+                delete dataToSend.adminDepartment;
+                delete dataToSend.officeLocation;
+                delete dataToSend.adminLevel;
+                delete dataToSend.permissions;
             } else if (formData.role === 'staff') {
                 delete dataToSend.enrollmentNo;
+                delete dataToSend.rollNumber;
+                delete dataToSend.admissionYear;
+                delete dataToSend.studentSpecialization;
+                delete dataToSend.course;
+                delete dataToSend.semester;
+                delete dataToSend.year;
+                delete dataToSend.division;
+                delete dataToSend.fatherName;
+                delete dataToSend.motherName;
+                delete dataToSend.parentPhoneNumber;
+                delete dataToSend.isHostelite;
+                const isWarden = formData.staffPosition === 'Hostel Warden';
+                if (!isWarden) {
+                    delete dataToSend.hostelBlock;
+                    delete dataToSend.roomNumber;
+                    delete dataToSend.bedNumber;
+                    delete dataToSend.hostelName;
+                }
+
+                delete dataToSend.divisions;
+                delete dataToSend.facultyPosition;
+                delete dataToSend.subjects;
+                delete dataToSend.qualification;
+                delete dataToSend.experience;
+                delete dataToSend.specialization;
+                delete dataToSend.adminRole;
+                delete dataToSend.adminDepartment;
+                delete dataToSend.officeLocation;
+                delete dataToSend.adminLevel;
+                delete dataToSend.permissions;
+
+                // For staff, we only keep fields related to their position
+                const positionFields = {
+                    'Hostel Warden': ['hostelName', 'hostelType', 'hostelFloor', 'totalRoomsManaged'],
+                    'Librarian': ['libraryName', 'librarySection', 'libraryWorkingShift'],
+                    'Finance Officer': ['financeDepartmentOffice', 'accountSection', 'authorizationLevel'],
+                    'Placement Officer': ['placementCellName', 'industryPartnerships', 'placementOfficeLocation'],
+                    'Transport Manager': ['transportOffice', 'numberOfBusesManaged', 'driverManagementAccess'],
+                    'Security Officer': ['securityZone', 'securityShiftTiming', 'numberOfSecurityStaffManaged'],
+                    'IT Administrator': ['itOfficeLocation', 'systemAccessLevel', 'serverAccessPermission'],
+                    'Examination Officer': ['examCellOffice', 'examResponsibilityArea', 'examSystemAccess'],
+                    'Administrative Officer': ['officeSection', 'administrativeArea', 'reportingDepartment'],
+                    'Registrar': ['registrarOfficeLocation', 'academicAuthorityLevel', 'administrativeAuthorityLevel']
+                };
+
+                const allDynamicFields = Object.values(positionFields).flat();
+                const allowedFieldsForCurrentPosition = positionFields[formData.staffPosition] || [];
+
+                allDynamicFields.forEach(field => {
+                    if (!allowedFieldsForCurrentPosition.includes(field)) {
+                        delete dataToSend[field];
+                    }
+                });
+            } else if (formData.role === 'admin') {
+                delete dataToSend.enrollmentNo;
+                delete dataToSend.rollNumber;
+                delete dataToSend.admissionYear;
+                delete dataToSend.studentSpecialization;
                 delete dataToSend.course;
                 delete dataToSend.semester;
                 delete dataToSend.year;
@@ -232,13 +367,30 @@ const UserRegistration = () => {
                 delete dataToSend.isHostelite;
                 delete dataToSend.hostelBlock;
                 delete dataToSend.roomNumber;
+                delete dataToSend.bedNumber;
+                delete dataToSend.hostelName;
                 delete dataToSend.divisions;
                 delete dataToSend.facultyPosition;
                 delete dataToSend.subjects;
                 delete dataToSend.qualification;
                 delete dataToSend.experience;
                 delete dataToSend.specialization;
+                delete dataToSend.staffPosition;
+                delete dataToSend.staffDepartment;
+                delete dataToSend.staffType;
+                delete dataToSend.staffId;
+                delete dataToSend.employmentType;
+                delete dataToSend.workStatus;
+                delete dataToSend.officeRoomNumber;
+                delete dataToSend.shiftTiming;
             }
+
+            // Global cleanup: Strip empty strings to avoid enum validation issues for optional fields
+            Object.keys(dataToSend).forEach(key => {
+                if (dataToSend[key] === '') {
+                    delete dataToSend[key];
+                }
+            });
 
             console.log('[Registration] Sending data to backend:', JSON.stringify(dataToSend, null, 2));
 
@@ -257,7 +409,18 @@ const UserRegistration = () => {
                 isHostelite: false, hostelBlock: '', roomNumber: '',
                 divisions: [], facultyPosition: '', subjects: [], qualification: '',
                 experience: '', specialization: '', joiningDate: '',
-                staffPosition: '', staffDepartment: '', staffType: ''
+                staffPosition: '', staffDepartment: '', staffType: '',
+                hostelName: '', hostelType: '', hostelFloor: '', totalRoomsManaged: '',
+                libraryName: '', librarySection: '', libraryWorkingShift: '',
+                financeDepartmentOffice: '', accountSection: '', authorizationLevel: '',
+                placementCellName: '', industryPartnerships: '', placementOfficeLocation: '',
+                transportOffice: '', numberOfBusesManaged: '', driverManagementAccess: false,
+                securityZone: '', securityShiftTiming: '', numberOfSecurityStaffManaged: '',
+                itOfficeLocation: '', systemAccessLevel: '', serverAccessPermission: '',
+                examCellOffice: '', examResponsibilityArea: '', examSystemAccess: '',
+                officeSection: '', administrativeArea: '', reportingDepartment: '',
+                registrarOfficeLocation: '', academicAuthorityLevel: '', administrativeAuthorityLevel: '',
+                bedNumber: ''
             });
         } catch (error) {
             toast.error(error.response?.data?.message || 'Registration failed');
@@ -284,8 +447,8 @@ const UserRegistration = () => {
                         <select required className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-primary focus:border-primary bg-white"
                             value={formData.role} onChange={(e) => setFormData({ ...formData, role: e.target.value, divisions: [], subjects: [] })}>
                             <option value="student">Student</option>
-                            <option value="faculty">Faculty</option>
-                            <option value="staff">Staff</option>
+                            <option value="faculty">Teaching Staff</option>
+                            <option value="staff">Non-Teaching Staff</option>
                             <option value="admin">Admin</option>
                         </select>
                     </div>
@@ -313,8 +476,22 @@ const UserRegistration = () => {
                             </div>
                             <div>
                                 <label className="block text-sm font-medium text-gray-700">Password *</label>
-                                <input type="password" required className="mt-1 w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-primary focus:border-primary"
-                                    value={formData.password} onChange={(e) => setFormData({ ...formData, password: e.target.value })} />
+                                <div className="relative mt-1">
+                                    <input
+                                        type={showPassword ? "text" : "password"}
+                                        required
+                                        className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-primary focus:border-primary pr-10"
+                                        value={formData.password}
+                                        onChange={(e) => setFormData({ ...formData, password: e.target.value })}
+                                    />
+                                    <button
+                                        type="button"
+                                        className="absolute inset-y-0 right-0 pr-3 flex items-center text-gray-400 hover:text-gray-600 focus:outline-none"
+                                        onClick={() => setShowPassword(!showPassword)}
+                                    >
+                                        {showPassword ? <FaEyeSlash /> : <FaEye />}
+                                    </button>
+                                </div>
                             </div>
                             <div>
                                 <label className="block text-sm font-medium text-gray-700">Phone Number</label>
@@ -343,6 +520,29 @@ const UserRegistration = () => {
                                     <option value="">Select Blood Group</option>
                                     {bloodGroups.map(bg => <option key={bg} value={bg}>{bg}</option>)}
                                 </select>
+                            </div>
+                            <div>
+                                <label className="block text-sm font-medium text-gray-700">Alternate Phone</label>
+                                <input type="tel" className="mt-1 w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-primary focus:border-primary"
+                                    value={formData.alternatePhone} onChange={(e) => setFormData({ ...formData, alternatePhone: e.target.value })} />
+                            </div>
+                            {formData.role !== 'student' && (
+                                <div>
+                                    <label className="block text-sm font-medium text-gray-700">Marital Status</label>
+                                    <select className="mt-1 w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-primary focus:border-primary bg-white"
+                                        value={formData.maritalStatus} onChange={(e) => setFormData({ ...formData, maritalStatus: e.target.value })}>
+                                        <option value="">Select Status</option>
+                                        <option value="Single">Single</option>
+                                        <option value="Married">Married</option>
+                                        <option value="Divorced">Divorced</option>
+                                        <option value="Widowed">Widowed</option>
+                                    </select>
+                                </div>
+                            )}
+                            <div>
+                                <label className="block text-sm font-medium text-gray-700">National ID / Aadhar</label>
+                                <input type="text" className="mt-1 w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-primary focus:border-primary"
+                                    value={formData.nationalId} onChange={(e) => setFormData({ ...formData, nationalId: e.target.value })} />
                             </div>
                         </div>
                     </div>
@@ -391,6 +591,16 @@ const UserRegistration = () => {
                                             value={formData.enrollmentNo} onChange={(e) => setFormData({ ...formData, enrollmentNo: e.target.value })} />
                                     </div>
                                     <div>
+                                        <label className="block text-sm font-medium text-gray-700">Roll Number</label>
+                                        <input type="text" className="mt-1 w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-primary focus:border-primary"
+                                            value={formData.rollNumber} onChange={(e) => setFormData({ ...formData, rollNumber: e.target.value })} />
+                                    </div>
+                                    <div>
+                                        <label className="block text-sm font-medium text-gray-700">Admission Date</label>
+                                        <input type="date" className="mt-1 w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-primary focus:border-primary"
+                                            value={formData.admissionYear} onChange={(e) => setFormData({ ...formData, admissionYear: e.target.value })} />
+                                    </div>
+                                    <div>
                                         <label className="block text-sm font-medium text-gray-700">Course</label>
                                         <select className="mt-1 w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-primary focus:border-primary bg-white"
                                             value={formData.course} onChange={(e) => setFormData({ ...formData, course: e.target.value })}>
@@ -405,6 +615,11 @@ const UserRegistration = () => {
                                             <option value="">Select Department</option>
                                             {departments.map(d => <option key={d.code} value={d.name}>{d.name}</option>)}
                                         </select>
+                                    </div>
+                                    <div>
+                                        <label className="block text-sm font-medium text-gray-700">Specialization</label>
+                                        <input type="text" placeholder="e.g., AI, Cyber Security" className="mt-1 w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-primary focus:border-primary"
+                                            value={formData.studentSpecialization} onChange={(e) => setFormData({ ...formData, studentSpecialization: e.target.value })} />
                                     </div>
                                     <div>
                                         <label className="block text-sm font-medium text-gray-700">Year</label>
@@ -470,6 +685,11 @@ const UserRegistration = () => {
                                     {formData.isHostelite && (
                                         <>
                                             <div>
+                                                <label className="block text-sm font-medium text-gray-700">Hostel Name</label>
+                                                <input type="text" className="mt-1 w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-primary focus:border-primary"
+                                                    value={formData.hostelName} onChange={(e) => setFormData({ ...formData, hostelName: e.target.value })} />
+                                            </div>
+                                            <div>
                                                 <label className="block text-sm font-medium text-gray-700">Hostel Block</label>
                                                 <input type="text" className="mt-1 w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-primary focus:border-primary"
                                                     value={formData.hostelBlock} onChange={(e) => setFormData({ ...formData, hostelBlock: e.target.value })} />
@@ -478,6 +698,11 @@ const UserRegistration = () => {
                                                 <label className="block text-sm font-medium text-gray-700">Room Number</label>
                                                 <input type="text" className="mt-1 w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-primary focus:border-primary"
                                                     value={formData.roomNumber} onChange={(e) => setFormData({ ...formData, roomNumber: e.target.value })} />
+                                            </div>
+                                            <div>
+                                                <label className="block text-sm font-medium text-gray-700">Bed Number</label>
+                                                <input type="text" className="mt-1 w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-primary focus:border-primary"
+                                                    value={formData.bedNumber} onChange={(e) => setFormData({ ...formData, bedNumber: e.target.value })} />
                                             </div>
                                         </>
                                     )}
@@ -490,7 +715,7 @@ const UserRegistration = () => {
                     {formData.role === 'faculty' && (
                         <>
                             <div>
-                                <h2 className="text-xl font-bold mb-4 text-primary border-b-2 border-primary pb-2">Faculty Information</h2>
+                                <h2 className="text-xl font-bold mb-4 text-primary border-b-2 border-primary pb-2">Teaching Staff Information</h2>
                                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                                     <div>
                                         <label className="block text-sm font-medium text-gray-700">Department</label>
@@ -501,12 +726,47 @@ const UserRegistration = () => {
                                         </select>
                                     </div>
                                     <div>
+                                        <label className="block text-sm font-medium text-gray-700">Staff ID</label>
+                                        <input type="text" className="mt-1 w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-primary focus:border-primary"
+                                            value={formData.staffId} onChange={(e) => setFormData({ ...formData, staffId: e.target.value })} />
+                                    </div>
+                                    <div>
                                         <label className="block text-sm font-medium text-gray-700">Faculty Position</label>
                                         <select className="mt-1 w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-primary focus:border-primary bg-white"
                                             value={formData.facultyPosition} onChange={(e) => setFormData({ ...formData, facultyPosition: e.target.value })}>
                                             <option value="">Select Position</option>
                                             {facultyPositions.map(p => <option key={p} value={p}>{p}</option>)}
                                         </select>
+                                    </div>
+                                    <div>
+                                        <label className="block text-sm font-medium text-gray-700">Employment Type</label>
+                                        <select className="mt-1 w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-primary focus:border-primary bg-white"
+                                            value={formData.employmentType} onChange={(e) => setFormData({ ...formData, employmentType: e.target.value })}>
+                                            <option value="">Select Type</option>
+                                            <option value="Full Time">Full Time</option>
+                                            <option value="Part Time">Part Time</option>
+                                            <option value="Contract">Contract</option>
+                                        </select>
+                                    </div>
+                                    <div>
+                                        <label className="block text-sm font-medium text-gray-700">Work Status</label>
+                                        <select className="mt-1 w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-primary focus:border-primary bg-white"
+                                            value={formData.workStatus} onChange={(e) => setFormData({ ...formData, workStatus: e.target.value })}>
+                                            <option value="">Select Status</option>
+                                            <option value="Active">Active</option>
+                                            <option value="On Leave">On Leave</option>
+                                            <option value="Retired">Retired</option>
+                                        </select>
+                                    </div>
+                                    <div>
+                                        <label className="block text-sm font-medium text-gray-700">Office Room Number</label>
+                                        <input type="text" className="mt-1 w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-primary focus:border-primary"
+                                            value={formData.officeRoomNumber} onChange={(e) => setFormData({ ...formData, officeRoomNumber: e.target.value })} />
+                                    </div>
+                                    <div>
+                                        <label className="block text-sm font-medium text-gray-700">Shift Timing</label>
+                                        <input type="text" placeholder="e.g., 9 AM - 5 PM" className="mt-1 w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-primary focus:border-primary"
+                                            value={formData.shiftTiming} onChange={(e) => setFormData({ ...formData, shiftTiming: e.target.value })} />
                                     </div>
                                     <div>
                                         <label className="block text-sm font-medium text-gray-700">Qualification</label>
@@ -557,22 +817,31 @@ const UserRegistration = () => {
 
                                     <div>
                                         <label className="block text-sm font-medium text-gray-700 mb-3">Assign Subjects (Select Multiple)</label>
-                                        <div className="max-h-96 overflow-y-auto p-4 border border-gray-300 rounded-lg bg-gray-50">
-                                            {[1, 2, 3, 4, 5, 6, 7, 8].map(semester => (
-                                                <div key={semester} className="mb-4">
-                                                    <h4 className="font-semibold text-gray-700 mb-2">Semester {semester}</h4>
-                                                    <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
-                                                        {subjectsByDepartment[formData.department]?.[semester]?.map(subject => (
-                                                            <div key={subject} onClick={() => toggleSubject(subject)}
-                                                                className={`cursor-pointer px-4 py-2 rounded-lg text-sm font-medium transition-all ${formData.subjects.includes(subject) ? 'bg-green-500 text-white ring-2 ring-green-400' : 'bg-white text-gray-700 hover:bg-gray-100 border border-gray-300'
-                                                                    }`}>
-                                                                {subject}
-                                                            </div>
-                                                        ))}
+                                        {formData.divisions.length === 0 ? (
+                                            <div className="p-6 border border-dashed border-gray-300 rounded-lg bg-gray-50 text-center text-gray-400 text-sm">
+                                                ⬆️ Select divisions above — subjects for the corresponding semesters will appear here.
+                                            </div>
+                                        ) : (
+                                            <div className="max-h-96 overflow-y-auto p-4 border border-gray-300 rounded-lg bg-gray-50">
+                                                {/* Derive unique semesters from selected divisions (first char = semester) */}
+                                                {[...new Set(formData.divisions.map(d => parseInt(d[0])))].sort((a, b) => a - b).map(semester => (
+                                                    <div key={semester} className="mb-4">
+                                                        <h4 className="font-semibold text-gray-700 mb-2 flex items-center gap-2">
+                                                            <span className="bg-blue-100 text-blue-700 px-2 py-0.5 rounded text-xs font-bold">Sem {semester}</span>
+                                                            Semester {semester} Subjects
+                                                        </h4>
+                                                        <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                                                            {subjectsByDepartment[formData.department]?.[semester]?.map(subject => (
+                                                                <div key={subject} onClick={() => toggleSubject(subject)}
+                                                                    className={`cursor-pointer px-4 py-2 rounded-lg text-sm font-medium transition-all ${formData.subjects.includes(subject) ? 'bg-green-500 text-white ring-2 ring-green-400' : 'bg-white text-gray-700 hover:bg-gray-100 border border-gray-300'}`}>
+                                                                    {subject}
+                                                                </div>
+                                                            ))}
+                                                        </div>
                                                     </div>
-                                                </div>
-                                            ))}
-                                        </div>
+                                                ))}
+                                            </div>
+                                        )}
                                         {formData.subjects.length > 0 && <p className="mt-2 text-sm text-gray-600">Selected: <span className="font-semibold">{formData.subjects.length}</span> subjects</p>}
                                     </div>
                                 </>
@@ -583,20 +852,45 @@ const UserRegistration = () => {
                     {/* Staff Specific Fields */}
                     {formData.role === 'staff' && (
                         <div>
-                            <h2 className="text-xl font-bold mb-4 text-primary border-b-2 border-primary pb-2">Staff Information</h2>
+                            <h2 className="text-xl font-bold mb-4 text-primary border-b-2 border-primary pb-2">Non-Teaching Staff Information</h2>
                             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                                 <div>
-                                    <label className="block text-sm font-medium text-gray-700">Staff Position</label>
-                                    <input type="text" placeholder="e.g., Lab Assistant, Office Clerk" className="mt-1 w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-primary focus:border-primary"
-                                        value={formData.staffPosition} onChange={(e) => setFormData({ ...formData, staffPosition: e.target.value })} />
+                                    <label className="block text-sm font-medium text-gray-700">Staff ID</label>
+                                    <input type="text" className="mt-1 w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-primary focus:border-primary"
+                                        value={formData.staffId} onChange={(e) => setFormData({ ...formData, staffId: e.target.value })} />
                                 </div>
                                 <div>
-                                    <label className="block text-sm font-medium text-gray-700">Staff Type</label>
+                                    <label className="block text-sm font-medium text-gray-700">Staff Position</label>
                                     <select className="mt-1 w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-primary focus:border-primary bg-white"
-                                        value={formData.staffType} onChange={(e) => setFormData({ ...formData, staffType: e.target.value })}>
-                                        <option value="">Select Type</option>
-                                        {staffTypes.map(t => <option key={t} value={t}>{t}</option>)}
+                                        value={formData.staffPosition} onChange={(e) => setFormData({ ...formData, staffPosition: e.target.value })}>
+                                        <option value="">Select Position</option>
+                                        {staffPositions.map(p => <option key={p} value={p}>{p}</option>)}
                                     </select>
+                                </div>
+                                <div>
+                                    <label className="block text-sm font-medium text-gray-700">Employment Type</label>
+                                    <select className="mt-1 w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-primary focus:border-primary bg-white"
+                                        value={formData.employmentType} onChange={(e) => setFormData({ ...formData, employmentType: e.target.value })}>
+                                        <option value="">Select Type</option>
+                                        <option value="Full Time">Full Time</option>
+                                        <option value="Part Time">Part Time</option>
+                                        <option value="Contract">Contract</option>
+                                    </select>
+                                </div>
+                                <div>
+                                    <label className="block text-sm font-medium text-gray-700">Work Status</label>
+                                    <select className="mt-1 w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-primary focus:border-primary bg-white"
+                                        value={formData.workStatus} onChange={(e) => setFormData({ ...formData, workStatus: e.target.value })}>
+                                        <option value="">Select Status</option>
+                                        <option value="Active">Active</option>
+                                        <option value="On Leave">On Leave</option>
+                                        <option value="Retired">Retired</option>
+                                    </select>
+                                </div>
+                                <div>
+                                    <label className="block text-sm font-medium text-gray-700">Shift Timing</label>
+                                    <input type="text" placeholder="e.g., 9 AM - 5 PM" className="mt-1 w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-primary focus:border-primary"
+                                        value={formData.shiftTiming} onChange={(e) => setFormData({ ...formData, shiftTiming: e.target.value })} />
                                 </div>
                                 <div>
                                     <label className="block text-sm font-medium text-gray-700">Department/Section</label>
@@ -608,6 +902,286 @@ const UserRegistration = () => {
                                     <input type="date" className="mt-1 w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-primary focus:border-primary"
                                         value={formData.joiningDate} onChange={(e) => setFormData({ ...formData, joiningDate: e.target.value })} />
                                 </div>
+                            </div>
+
+                            {/* Dynamic Position Fields */}
+                            {formData.staffPosition && (
+                                <div className="mt-6 pt-6 border-t border-gray-100">
+                                    <h3 className="text-lg font-semibold mb-4 text-gray-800">Position Specific Details: {formData.staffPosition}</h3>
+                                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                        {formData.staffPosition === 'Hostel Warden' && (
+                                            <>
+                                                <div>
+                                                    <label className="block text-sm font-medium text-gray-700">Hostel Name</label>
+                                                    <input type="text" className="mt-1 w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-primary focus:border-primary"
+                                                        value={formData.hostelName} onChange={(e) => setFormData({ ...formData, hostelName: e.target.value })} />
+                                                </div>
+                                                <div>
+                                                    <label className="block text-sm font-medium text-gray-700">Hostel Type (Boys / Girls)</label>
+                                                    <select className="mt-1 w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-primary focus:border-primary bg-white"
+                                                        value={formData.hostelType} onChange={(e) => setFormData({ ...formData, hostelType: e.target.value })}>
+                                                        <option value="">Select Type</option>
+                                                        <option value="Boys">Boys</option>
+                                                        <option value="Girls">Girls</option>
+                                                    </select>
+                                                </div>
+                                                <div>
+                                                    <label className="block text-sm font-medium text-gray-700">Hostel Block</label>
+                                                    <input type="text" className="mt-1 w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-primary focus:border-primary"
+                                                        value={formData.hostelBlock} onChange={(e) => setFormData({ ...formData, hostelBlock: e.target.value })} />
+                                                </div>
+                                                <div>
+                                                    <label className="block text-sm font-medium text-gray-700">Hostel Floor</label>
+                                                    <input type="text" className="mt-1 w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-primary focus:border-primary"
+                                                        value={formData.hostelFloor} onChange={(e) => setFormData({ ...formData, hostelFloor: e.target.value })} />
+                                                </div>
+                                                <div>
+                                                    <label className="block text-sm font-medium text-gray-700">Total Rooms Managed</label>
+                                                    <input type="number" className="mt-1 w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-primary focus:border-primary"
+                                                        value={formData.totalRoomsManaged} onChange={(e) => setFormData({ ...formData, totalRoomsManaged: e.target.value })} />
+                                                </div>
+                                            </>
+                                        )}
+
+                                        {formData.staffPosition === 'Librarian' && (
+                                            <>
+                                                <div>
+                                                    <label className="block text-sm font-medium text-gray-700">Library Name</label>
+                                                    <input type="text" className="mt-1 w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-primary focus:border-primary"
+                                                        value={formData.libraryName} onChange={(e) => setFormData({ ...formData, libraryName: e.target.value })} />
+                                                </div>
+                                                <div>
+                                                    <label className="block text-sm font-medium text-gray-700">Library Section</label>
+                                                    <input type="text" className="mt-1 w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-primary focus:border-primary"
+                                                        value={formData.librarySection} onChange={(e) => setFormData({ ...formData, librarySection: e.target.value })} />
+                                                </div>
+                                                <div>
+                                                    <label className="block text-sm font-medium text-gray-700">Working Shift</label>
+                                                    <input type="text" className="mt-1 w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-primary focus:border-primary"
+                                                        value={formData.libraryWorkingShift} onChange={(e) => setFormData({ ...formData, libraryWorkingShift: e.target.value })} />
+                                                </div>
+                                            </>
+                                        )}
+
+                                        {formData.staffPosition === 'Finance Officer' && (
+                                            <>
+                                                <div>
+                                                    <label className="block text-sm font-medium text-gray-700">Finance Department Office</label>
+                                                    <input type="text" className="mt-1 w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-primary focus:border-primary"
+                                                        value={formData.financeDepartmentOffice} onChange={(e) => setFormData({ ...formData, financeDepartmentOffice: e.target.value })} />
+                                                </div>
+                                                <div>
+                                                    <label className="block text-sm font-medium text-gray-700">Account Section</label>
+                                                    <input type="text" className="mt-1 w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-primary focus:border-primary"
+                                                        value={formData.accountSection} onChange={(e) => setFormData({ ...formData, accountSection: e.target.value })} />
+                                                </div>
+                                                <div>
+                                                    <label className="block text-sm font-medium text-gray-700">Authorization Level</label>
+                                                    <input type="text" className="mt-1 w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-primary focus:border-primary"
+                                                        value={formData.authorizationLevel} onChange={(e) => setFormData({ ...formData, authorizationLevel: e.target.value })} />
+                                                </div>
+                                            </>
+                                        )}
+
+                                        {formData.staffPosition === 'Placement Officer' && (
+                                            <>
+                                                <div>
+                                                    <label className="block text-sm font-medium text-gray-700">Placement Cell Name</label>
+                                                    <input type="text" className="mt-1 w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-primary focus:border-primary"
+                                                        value={formData.placementCellName} onChange={(e) => setFormData({ ...formData, placementCellName: e.target.value })} />
+                                                </div>
+                                                <div>
+                                                    <label className="block text-sm font-medium text-gray-700">Industry Partnerships</label>
+                                                    <input type="text" className="mt-1 w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-primary focus:border-primary"
+                                                        value={formData.industryPartnerships} onChange={(e) => setFormData({ ...formData, industryPartnerships: e.target.value })} />
+                                                </div>
+                                                <div>
+                                                    <label className="block text-sm font-medium text-gray-700">Office Location</label>
+                                                    <input type="text" className="mt-1 w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-primary focus:border-primary"
+                                                        value={formData.placementOfficeLocation} onChange={(e) => setFormData({ ...formData, placementOfficeLocation: e.target.value })} />
+                                                </div>
+                                            </>
+                                        )}
+
+                                        {formData.staffPosition === 'Transport Manager' && (
+                                            <>
+                                                <div>
+                                                    <label className="block text-sm font-medium text-gray-700">Transport Office</label>
+                                                    <input type="text" className="mt-1 w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-primary focus:border-primary"
+                                                        value={formData.transportOffice} onChange={(e) => setFormData({ ...formData, transportOffice: e.target.value })} />
+                                                </div>
+                                                <div>
+                                                    <label className="block text-sm font-medium text-gray-700">Number of Buses Managed</label>
+                                                    <input type="number" className="mt-1 w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-primary focus:border-primary"
+                                                        value={formData.numberOfBusesManaged} onChange={(e) => setFormData({ ...formData, numberOfBusesManaged: e.target.value })} />
+                                                </div>
+                                                <div className="flex items-center mt-6">
+                                                    <input type="checkbox" className="w-4 h-4 text-primary border-gray-300 rounded focus:ring-primary"
+                                                        checked={formData.driverManagementAccess} onChange={(e) => setFormData({ ...formData, driverManagementAccess: e.target.checked })} />
+                                                    <label className="ml-2 text-sm font-medium text-gray-700">Driver Management Access</label>
+                                                </div>
+                                            </>
+                                        )}
+
+                                        {formData.staffPosition === 'Security Officer' && (
+                                            <>
+                                                <div>
+                                                    <label className="block text-sm font-medium text-gray-700">Security Zone</label>
+                                                    <input type="text" className="mt-1 w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-primary focus:border-primary"
+                                                        value={formData.securityZone} onChange={(e) => setFormData({ ...formData, securityZone: e.target.value })} />
+                                                </div>
+                                                <div>
+                                                    <label className="block text-sm font-medium text-gray-700">Shift Timing</label>
+                                                    <input type="text" className="mt-1 w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-primary focus:border-primary"
+                                                        value={formData.securityShiftTiming} onChange={(e) => setFormData({ ...formData, securityShiftTiming: e.target.value })} />
+                                                </div>
+                                                <div>
+                                                    <label className="block text-sm font-medium text-gray-700">Number of Security Staff Managed</label>
+                                                    <input type="number" className="mt-1 w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-primary focus:border-primary"
+                                                        value={formData.numberOfSecurityStaffManaged} onChange={(e) => setFormData({ ...formData, numberOfSecurityStaffManaged: e.target.value })} />
+                                                </div>
+                                            </>
+                                        )}
+
+                                        {formData.staffPosition === 'IT Administrator' && (
+                                            <>
+                                                <div>
+                                                    <label className="block text-sm font-medium text-gray-700">IT Office Location</label>
+                                                    <input type="text" className="mt-1 w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-primary focus:border-primary"
+                                                        value={formData.itOfficeLocation} onChange={(e) => setFormData({ ...formData, itOfficeLocation: e.target.value })} />
+                                                </div>
+                                                <div>
+                                                    <label className="block text-sm font-medium text-gray-700">System Access Level</label>
+                                                    <input type="text" className="mt-1 w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-primary focus:border-primary"
+                                                        value={formData.systemAccessLevel} onChange={(e) => setFormData({ ...formData, systemAccessLevel: e.target.value })} />
+                                                </div>
+                                                <div>
+                                                    <label className="block text-sm font-medium text-gray-700">Server Access Permission</label>
+                                                    <input type="text" className="mt-1 w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-primary focus:border-primary"
+                                                        value={formData.serverAccessPermission} onChange={(e) => setFormData({ ...formData, serverAccessPermission: e.target.value })} />
+                                                </div>
+                                            </>
+                                        )}
+
+                                        {formData.staffPosition === 'Examination Officer' && (
+                                            <>
+                                                <div>
+                                                    <label className="block text-sm font-medium text-gray-700">Exam Cell Office</label>
+                                                    <input type="text" className="mt-1 w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-primary focus:border-primary"
+                                                        value={formData.examCellOffice} onChange={(e) => setFormData({ ...formData, examCellOffice: e.target.value })} />
+                                                </div>
+                                                <div>
+                                                    <label className="block text-sm font-medium text-gray-700">Exam Responsibility Area</label>
+                                                    <input type="text" className="mt-1 w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-primary focus:border-primary"
+                                                        value={formData.examResponsibilityArea} onChange={(e) => setFormData({ ...formData, examResponsibilityArea: e.target.value })} />
+                                                </div>
+                                                <div>
+                                                    <label className="block text-sm font-medium text-gray-700">Exam System Access</label>
+                                                    <input type="text" className="mt-1 w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-primary focus:border-primary"
+                                                        value={formData.examSystemAccess} onChange={(e) => setFormData({ ...formData, examSystemAccess: e.target.value })} />
+                                                </div>
+                                            </>
+                                        )}
+
+                                        {formData.staffPosition === 'Administrative Officer' && (
+                                            <>
+                                                <div>
+                                                    <label className="block text-sm font-medium text-gray-700">Office Section</label>
+                                                    <input type="text" className="mt-1 w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-primary focus:border-primary"
+                                                        value={formData.officeSection} onChange={(e) => setFormData({ ...formData, officeSection: e.target.value })} />
+                                                </div>
+                                                <div>
+                                                    <label className="block text-sm font-medium text-gray-700">Administrative Area</label>
+                                                    <input type="text" className="mt-1 w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-primary focus:border-primary"
+                                                        value={formData.administrativeArea} onChange={(e) => setFormData({ ...formData, administrativeArea: e.target.value })} />
+                                                </div>
+                                                <div>
+                                                    <label className="block text-sm font-medium text-gray-700">Reporting Department</label>
+                                                    <input type="text" className="mt-1 w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-primary focus:border-primary"
+                                                        value={formData.reportingDepartment} onChange={(e) => setFormData({ ...formData, reportingDepartment: e.target.value })} />
+                                                </div>
+                                            </>
+                                        )}
+
+                                        {formData.staffPosition === 'Registrar' && (
+                                            <>
+                                                <div>
+                                                    <label className="block text-sm font-medium text-gray-700">Registrar Office Location</label>
+                                                    <input type="text" className="mt-1 w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-primary focus:border-primary"
+                                                        value={formData.registrarOfficeLocation} onChange={(e) => setFormData({ ...formData, registrarOfficeLocation: e.target.value })} />
+                                                </div>
+                                                <div>
+                                                    <label className="block text-sm font-medium text-gray-700">Academic Authority Level</label>
+                                                    <input type="text" className="mt-1 w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-primary focus:border-primary"
+                                                        value={formData.academicAuthorityLevel} onChange={(e) => setFormData({ ...formData, academicAuthorityLevel: e.target.value })} />
+                                                </div>
+                                                <div>
+                                                    <label className="block text-sm font-medium text-gray-700">Administrative Authority Level</label>
+                                                    <input type="text" className="mt-1 w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-primary focus:border-primary"
+                                                        value={formData.administrativeAuthorityLevel} onChange={(e) => setFormData({ ...formData, administrativeAuthorityLevel: e.target.value })} />
+                                                </div>
+                                            </>
+                                        )}
+                                    </div>
+                                </div>
+                            )}
+                        </div>
+                    )}
+
+                    {/* Admin Specific Fields */}
+                    {formData.role === 'admin' && (
+                        <div>
+                            <h2 className="text-xl font-bold mb-4 text-primary border-b-2 border-primary pb-2">Administrative Information</h2>
+                            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                <div>
+                                    <label className="block text-sm font-medium text-gray-700">Admin Role</label>
+                                    <input type="text" placeholder="e.g., Data Entry, Manager" className="mt-1 w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-primary focus:border-primary"
+                                        value={formData.adminRole} onChange={(e) => setFormData({ ...formData, adminRole: e.target.value })} />
+                                </div>
+                                <div>
+                                    <label className="block text-sm font-medium text-gray-700">Department</label>
+                                    <input type="text" className="mt-1 w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-primary focus:border-primary"
+                                        value={formData.adminDepartment} onChange={(e) => setFormData({ ...formData, adminDepartment: e.target.value })} />
+                                </div>
+                                <div>
+                                    <label className="block text-sm font-medium text-gray-700">Office Location</label>
+                                    <input type="text" className="mt-1 w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-primary focus:border-primary"
+                                        value={formData.officeLocation} onChange={(e) => setFormData({ ...formData, officeLocation: e.target.value })} />
+                                </div>
+                                <div>
+                                    <label className="block text-sm font-medium text-gray-700">Admin Level</label>
+                                    <select className="mt-1 w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-primary focus:border-primary bg-white"
+                                        value={formData.adminLevel} onChange={(e) => setFormData({ ...formData, adminLevel: e.target.value })}>
+                                        <option value="">Select Level</option>
+                                        <option value="Super Admin">Super Admin</option>
+                                        <option value="System Admin">System Admin</option>
+                                        <option value="Department Admin">Department Admin</option>
+                                    </select>
+                                </div>
+                                <div>
+                                    <label className="block text-sm font-medium text-gray-700">Joining Date</label>
+                                    <input type="date" className="mt-1 w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-primary focus:border-primary"
+                                        value={formData.joiningDate} onChange={(e) => setFormData({ ...formData, joiningDate: e.target.value })} />
+                                </div>
+                            </div>
+
+                            <h3 className="text-lg font-bold mt-6 mb-3 text-gray-700">Admin Privileges / Permissions</h3>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3 bg-gray-50 p-4 border border-gray-200 rounded-lg">
+                                {['Manage Students', 'Manage Staff', 'Manage Courses', 'Manage Notifications', 'Manage Complaints', 'Manage Hostel'].map(permission => (
+                                    <div key={permission} className="flex items-center">
+                                        <input type="checkbox" id={`perm-${permission}`} className="w-4 h-4 text-primary border-gray-300 rounded focus:ring-primary"
+                                            checked={formData.permissions.includes(permission)}
+                                            onChange={(e) => {
+                                                setFormData(prev => ({
+                                                    ...prev,
+                                                    permissions: e.target.checked
+                                                        ? [...prev.permissions, permission]
+                                                        : prev.permissions.filter(p => p !== permission)
+                                                }));
+                                            }} />
+                                        <label htmlFor={`perm-${permission}`} className="ml-2 text-sm font-medium text-gray-700">{permission}</label>
+                                    </div>
+                                ))}
                             </div>
                         </div>
                     )}

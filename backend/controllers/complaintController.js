@@ -106,9 +106,25 @@ const updateComplaintStatus = async (req, res) => {
     res.json(updatedComplaint);
 };
 
+// @desc    Delete a complaint
+// @route   DELETE /api/complaints/:id
+// @access  Private (Admin)
+const deleteComplaint = async (req, res) => {
+    const complaint = await Complaint.findById(req.params.id);
+
+    if (!complaint) {
+        res.status(404);
+        throw new Error('Complaint not found');
+    }
+
+    await complaint.deleteOne();
+    res.json({ message: 'Complaint removed' });
+};
+
 module.exports = {
     createComplaint,
     getComplaints,
     getMyComplaints,
-    updateComplaintStatus
+    updateComplaintStatus,
+    deleteComplaint
 };

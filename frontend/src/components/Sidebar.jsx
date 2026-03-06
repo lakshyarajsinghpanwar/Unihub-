@@ -1,31 +1,38 @@
 import { Link, useLocation } from 'react-router-dom';
-import { FaHome, FaBook, FaBullhorn, FaMapMarkedAlt, FaUserTie, FaUsers, FaExclamationCircle } from 'react-icons/fa';
+import { FaHome, FaBook, FaBullhorn, FaMapMarkedAlt, FaUserTie, FaUsers, FaExclamationCircle, FaUserCheck } from 'react-icons/fa';
 import useAuth from '../hooks/useAuth';
+import { STAFF_FEATURES } from '../constants/staffPositionFeatures';
+import { FACULTY_FEATURES, getFacultyFeatures } from '../constants/facultyPositionFeatures';
 
 const Sidebar = ({ role }) => {
     const location = useLocation();
-    const { logout } = useAuth();
+    const { logout, user } = useAuth();
 
     const isActive = (path) => location.pathname === path ? 'bg-primary text-white' : 'text-gray-600 hover:bg-gray-100';
+
+    const getStaffMenu = () => {
+        const position = user?.facultyPosition || user?.staffPosition;
+        return [
+            { name: 'Dashboard', path: '/staff', icon: <FaHome /> },
+            ...(STAFF_FEATURES[position] || [])
+        ];
+    };
+
+    const getFacultyMenu = () => {
+        const position = user?.facultyPosition || user?.staffPosition;
+        return [
+            { name: 'Dashboard', path: '/faculty', icon: <FaHome /> },
+            ...getFacultyFeatures(position)
+        ];
+    };
 
     const menus = {
         student: [
             { name: 'Dashboard', path: '/student', icon: <FaHome /> },
-            { name: 'Academics', path: '/student/academics', icon: <FaBook /> },
-            { name: 'Campus Map', path: '/student/map', icon: <FaMapMarkedAlt /> },
-            { name: 'Complaints', path: '/student/complaints', icon: <FaExclamationCircle /> },
+            { name: 'My Attendance', path: '/student/attendance', icon: <FaUserCheck /> },
         ],
-        faculty: [
-            { name: 'Dashboard', path: '/faculty', icon: <FaHome /> },
-            { name: 'My Classes', path: '/faculty/classes', icon: <FaBook /> },
-            { name: 'Attendance', path: '/faculty/attendance', icon: <FaUserTie /> },
-            { name: 'Announcements', path: '/faculty/announcements', icon: <FaBullhorn /> },
-        ],
-        staff: [
-            { name: 'Dashboard', path: '/staff', icon: <FaHome /> },
-            { name: 'Hostel', path: '/staff/hostel', icon: <FaUsers /> },
-            { name: 'Complaints', path: '/staff/complaints', icon: <FaExclamationCircle /> },
-        ],
+        faculty: getFacultyMenu(),
+        staff: getStaffMenu(),
         admin: [
             { name: 'Dashboard', path: '/admin', icon: <FaHome /> },
             { name: 'Manage Users', path: '/admin/users', icon: <FaUsers /> },

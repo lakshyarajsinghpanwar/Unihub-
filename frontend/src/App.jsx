@@ -13,11 +13,14 @@ import StudentDashboard from './pages/Dashboard/StudentDashboard';
 import CampusMap from './pages/Map/CampusMap';
 import ComplaintPortal from './pages/Complaints/ComplaintPortal';
 import StudentAcademics from './pages/Academics/StudentAcademics';
+import StudentAttendance from './pages/Academics/StudentAttendance';
 
 // Faculty Pages
 import FacultyDashboard from './pages/Dashboard/FacultyDashboard';
 import FacultyClasses from './pages/Academics/FacultyClasses';
+import FacultyAttendance from './pages/Academics/FacultyAttendance';
 import FacultyAnnouncements from './pages/Dashboard/FacultyAnnouncements';
+import FacultyModulePlaceholder from './pages/Dashboard/FacultyModulePlaceholder';
 
 // Staff Pages
 import StaffDashboard from './pages/Dashboard/StaffDashboard';
@@ -33,7 +36,7 @@ function App() {
   return (
     <AuthProvider>
       <SocketProvider>
-        <ToastContainer position="top-right" autoClose={3000} hideProgressBar={false} />
+        <ToastContainer position="top-right" autoClose={3000} hideProgressBar={false} className="!z-[9999]" />
         <Routes>
           <Route path="/login" element={<Login />} />
 
@@ -42,6 +45,7 @@ function App() {
           {/* Student Routes */}
           <Route element={<ProtectedRoute allowedRoles={['student']} />}>
             <Route path="/student" element={<Layout role="student"><StudentDashboard /></Layout>} />
+            <Route path="/student/attendance" element={<Layout role="student"><StudentAttendance /></Layout>} />
             <Route path="/student/map" element={<Layout role="student"><CampusMap /></Layout>} />
             <Route path="/student/complaints" element={<Layout role="student"><ComplaintPortal /></Layout>} />
             <Route path="/student/academics" element={<Layout role="student"><StudentAcademics /></Layout>} />
@@ -51,8 +55,38 @@ function App() {
           <Route element={<ProtectedRoute allowedRoles={['faculty']} />}>
             <Route path="/faculty" element={<Layout role="faculty"><FacultyDashboard /></Layout>} />
             <Route path="/faculty/classes" element={<Layout role="faculty"><FacultyClasses /></Layout>} />
-            <Route path="/faculty/attendance" element={<Layout role="faculty"><FacultyDashboard /></Layout>} /> {/* Placeholder */}
-            <Route path="/faculty/announcements" element={<Layout role="faculty"><FacultyAnnouncements /></Layout>} />
+            <Route path="/faculty/attendance" element={<Layout role="faculty"><FacultyAttendance /></Layout>} />
+
+            {/* Position specific routes */}
+            <Route element={<ProtectedRoute allowedPositions={['Assistant Professor', 'Associate Professor', 'Professor', 'HOD', 'Dean']} />}>
+              <Route path="/faculty/progress" element={<Layout role="faculty"><FacultyDashboard /></Layout>} />
+            </Route>
+
+            <Route element={<ProtectedRoute allowedPositions={['Associate Professor', 'Professor', 'HOD', 'Dean']} />}>
+              <Route path="/faculty/reports" element={<Layout role="faculty"><FacultyModulePlaceholder /></Layout>} />
+            </Route>
+
+            <Route element={<ProtectedRoute allowedPositions={['Lab Instructor', 'Lecturer', 'Assistant Professor', 'Associate Professor', 'Professor', 'HOD', 'Dean']} />}>
+              <Route path="/faculty/announcements" element={<Layout role="faculty"><FacultyAnnouncements /></Layout>} />
+            </Route>
+
+            {/* Placeholder routes for new features */}
+            <Route path="/faculty/students" element={<Layout role="faculty"><FacultyModulePlaceholder /></Layout>} />
+            <Route path="/faculty/timetable" element={<Layout role="faculty"><FacultyModulePlaceholder /></Layout>} />
+            <Route path="/faculty/exams" element={<Layout role="faculty"><FacultyModulePlaceholder /></Layout>} />
+            <Route path="/faculty/lab-schedule" element={<Layout role="faculty"><FacultyModulePlaceholder /></Layout>} />
+            <Route path="/faculty/assignments" element={<Layout role="faculty"><FacultyModulePlaceholder /></Layout>} />
+            <Route path="/faculty/research" element={<Layout role="faculty"><FacultyModulePlaceholder /></Layout>} />
+            <Route path="/faculty/mentorship" element={<Layout role="faculty"><FacultyModulePlaceholder /></Layout>} />
+            <Route path="/faculty/faculty-list" element={<Layout role="faculty"><FacultyModulePlaceholder /></Layout>} />
+            <Route path="/faculty/dept-timetable" element={<Layout role="faculty"><FacultyModulePlaceholder /></Layout>} />
+            <Route path="/faculty/workload" element={<Layout role="faculty"><FacultyModulePlaceholder /></Layout>} />
+            <Route path="/faculty/allocation" element={<Layout role="faculty"><FacultyModulePlaceholder /></Layout>} />
+            <Route path="/faculty/calendar" element={<Layout role="faculty"><FacultyModulePlaceholder /></Layout>} />
+            <Route path="/faculty/dept-reports" element={<Layout role="faculty"><FacultyModulePlaceholder /></Layout>} />
+            <Route path="/faculty/uni-stats" element={<Layout role="faculty"><FacultyModulePlaceholder /></Layout>} />
+            <Route path="/faculty/faculty-performance" element={<Layout role="faculty"><FacultyModulePlaceholder /></Layout>} />
+            <Route path="/faculty/approvals" element={<Layout role="faculty"><FacultyModulePlaceholder /></Layout>} />
           </Route>
 
           {/* Staff Routes */}

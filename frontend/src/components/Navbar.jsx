@@ -14,6 +14,7 @@ const Navbar = () => {
     const [passwordData, setPasswordData] = useState({ oldPassword: '', newPassword: '', confirmPassword: '' });
     const [isSubmittingPassword, setIsSubmittingPassword] = useState(false);
     const [showPasswords, setShowPasswords] = useState({ old: false, new: false, confirm: false });
+    const [showPasswordSuccess, setShowPasswordSuccess] = useState(false);
 
     const togglePasswordVisibility = (field) => {
         setShowPasswords(prev => ({ ...prev, [field]: !prev[field] }));
@@ -38,11 +39,15 @@ const Navbar = () => {
                 oldPassword: passwordData.oldPassword,
                 newPassword: passwordData.newPassword
             });
-            toast.success('Password changed successfully');
+            // Close modal and reset state
             setIsChangingPassword(false);
+            setShowProfileModal(false);
             setPasswordData({ oldPassword: '', newPassword: '', confirmPassword: '' });
+            // Show custom success banner (bypasses react-toastify issues)
+            setShowPasswordSuccess(true);
+            setTimeout(() => setShowPasswordSuccess(false), 3000);
         } catch (error) {
-            toast.error(error.response?.data?.message || 'Failed to change password');
+            toast.error(error.response?.data?.message || 'Failed to change password', { toastId: `pwd-err-${Date.now()}` });
         } finally {
             setIsSubmittingPassword(false);
         }
@@ -90,12 +95,25 @@ const Navbar = () => {
 
     return (
         <>
+            {/* Custom password success banner — always visible, no library dependency */}
+            {showPasswordSuccess && (
+                <div
+                    style={{ zIndex: 99999 }}
+                    className="fixed top-6 right-6 flex items-center gap-3 bg-green-500 text-white px-6 py-4 rounded-2xl shadow-2xl shadow-green-500/30 animate-bounce-in"
+                >
+                    <FaCheckCircle size={20} />
+                    <span className="font-bold text-sm">Password changed successfully!</span>
+                    <button onClick={() => setShowPasswordSuccess(false)} className="ml-2 opacity-70 hover:opacity-100">
+                        <FaTimes size={14} />
+                    </button>
+                </div>
+            )}
             <div className="h-20 bg-white/80 backdrop-blur-md border-b border-gray-100 flex items-center justify-between px-8 sticky top-0 z-40">
                 <div className="flex items-center gap-3">
                     <div className="p-2 bg-blue-50 text-blue-600 rounded-xl">
                         <FaShieldAlt size={20} />
                     </div>
-                    <span className="text-sm font-black text-gray-400 uppercase tracking-widest">Portal Access / <span className="text-gray-900">{user.role}</span></span>
+                    <span className="text-sm font-black text-gray-400 uppercase tracking-widest">Portal Access / <span className="text-gray-900">{user.role === 'faculty' ? 'Teaching Staff' : user.role === 'staff' ? 'Non-Teaching Staff' : user.role}</span></span>
                 </div>
 
                 <div className="flex items-center gap-6">
@@ -303,56 +321,58 @@ const Navbar = () => {
                                 </div>
                             </div>
 
-                            <div className="p-8 bg-amber-50 rounded-3xl border border-amber-100 relative overflow-hidden group">
-                                <div className="absolute top-0 right-0 p-8 text-amber-200/50 group-hover:scale-110 transition-transform duration-500">
-                                    <FaExclamationTriangle size={80} />
-                                </div>
-                                <div className="relative z-10 flex flex-col gap-6">
-                                    <div className="max-w-md">
-                                        <h3 className="text-xl font-black text-amber-900 mb-2 flex items-center gap-2">
-                                            <FaExclamationTriangle className="text-amber-500" />
-                                            Update Profile Details
-                                        </h3>
-                                        <p className="text-amber-800 font-medium text-sm leading-relaxed">
-                                            If you find any discrepancies in your details, please describe what needs to be changed below. The administrator will review your request.
-                                        </p>
+                            {user.role !== 'admin' && (
+                                <div className="p-8 bg-amber-50 rounded-3xl border border-amber-100 relative overflow-hidden group">
+                                    <div className="absolute top-0 right-0 p-8 text-amber-200/50 group-hover:scale-110 transition-transform duration-500">
+                                        <FaExclamationTriangle size={80} />
                                     </div>
-
-                                    {isReportingMode ? (
-                                        <div className="space-y-4 animate-in slide-in-from-top-4 duration-300">
-                                            <textarea
-                                                className="w-full p-4 bg-white border border-amber-200 rounded-2xl focus:ring-4 focus:ring-amber-500/10 focus:border-amber-500 outline-none font-bold text-amber-900 min-h-[100px]"
-                                                placeholder="Describe the changes needed (e.g., 'Correct my phone number to 9876543210')"
-                                                value={reportMessage}
-                                                onChange={(e) => setReportMessage(e.target.value)}
-                                            />
-                                            <div className="flex gap-3">
-                                                <button
-                                                    onClick={handleReport}
-                                                    disabled={reporting}
-                                                    className="flex-1 py-4 bg-amber-900 text-white rounded-2xl font-black text-sm uppercase tracking-widest hover:bg-amber-950 transition-all shadow-lg shadow-amber-900/10 active:scale-95 disabled:opacity-50"
-                                                >
-                                                    {reporting ? 'Sending...' : 'Submit Request'}
-                                                </button>
-                                                <button
-                                                    onClick={() => setIsReportingMode(false)}
-                                                    className="px-6 py-4 bg-white border border-amber-200 text-amber-900 rounded-2xl font-black text-sm uppercase tracking-widest hover:bg-amber-100 transition-all"
-                                                >
-                                                    Cancel
-                                                </button>
-                                            </div>
+                                    <div className="relative z-10 flex flex-col gap-6">
+                                        <div className="max-w-md">
+                                            <h3 className="text-xl font-black text-amber-900 mb-2 flex items-center gap-2">
+                                                <FaExclamationTriangle className="text-amber-500" />
+                                                Update Profile Details
+                                            </h3>
+                                            <p className="text-amber-800 font-medium text-sm leading-relaxed">
+                                                If you find any discrepancies in your details, please describe what needs to be changed below. The administrator will review your request.
+                                            </p>
                                         </div>
-                                    ) : (
-                                        <button
-                                            onClick={() => setIsReportingMode(true)}
-                                            className="w-fit px-8 py-4 bg-amber-900 text-white rounded-2xl font-black text-sm uppercase tracking-widest hover:bg-amber-950 transition-all shadow-lg shadow-amber-900/10 active:scale-95 flex items-center gap-3"
-                                        >
-                                            Request Changes
-                                            <FaChevronRight size={14} />
-                                        </button>
-                                    )}
+
+                                        {isReportingMode ? (
+                                            <div className="space-y-4 animate-in slide-in-from-top-4 duration-300">
+                                                <textarea
+                                                    className="w-full p-4 bg-white border border-amber-200 rounded-2xl focus:ring-4 focus:ring-amber-500/10 focus:border-amber-500 outline-none font-bold text-amber-900 min-h-[100px]"
+                                                    placeholder="Describe the changes needed (e.g., 'Correct my phone number to 9876543210')"
+                                                    value={reportMessage}
+                                                    onChange={(e) => setReportMessage(e.target.value)}
+                                                />
+                                                <div className="flex gap-3">
+                                                    <button
+                                                        onClick={handleReport}
+                                                        disabled={reporting}
+                                                        className="flex-1 py-4 bg-amber-900 text-white rounded-2xl font-black text-sm uppercase tracking-widest hover:bg-amber-950 transition-all shadow-lg shadow-amber-900/10 active:scale-95 disabled:opacity-50"
+                                                    >
+                                                        {reporting ? 'Sending...' : 'Submit Request'}
+                                                    </button>
+                                                    <button
+                                                        onClick={() => setIsReportingMode(false)}
+                                                        className="px-6 py-4 bg-white border border-amber-200 text-amber-900 rounded-2xl font-black text-sm uppercase tracking-widest hover:bg-amber-100 transition-all"
+                                                    >
+                                                        Cancel
+                                                    </button>
+                                                </div>
+                                            </div>
+                                        ) : (
+                                            <button
+                                                onClick={() => setIsReportingMode(true)}
+                                                className="w-fit px-8 py-4 bg-amber-900 text-white rounded-2xl font-black text-sm uppercase tracking-widest hover:bg-amber-950 transition-all shadow-lg shadow-amber-900/10 active:scale-95 flex items-center gap-3"
+                                            >
+                                                Request Changes
+                                                <FaChevronRight size={14} />
+                                            </button>
+                                        )}
+                                    </div>
                                 </div>
-                            </div>
+                            )}
                         </div>
 
                         {/* Modal Footer */}

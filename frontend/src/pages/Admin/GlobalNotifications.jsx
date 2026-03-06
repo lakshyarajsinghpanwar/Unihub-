@@ -97,8 +97,8 @@ const GlobalNotifications = () => {
                             >
                                 <option value="all">All Users</option>
                                 <option value="student">Students Only</option>
-                                <option value="faculty">Faculty Only</option>
-                                <option value="staff">Staff Only</option>
+                                <option value="faculty">Teaching Staff Only</option>
+                                <option value="staff">Non-Teaching Staff Only</option>
                             </select>
                         </div>
 
@@ -137,7 +137,10 @@ const GlobalNotifications = () => {
                                                 notification.targetRole === 'faculty' ? 'bg-green-100 text-green-800' :
                                                     'bg-yellow-100 text-yellow-800'
                                             }`}>
-                                            {notification.targetRole === 'all' ? 'All Users' : notification.targetRole.charAt(0).toUpperCase() + notification.targetRole.slice(1)}
+                                            {notification.targetRole === 'all' ? 'All Users' :
+                                                notification.targetRole === 'student' ? 'Students' :
+                                                    notification.targetRole === 'faculty' ? 'Teaching Staff' :
+                                                        'Non-Teaching Staff'}
                                         </span>
                                         <span>{new Date(notification.createdAt).toLocaleDateString()}</span>
                                     </div>

@@ -5,7 +5,8 @@ const {
     getUserById,
     deleteUser,
     updateUser,
-    changePassword
+    changePassword,
+    getStudentsByDivision
 } = require('../controllers/userController');
 const { protect } = require('../middleware/authMiddleware');
 const { authorize } = require('../middleware/roleMiddleware');
@@ -17,6 +18,7 @@ router.route('/')
     .get(authorize('admin', 'staff'), getUsers);
 
 router.put('/change-password', changePassword);
+router.get('/students/:division', authorize('faculty', 'admin'), getStudentsByDivision);
 
 router.route('/:id')
     .get(authorize('admin', 'staff', 'faculty'), getUserById)

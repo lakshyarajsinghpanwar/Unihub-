@@ -6,6 +6,7 @@ const User = require('../models/User');
 // @route   POST /api/auth/register
 // @access  Public (or Admin only depending on requirements)
 const registerUser = async (req, res) => {
+    console.log('>>> [registerUser] Called with payload:', JSON.stringify(req.body, null, 2));
     const { email, password, role, enrollmentNo } = req.body;
 
     if (!email || !password) {
@@ -31,15 +32,12 @@ const registerUser = async (req, res) => {
     }
 
     // Create user with all fields from request body
-    console.log('[Registration] Payload received:', JSON.stringify(req.body, null, 2));
-
     const user = await User.create({
         ...req.body,
         role: role || 'student'
     });
 
     if (user) {
-        console.log('[Registration] User created in DB:', JSON.stringify(user, null, 2));
         res.status(201).json({
             _id: user.id,
             name: user.name,

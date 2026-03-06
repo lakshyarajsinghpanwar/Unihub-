@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import axios from 'axios';
 import { toast, ToastContainer } from 'react-toastify';
 import 'react-toastify/dist/ReactToastify.css';
-import { FaExclamationCircle, FaTimes } from 'react-icons/fa';
+import { FaExclamationCircle, FaTimes, FaTrash } from 'react-icons/fa';
 
 const ComplaintManagement = () => {
     const [complaints, setComplaints] = useState([]);
@@ -73,6 +73,18 @@ const ComplaintManagement = () => {
         }
     };
 
+    const handleDelete = async (id) => {
+        if (window.confirm('Are you sure you want to delete this complaint?')) {
+            try {
+                await axios.delete(`http://localhost:5001/api/complaints/${id}`);
+                toast.success('Complaint deleted successfully');
+                fetchComplaints();
+            } catch (error) {
+                toast.error('Failed to delete complaint');
+            }
+        }
+    };
+
     const getStatusColor = (status) => {
         switch (status) {
             case 'Pending': return 'bg-yellow-100 text-yellow-800';
@@ -115,8 +127,8 @@ const ComplaintManagement = () => {
                         key={status}
                         onClick={() => setSelectedStatus(status)}
                         className={`cursor-pointer p-4 rounded-xl shadow-md transition-all hover:scale-105 ${selectedStatus === status
-                                ? 'bg-primary text-white ring-4 ring-offset-2 ring-blue-400'
-                                : 'bg-white text-gray-700'
+                            ? 'bg-primary text-white ring-4 ring-offset-2 ring-blue-400'
+                            : 'bg-white text-gray-700'
                             }`}
                     >
                         <div className="text-2xl font-bold">{statusCounts[status]}</div>
@@ -174,12 +186,21 @@ const ComplaintManagement = () => {
                                             {new Date(complaint.createdAt).toLocaleDateString()}
                                         </td>
                                         <td className="px-6 py-4 whitespace-nowrap text-sm">
-                                            <button
-                                                onClick={() => openResponseModal(complaint)}
-                                                className="bg-primary text-white px-3 py-1 rounded hover:bg-blue-700"
-                                            >
-                                                Respond
-                                            </button>
+                                            <div className="flex gap-2">
+                                                <button
+                                                    onClick={() => openResponseModal(complaint)}
+                                                    className="bg-primary text-white px-3 py-1 rounded hover:bg-blue-700"
+                                                >
+                                                    Respond
+                                                </button>
+                                                <button
+                                                    onClick={() => handleDelete(complaint._id)}
+                                                    className="bg-red-500 text-white px-3 py-1 rounded hover:bg-red-600 flex items-center justify-center"
+                                                    title="Delete Complaint"
+                                                >
+                                                    <FaTrash size={14} />
+                                                </button>
+                                            </div>
                                         </td>
                                     </tr>
                                 ))

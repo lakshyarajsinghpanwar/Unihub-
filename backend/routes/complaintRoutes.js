@@ -4,7 +4,8 @@ const {
     createComplaint,
     getComplaints,
     getMyComplaints,
-    updateComplaintStatus
+    updateComplaintStatus,
+    deleteComplaint
 } = require('../controllers/complaintController');
 const { protect } = require('../middleware/authMiddleware');
 const { authorize } = require('../middleware/roleMiddleware');
@@ -17,6 +18,8 @@ router.route('/')
 
 router.get('/my', authorize('student'), getMyComplaints);
 
-router.put('/:id', authorize('admin', 'staff'), updateComplaintStatus);
+router.route('/:id')
+    .put(authorize('admin', 'staff'), updateComplaintStatus)
+    .delete(authorize('admin'), deleteComplaint);
 
 module.exports = router;

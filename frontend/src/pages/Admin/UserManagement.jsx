@@ -146,8 +146,8 @@ const UserManagement = () => {
                 {[
                     { id: 'all', label: 'All Members', icon: FaUsers, count: users.length, color: 'from-gray-500 to-gray-700' },
                     { id: 'student', label: 'Students', icon: FaUserGraduate, count: users.filter(u => u.role === 'student').length, color: 'from-blue-500 to-blue-700' },
-                    { id: 'faculty', label: 'Faculty', icon: FaChalkboardTeacher, count: users.filter(u => u.role === 'faculty').length, color: 'from-green-500 to-green-700' },
-                    { id: 'staff', label: 'Staff', icon: FaUserTie, count: users.filter(u => u.role === 'staff').length, color: 'from-yellow-500 to-yellow-700' },
+                    { id: 'faculty', label: 'Teaching Staff', icon: FaChalkboardTeacher, count: users.filter(u => u.role === 'faculty').length, color: 'from-green-500 to-green-700' },
+                    { id: 'staff', label: 'Non-Teaching Staff', icon: FaUserTie, count: users.filter(u => u.role === 'staff').length, color: 'from-yellow-500 to-yellow-700' },
                     { id: 'admin', label: 'Admins', icon: FaUserShield, count: users.filter(u => u.role === 'admin').length, color: 'from-purple-500 to-purple-700' }
                 ].map((item) => (
                     <div
@@ -198,7 +198,7 @@ const UserManagement = () => {
                                     )}
                                 </div>
                                 <span className={`px-3 py-1 rounded-full text-xs font-bold uppercase ${roleColors[user.role]}`}>
-                                    {user.role}
+                                    {user.role === 'faculty' ? 'Teaching Staff' : user.role === 'staff' ? 'Non-Teaching Staff' : user.role}
                                 </span>
                             </div>
 
@@ -347,7 +347,7 @@ const UserManagement = () => {
                             )}
 
                             {viewingUser.role === 'staff' && (
-                                <Section title="Staff Employment Info">
+                                <Section title="Non-Teaching Staff Employment Info">
                                     <InfoItem label="Job Position" value={viewingUser.staffPosition} />
                                     <InfoItem label="Assigned Department" value={viewingUser.staffDepartment} />
                                     <InfoItem label="Employment Type" value={viewingUser.staffType} />
@@ -392,7 +392,12 @@ const UserManagement = () => {
                                         <FormDate label="Date of Birth" value={editFormData.dob ? new Date(editFormData.dob).toISOString().split('T')[0] : ''} onChange={(v) => setEditFormData({ ...editFormData, dob: v })} />
                                         <FormSelect label="Gender" value={editFormData.gender} options={['Male', 'Female', 'Other']} onChange={(v) => setEditFormData({ ...editFormData, gender: v })} />
                                         <FormSelect label="Blood Group" value={editFormData.bloodGroup} options={bloodGroups} onChange={(v) => setEditFormData({ ...editFormData, bloodGroup: v })} />
-                                        <FormSelect label="Role" value={editFormData.role} options={['student', 'faculty', 'staff', 'admin']} onChange={(v) => setEditFormData({ ...editFormData, role: v })} />
+                                        <FormSelect label="Role" value={editFormData.role} options={[
+                                            { value: 'student', label: 'Student' },
+                                            { value: 'faculty', label: 'Teaching Staff' },
+                                            { value: 'staff', label: 'Non-Teaching Staff' },
+                                            { value: 'admin', label: 'Admin' }
+                                        ]} onChange={(v) => setEditFormData({ ...editFormData, role: v })} />
                                     </div>
                                 </div>
 

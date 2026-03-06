@@ -126,10 +126,25 @@ const changePassword = async (req, res) => {
     }
 };
 
+// @desc    Get students by division
+// @route   GET /api/users/students/:division
+// @access  Private/Faculty/Admin
+const getStudentsByDivision = async (req, res) => {
+    const students = await User.find({
+        role: 'student',
+        division: req.params.division
+    })
+        .select('name rollNumber _id')
+        .sort({ rollNumber: 1 });
+
+    res.json(students);
+};
+
 module.exports = {
     getUsers,
     getUserById,
     deleteUser,
     updateUser,
-    changePassword
+    changePassword,
+    getStudentsByDivision
 };

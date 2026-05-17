@@ -14,7 +14,7 @@ const FacultyDashboard = () => {
     const allowedFeatures = getFacultyFeatures(position);
 
     useEffect(() => {
-        // ... (existing useEffect content)
+        
     }, []);
 
     const getColorClasses = (color) => {

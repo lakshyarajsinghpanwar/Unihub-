@@ -31,7 +31,11 @@ const notificationSchema = mongoose.Schema({
     targetUser: {
         type: mongoose.Schema.Types.ObjectId,
         ref: 'User' // For user-specific notifications
-    }
+    },
+    dismissedBy: [{
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'User'
+    }]
 }, {
     timestamps: true
 });

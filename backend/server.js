@@ -49,6 +49,10 @@ app.use('/api/academic', require('./routes/academicRoutes'));
 app.use('/api/complaints', require('./routes/complaintRoutes'));
 app.use('/api/locations', require('./routes/locationRoutes'));
 app.use('/api/notifications', require('./routes/notificationRoutes'));
+app.use('/api/timetable', require('./routes/timetableRoutes'));
+app.use('/api/subjects', require('./routes/subjectRoutes'));
+app.use('/api/feedback', require('./routes/feedbackRoutes'));
+app.use('/api/assignments', require('./routes/assignmentRoutes'));
 
 // Static folders
 app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
@@ -77,6 +81,57 @@ app.set('io', io);
 // Error Handler
 app.use(errorHandler);
 
-const PORT = process.env.PORT || 5000;
+const PORT = process.env.PORT || 5001;
 
 server.listen(PORT, () => console.log(`Server running in ${process.env.NODE_ENV} mode on port ${PORT}`));
+
+// Robust port handling
+server.on('error', (e) => {
+    if (e.code === 'EADDRINUSE') {
+        console.error(`Port ${PORT} is in use, attempting to clear...`);
+        const { execSync } = require('child_process');
+        try {
+            execSync(`lsof -t -i :${PORT} | xargs kill -9`);
+            console.log(`Port ${PORT} cleared. Restarting server in 2s...`);
+            setTimeout(() => {
+                server.listen(PORT);
+            }, 2000);
+        } catch (err) {
+            console.error('Failed to clear port automatically:', err.message);
+            process.exit(1);
+        }
+    }
+});
+
+// Graceful shutdown
+const shutdown = () => {
+    console.log('Shutting down gracefully...');
+    server.close(() => {
+        console.log('Server closed');
+        process.exit(0);
+    });
+
+    // If server takes too long to close, force exit
+    setTimeout(() => {
+        console.error('Could not close connections in time, forcefully shutting down');
+        process.exit(1);
+    }, 10000);
+};
+
+process.on('SIGINT', shutdown);
+process.on('SIGTERM', shutdown);
+
+// Handle unhandled promise rejections
+process.on('unhandledRejection', (err, promise) => {
+    console.error(`[Unhandled Rejection] Error: ${err.message}`);
+    console.error(err.stack);
+    // Graceful shutdown on fatal errors
+    shutdown();
+});
+
+// Handle uncaught exceptions
+process.on('uncaughtException', (err) => {
+    console.error(`[Uncaught Exception] Error: ${err.message}`);
+    console.error(err.stack);
+    process.exit(1);
+});

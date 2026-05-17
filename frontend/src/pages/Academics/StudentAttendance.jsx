@@ -6,14 +6,23 @@ import useAuth from '../../hooks/useAuth';
 
 const StudentAttendance = () => {
     const { user } = useAuth();
-    const [attendance, setAttendance] = useState([]);
+    const [rawAttendance, setRawAttendance] = useState([]);
+    const [allSubjects, setAllSubjects] = useState([]);
     const [loading, setLoading] = useState(true);
     const [filters, setFilters] = useState({
         semester: user?.semester || '',
-        subject: '',
-        startDate: '',
-        endDate: ''
+        subject: ''
     });
+
+    const attendance = useMemo(() => {
+        if (!filters.subject) return rawAttendance;
+        return rawAttendance.filter(r => r.subject === filters.subject);
+    }, [rawAttendance, filters.subject]);
+
+    const availableSubjects = useMemo(() => {
+        if (allSubjects.length > 0) return allSubjects.map(s => s.subjectName).sort();
+        return Array.from(new Set(rawAttendance.map(r => r.subject))).sort();
+    }, [rawAttendance, allSubjects]);
 
     useEffect(() => {
         fetchAttendance();
@@ -22,8 +31,27 @@ const StudentAttendance = () => {
     const fetchAttendance = async () => {
         try {
             setLoading(true);
-            const res = await axios.get('http://localhost:5001/api/academic/student/attendance', { params: filters });
-            setAttendance(res.data);
+            const { subject, ...apiFilters } = filters;
+            
+            // Fetch Attendance
+            const res = await axios.get('http://localhost:5001/api/academic/student/attendance', { params: apiFilters });
+            setRawAttendance(res.data);
+
+            // Fetch All Subjects for the selected semester to ensure the list is complete
+            if (apiFilters.semester) {
+                const subRes = await axios.get('http://localhost:5001/api/subjects', { 
+                    params: { 
+                        program: user?.programs,
+                        course: user?.course,
+                        department: user?.department, 
+                        specialization: user?.studentSpecialization || 'Core',
+                        semester: apiFilters.semester 
+                    } 
+                });
+                setAllSubjects(subRes.data);
+            } else {
+                setAllSubjects([]);
+            }
         } catch (error) {
             console.error('Failed to fetch attendance', error);
             toast.error('Failed to load attendance data');
@@ -37,21 +65,30 @@ const StudentAttendance = () => {
         const stats = {
             total: attendance.length,
             present: attendance.filter(r => r.status === 'Present').length,
+            absent: attendance.filter(r => r.status === 'Absent').length,
             subjects: {}
         };
 
+        // If a specific subject is filtered, only show that one. 
+        // Otherwise show all available subjects for the curriculum.
+        const displaySubjects = filters.subject ? [filters.subject] : availableSubjects;
+
+        // Pre-fill with selected/available subjects to ensure 0% shows up
+        displaySubjects.forEach(sub => {
+            stats.subjects[sub] = { attended: 0, total: 0 };
+        });
+
         attendance.forEach(record => {
-            if (!stats.subjects[record.subject]) {
-                stats.subjects[record.subject] = { attended: 0, total: 0 };
-            }
-            stats.subjects[record.subject].total += 1;
-            if (record.status === 'Present') {
-                stats.subjects[record.subject].attended += 1;
+            if (stats.subjects[record.subject]) {
+                stats.subjects[record.subject].total += 1;
+                if (record.status === 'Present') {
+                    stats.subjects[record.subject].attended += 1;
+                }
             }
         });
 
         return stats;
-    }, [attendance]);
+    }, [attendance, filters.subject, availableSubjects]);
 
     // Group by Date for Daily View
     const dailyView = useMemo(() => {
@@ -75,7 +112,7 @@ const StudentAttendance = () => {
             <h1 className="text-3xl font-black text-gray-900 mb-8">Attendance Overview</h1>
 
             {/* Summary Cards */}
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-10">
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-10">
                 <div className="bg-white p-8 rounded-[32px] shadow-xl shadow-gray-200/50 border border-gray-100 flex items-center gap-6">
                     <div className="w-16 h-16 bg-blue-50 text-blue-600 rounded-2xl flex items-center justify-center">
                         <FaBook size={24} />
@@ -95,6 +132,15 @@ const StudentAttendance = () => {
                     </div>
                 </div>
                 <div className="bg-white p-8 rounded-[32px] shadow-xl shadow-gray-200/50 border border-gray-100 flex items-center gap-6">
+                    <div className="w-16 h-16 bg-red-50 text-red-600 rounded-2xl flex items-center justify-center">
+                        <FaTimesCircle size={24} />
+                    </div>
+                    <div>
+                        <p className="text-gray-400 font-bold text-[10px] uppercase tracking-widest">Total Absent</p>
+                        <h3 className="text-3xl font-black text-gray-900">{summaries.absent}</h3>
+                    </div>
+                </div>
+                <div className="bg-white p-8 rounded-[32px] shadow-xl shadow-gray-200/50 border border-gray-100 flex items-center gap-6">
                     <div className="w-16 h-16 bg-purple-50 text-purple-600 rounded-2xl flex items-center justify-center">
                         <FaChartPie size={24} />
                     </div>
@@ -111,7 +157,7 @@ const StudentAttendance = () => {
                     <FaFilter className="text-blue-600" />
                     <h2 className="text-lg font-black text-gray-900 uppercase tracking-tight">Refine Records</h2>
                 </div>
-                <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <div>
                         <label className="block text-[10px] font-black text-gray-400 uppercase tracking-widest mb-2 ml-1">Semester</label>
                         <select
@@ -120,7 +166,9 @@ const StudentAttendance = () => {
                             onChange={(e) => setFilters({ ...filters, semester: e.target.value })}
                         >
                             <option value="">All Semesters</option>
-                            {[1, 2, 3, 4, 5, 6, 7, 8].map(s => <option key={s} value={s}>Semester {s}</option>)}
+                            {Array.from({ length: user?.semester || 1 }, (_, i) => i + 1).map(s => (
+                                <option key={s} value={s}>Semester {s}</option>
+                            ))}
                         </select>
                     </div>
                     <div>
@@ -131,27 +179,10 @@ const StudentAttendance = () => {
                             onChange={(e) => setFilters({ ...filters, subject: e.target.value })}
                         >
                             <option value="">All Subjects</option>
-                            {user?.subjects?.map(sub => <option key={sub} value={sub}>{sub}</option>)}
+                            {availableSubjects.map(sub => <option key={sub} value={sub}>{sub}</option>)}
                         </select>
                     </div>
-                    <div>
-                        <label className="block text-[10px] font-black text-gray-400 uppercase tracking-widest mb-2 ml-1">Start Date</label>
-                        <input
-                            type="date"
-                            className="w-full bg-gray-50 border-none rounded-2xl px-4 py-3 font-bold text-sm focus:ring-2 focus:ring-blue-500 transition-all outline-none"
-                            value={filters.startDate}
-                            onChange={(e) => setFilters({ ...filters, startDate: e.target.value })}
-                        />
-                    </div>
-                    <div>
-                        <label className="block text-[10px] font-black text-gray-400 uppercase tracking-widest mb-2 ml-1">End Date</label>
-                        <input
-                            type="date"
-                            className="w-full bg-gray-50 border-none rounded-2xl px-4 py-3 font-bold text-sm focus:ring-2 focus:ring-blue-500 transition-all outline-none"
-                            value={filters.endDate}
-                            onChange={(e) => setFilters({ ...filters, endDate: e.target.value })}
-                        />
-                    </div>
+
                 </div>
             </div>
 
@@ -185,9 +216,14 @@ const StudentAttendance = () => {
                                                     : 'bg-gray-50 border-gray-100'
                                                 }`}>
                                                 <p className="text-[9px] font-black text-gray-400 uppercase tracking-widest mb-1">Slot {index + 1}</p>
-                                                <h4 className="text-xs font-black text-gray-900 truncate mb-2">
-                                                    {slot ? slot.subject : (index === 3 ? 'BREAK' : '---')}
+                                                <h4 className="text-xs font-black text-gray-900 truncate mb-1" title={slot?.subject}>
+                                                    {slot ? `${slot.subject.split(' ')[0]}...` : (index === 3 ? 'BREAK' : '---')}
                                                 </h4>
+                                                {slot && (
+                                                    <div className="text-[8px] font-black text-gray-400 uppercase tracking-widest mb-2 truncate" title={slot.facultyName}>
+                                                        By: {slot.facultyName}
+                                                    </div>
+                                                )}
                                                 {slot && (
                                                     <span className={`px-2 py-0.5 rounded-lg text-[9px] font-black uppercase tracking-widest ${slot.status === 'Present' ? 'bg-green-500 text-white' : 'bg-red-500 text-white'
                                                         }`}>
@@ -227,9 +263,9 @@ const StudentAttendance = () => {
                                         </td>
                                         <td className="px-6 py-4 text-center font-bold text-gray-700">{data.attended}</td>
                                         <td className="px-6 py-4 text-right">
-                                            <span className={`px-2 py-1 rounded-lg text-xs font-black ${(data.attended / data.total) >= 0.75 ? 'text-green-600 bg-green-50' : 'text-red-600 bg-red-50'
+                                            <span className={`px-2 py-1 rounded-lg text-xs font-black ${data.total > 0 && (data.attended / data.total) >= 0.75 ? 'text-green-600 bg-green-50' : 'text-red-600 bg-red-50'
                                                 }`}>
-                                                {((data.attended / data.total) * 100).toFixed(0)}%
+                                                {data.total > 0 ? ((data.attended / data.total) * 100).toFixed(0) : 0}%
                                             </span>
                                         </td>
                                     </tr>

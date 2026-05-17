@@ -1,5 +1,10 @@
 import { useState } from 'react';
-import { FaUserCircle, FaShieldAlt, FaInfoCircle, FaExclamationTriangle, FaTimes, FaCheckCircle, FaChevronRight, FaLock, FaSignOutAlt, FaEye, FaEyeSlash } from 'react-icons/fa';
+import { 
+    FaUserCircle, FaShieldAlt, FaInfoCircle, FaExclamationTriangle, FaTimes, FaCheckCircle, 
+    FaChevronRight, FaLock, FaSignOutAlt, FaEye, FaEyeSlash, FaCalendarAlt, FaIdCard, 
+    FaUniversity, FaBook, FaGraduationCap, FaUsers, FaBookOpen, FaUserTie, FaHistory, 
+    FaTools, FaSearch, FaClock, FaHome, FaBed, FaBuilding, FaDoorOpen 
+} from 'react-icons/fa';
 import useAuth from '../hooks/useAuth';
 import axios from 'axios';
 import { toast } from 'react-toastify';
@@ -176,52 +181,132 @@ const Navbar = () => {
                         </div>
 
                         {/* Modal Body */}
-                        <div className="flex-1 overflow-y-auto p-8 space-y-8">
-                            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                                {/* Common Fields */}
-                                <ProfileItem label="Phone Number" value={user.phoneNumber} icon={<FaUserCircle />} />
-                                <ProfileItem label="Personal Email" value={user.personalEmail} icon={<FaInfoCircle />} />
-                                <ProfileItem label="Date of Birth" value={user.dob ? new Date(user.dob).toLocaleDateString() : null} icon={<FaUserCircle />} />
-                                <ProfileItem label="Gender" value={user.gender} icon={<FaUserCircle />} />
-                                <ProfileItem label="Blood Group" value={user.bloodGroup} icon={<FaInfoCircle />} />
-                                <ProfileItem label="Current Address" value={`${user.currentAddress || ''}, ${user.city || ''}, ${user.state || ''} ${user.pincode || ''}`} icon={<FaInfoCircle />} />
+                        <div className="flex-1 overflow-y-auto p-4 lg:p-8 space-y-8 bg-gray-50/50">
+                            {(() => {
+                                const EXCLUDE_FIELDS = ['password', '_id', '__v', 'token', 'profilePicture', 'updatedAt', 'createdAt', 'role', 'permissions'];
+                                
+                                const FIELD_CONFIG = {
+                                    // Basic
+                                    name: { label: 'Full Name', section: 'Basic Information', icon: <FaUserCircle /> },
+                                    email: { label: 'University Email', section: 'Basic Information', icon: <FaShieldAlt /> },
+                                    personalEmail: { label: 'Personal Email', section: 'Basic Information', icon: <FaInfoCircle /> },
+                                    phoneNumber: { label: 'Phone Number', section: 'Basic Information', icon: <FaUserCircle /> },
+                                    dob: { label: 'Date of Birth', section: 'Basic Information', icon: <FaCalendarAlt />, type: 'date' },
+                                    gender: { label: 'Gender', section: 'Basic Information', icon: <FaUserCircle /> },
+                                    bloodGroup: { label: 'Blood Group', section: 'Basic Information', icon: <FaInfoCircle /> },
+                                    
+                                    // Contact
+                                    currentAddress: { label: 'Current Address', section: 'Contact Information', icon: <FaInfoCircle /> },
+                                    permanentAddress: { label: 'Permanent Address', section: 'Contact Information', icon: <FaInfoCircle /> },
+                                    city: { label: 'City', section: 'Contact Information', icon: <FaInfoCircle /> },
+                                    state: { label: 'State', section: 'Contact Information', icon: <FaInfoCircle /> },
+                                    pincode: { label: 'Pincode', section: 'Contact Information', icon: <FaInfoCircle /> },
+                                    alternatePhone: { label: 'Alternate Phone', section: 'Contact Information', icon: <FaInfoCircle /> },
+                                    emergencyContact: { label: 'Emergency Contact', section: 'Contact Information', icon: <FaExclamationTriangle /> },
+                                    emergencyContactName: { label: 'Emergency Contact Name', section: 'Contact Information', icon: <FaUserCircle /> },
 
-                                {/* Student Fields */}
-                                {user.role === 'student' && (
-                                    <>
-                                        <ProfileItem label="Enrollment No" value={user.enrollmentNo} icon={<FaInfoCircle />} />
-                                        <ProfileItem label="Department" value={user.department} icon={<FaShieldAlt />} />
-                                        <ProfileItem label="Course" value={user.course} icon={<FaInfoCircle />} />
-                                        <ProfileItem label="Semester/Year" value={`${user.semester || ''} / ${user.year || ''}`} icon={<FaInfoCircle />} />
-                                        <ProfileItem label="Father's Name" value={user.fatherName} icon={<FaUserCircle />} />
-                                        <ProfileItem label="Mother's Name" value={user.motherName} icon={<FaUserCircle />} />
-                                        <ProfileItem label="Emergency Contact" value={user.emergencyContact} icon={<FaInfoCircle />} />
-                                        {user.isHostelite && <ProfileItem label="Hostel Details" value={`${user.hostelBlock || ''} - ${user.roomNumber || ''}`} icon={<FaInfoCircle />} />}
-                                    </>
-                                )}
+                                    // Academic / Professional (Student)
+                                    enrollmentNo: { label: 'Enrollment No', section: 'Academic & Professional', icon: <FaIdCard /> },
+                                    studentId: { label: 'Student ID', section: 'Academic & Professional', icon: <FaIdCard /> },
+                                    department: { label: 'Department', section: 'Academic & Professional', icon: <FaUniversity /> },
+                                    course: { label: 'Course', section: 'Academic & Professional', icon: <FaBook /> },
+                                    programs: { label: 'Program', section: 'Academic & Professional', icon: <FaGraduationCap /> },
+                                    semester: { label: 'Current Semester', section: 'Academic & Professional', icon: <FaCalendarAlt /> },
+                                    year: { label: 'Academic Year', section: 'Academic & Professional', icon: <FaCalendarAlt /> },
+                                    division: { label: 'Division', section: 'Academic & Professional', icon: <FaUsers /> },
+                                    rollNumber: { label: 'Roll Number', section: 'Academic & Professional', icon: <FaIdCard /> },
+                                    admissionYear: { label: 'Admission Date', section: 'Academic & Professional', icon: <FaCalendarAlt />, type: 'date' },
+                                    studentSpecialization: { label: 'Specialization', section: 'Academic & Professional', icon: <FaBookOpen /> },
 
-                                {/* Faculty Fields */}
-                                {user.role === 'faculty' && (
-                                    <>
-                                        <ProfileItem label="Department" value={user.department} icon={<FaShieldAlt />} />
-                                        <ProfileItem label="Position" value={user.facultyPosition} icon={<FaShieldAlt />} />
-                                        <ProfileItem label="Qualification" value={user.qualification} icon={<FaInfoCircle />} />
-                                        <ProfileItem label="Specialization" value={user.specialization} icon={<FaInfoCircle />} />
-                                        <ProfileItem label="Experience (Years)" value={user.experience} icon={<FaInfoCircle />} />
-                                        <ProfileItem label="Joining Date" value={user.joiningDate ? new Date(user.joiningDate).toLocaleDateString() : null} icon={<FaInfoCircle />} />
-                                    </>
-                                )}
+                                    // Parent Information
+                                    fatherName: { label: "Father's Name", section: 'Family Information', icon: <FaUserCircle /> },
+                                    motherName: { label: "Mother's Name", section: 'Family Information', icon: <FaUserCircle /> },
+                                    parentPhoneNumber: { label: "Parent Phone", section: 'Family Information', icon: <FaUserCircle /> },
+                                    parentAlternatePhone: { label: "Parent Alternate Phone", section: 'Family Information', icon: <FaUserCircle /> },
+                                    parentEmail: { label: "Parent Email", section: 'Family Information', icon: <FaInfoCircle /> },
 
-                                {/* Staff Fields */}
-                                {user.role === 'staff' && (
-                                    <>
-                                        <ProfileItem label="Department" value={user.staffDepartment} icon={<FaShieldAlt />} />
-                                        <ProfileItem label="Position" value={user.staffPosition} icon={<FaShieldAlt />} />
-                                        <ProfileItem label="Staff Type" value={user.staffType} icon={<FaInfoCircle />} />
-                                        <ProfileItem label="Joining Date" value={user.joiningDate ? new Date(user.joiningDate).toLocaleDateString() : null} icon={<FaInfoCircle />} />
-                                    </>
-                                )}
-                            </div>
+                                    // Professional (Faculty/Staff)
+                                    staffId: { label: 'Staff ID', section: 'Academic & Professional', icon: <FaIdCard /> },
+                                    facultyPosition: { label: 'Position', section: 'Academic & Professional', icon: <FaUserTie /> },
+                                    staffPosition: { label: 'Position', section: 'Academic & Professional', icon: <FaUserTie /> },
+                                    staffDepartment: { label: 'Department', section: 'Academic & Professional', icon: <FaUniversity /> },
+                                    qualification: { label: 'Qualification', section: 'Professional Details', icon: <FaBookOpen /> },
+                                    experience: { label: 'Experience (Years)', section: 'Professional Details', icon: <FaHistory /> },
+                                    specialization: { label: 'Specialization', section: 'Professional Details', icon: <FaBookOpen /> },
+                                    areaOfExpertise: { label: 'Area of Expertise', section: 'Professional Details', icon: <FaTools /> },
+                                    researchArea: { label: 'Research Area', section: 'Professional Details', icon: <FaSearch /> },
+                                    joiningDate: { label: 'Joining Date', section: 'Professional Details', icon: <FaCalendarAlt />, type: 'date' },
+                                    employmentType: { label: 'Employment Type', section: 'Professional Details', icon: <FaClock /> },
+                                    workStatus: { label: 'Work Status', section: 'Professional Details', icon: <FaCheckCircle /> },
+                                    officeRoomNumber: { label: 'Office Room', section: 'Professional Details', icon: <FaHome /> },
+                                    shiftTiming: { label: 'Shift Timing', section: 'Professional Details', icon: <FaClock /> },
+
+                                    // Hostel
+                                    isHostelite: { label: 'Hostel Resident', section: 'Accommodation', icon: <FaBed /> },
+                                    hostelName: { label: 'Hostel Name', section: 'Accommodation', icon: <FaBuilding /> },
+                                    hostelBlock: { label: 'Block', section: 'Accommodation', icon: <FaBuilding /> },
+                                    hostelFloor: { label: 'Floor', section: 'Accommodation', icon: <FaDoorOpen /> },
+                                    roomNumber: { label: 'Room Number', section: 'Accommodation', icon: <FaDoorOpen /> },
+                                    bedNumber: { label: 'Bed Number', section: 'Accommodation', icon: <FaBed /> },
+
+                                    // Admin specific
+                                    adminId: { label: 'Admin ID', section: 'System Information', icon: <FaIdCard /> },
+                                    adminRole: { label: 'Admin Role', section: 'System Information', icon: <FaShieldAlt /> },
+                                    adminDepartment: { label: 'Admin Department', section: 'System Information', icon: <FaUniversity /> },
+                                };
+
+                                const camelToTitle = (str) => str.replace(/([A-Z])/g, ' $1').replace(/^./, (s) => s.toUpperCase());
+
+                                // Group fields into sections
+                                const sections = {};
+                                Object.entries(user).forEach(([key, value]) => {
+                                    if (EXCLUDE_FIELDS.includes(key) || value === null || value === undefined || value === '' || (Array.isArray(value) && value.length === 0)) return;
+
+                                    const config = FIELD_CONFIG[key];
+                                    const sectionName = config?.section || 'System Information';
+                                    const label = config?.label || camelToTitle(key);
+                                    const icon = config?.icon || <FaInfoCircle />;
+                                    const displayValue = config?.type === 'date' ? new Date(value).toLocaleDateString() : (typeof value === 'boolean' ? (value ? 'Yes' : 'No') : (Array.isArray(value) ? value.join(', ') : value));
+
+                                    if (!sections[sectionName]) sections[sectionName] = [];
+                                    sections[sectionName].push({ label, value: displayValue, icon });
+                                });
+
+                                // Order sections
+                                const order = ['Basic Information', 'Contact Information', 'Family Information', 'Academic & Professional', 'Professional Details', 'Accommodation', 'System Information'];
+                                const sortedSectionNames = Object.keys(sections).sort((a, b) => {
+                                    const ia = order.indexOf(a);
+                                    const ib = order.indexOf(b);
+                                    if (ia === -1 && ib === -1) return a.localeCompare(b);
+                                    if (ia === -1) return 1;
+                                    if (ib === -1) return -1;
+                                    return ia - ib;
+                                });
+
+                                return sortedSectionNames.map(sectionName => (
+                                    <div key={sectionName} className="space-y-4">
+                                        <h3 className="text-sm font-black text-gray-400 uppercase tracking-widest flex items-center gap-2 px-1">
+                                            <div className="w-1.5 h-1.5 bg-blue-600 rounded-full" />
+                                            {sectionName}
+                                        </h3>
+                                        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                                            {sections[sectionName].map((field, idx) => (
+                                                <div key={idx} className="bg-white p-4 rounded-2xl border border-gray-100 shadow-sm hover:border-blue-200 hover:shadow-md transition-all group">
+                                                    <div className="flex items-center gap-3">
+                                                        <div className="w-10 h-10 flex items-center justify-center bg-gray-50 text-gray-400 rounded-xl group-hover:bg-blue-50 group-hover:text-blue-600 transition-colors">
+                                                            {field.icon}
+                                                        </div>
+                                                        <div className="min-w-0">
+                                                            <p className="text-[10px] font-black text-gray-400 uppercase tracking-widest leading-none mb-1">{field.label}</p>
+                                                            <p className="text-gray-900 font-bold text-sm break-all" title={field.value}>{field.value}</p>
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                            ))}
+                                        </div>
+                                    </div>
+                                ));
+                            })()}
 
                             {/* Password Change Section */}
                             <div className="p-8 bg-blue-50 rounded-3xl border border-blue-100 relative overflow-hidden group">

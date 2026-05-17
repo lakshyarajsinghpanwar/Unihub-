@@ -6,7 +6,12 @@ const {
     deleteUser,
     updateUser,
     changePassword,
-    getStudentsByDivision
+    getStudentsByDivision,
+    getNextRollNumber,
+    getNextEnrollmentNumber,
+    getNextStaffId,
+    getNextNonTeachingStaffId,
+    getNextAdminId
 } = require('../controllers/userController');
 const { protect } = require('../middleware/authMiddleware');
 const { authorize } = require('../middleware/roleMiddleware');
@@ -19,6 +24,11 @@ router.route('/')
 
 router.put('/change-password', changePassword);
 router.get('/students/:division', authorize('faculty', 'admin'), getStudentsByDivision);
+router.get('/next-roll-number', authorize('admin'), getNextRollNumber);
+router.get('/next-enrollment-number', authorize('admin'), getNextEnrollmentNumber);
+router.get('/next-staff-id', authorize('admin'), getNextStaffId);
+router.get('/next-non-teaching-staff-id', authorize('admin'), getNextNonTeachingStaffId);
+router.get('/next-admin-id', authorize('admin'), getNextAdminId);
 
 router.route('/:id')
     .get(authorize('admin', 'staff', 'faculty'), getUserById)

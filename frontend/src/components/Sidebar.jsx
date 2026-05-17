@@ -1,5 +1,5 @@
 import { Link, useLocation } from 'react-router-dom';
-import { FaHome, FaBook, FaBullhorn, FaMapMarkedAlt, FaUserTie, FaUsers, FaExclamationCircle, FaUserCheck } from 'react-icons/fa';
+import { FaHome, FaBook, FaBullhorn, FaMapMarkedAlt, FaUserTie, FaUsers, FaExclamationCircle, FaUserCheck, FaCalendarAlt, FaClipboardList } from 'react-icons/fa';
 import useAuth from '../hooks/useAuth';
 import { STAFF_FEATURES } from '../constants/staffPositionFeatures';
 import { FACULTY_FEATURES, getFacultyFeatures } from '../constants/facultyPositionFeatures';
@@ -11,31 +11,25 @@ const Sidebar = ({ role }) => {
     const isActive = (path) => location.pathname === path ? 'bg-primary text-white' : 'text-gray-600 hover:bg-gray-100';
 
     const getStaffMenu = () => {
-        const position = user?.facultyPosition || user?.staffPosition;
         return [
-            { name: 'Dashboard', path: '/staff', icon: <FaHome /> },
-            ...(STAFF_FEATURES[position] || [])
+            { name: 'Dashboard', path: '/staff', icon: <FaHome /> }
         ];
     };
 
     const getFacultyMenu = () => {
-        const position = user?.facultyPosition || user?.staffPosition;
         return [
-            { name: 'Dashboard', path: '/faculty', icon: <FaHome /> },
-            ...getFacultyFeatures(position)
+            { name: 'Dashboard', path: '/faculty', icon: <FaHome /> }
         ];
     };
 
     const menus = {
         student: [
             { name: 'Dashboard', path: '/student', icon: <FaHome /> },
-            { name: 'My Attendance', path: '/student/attendance', icon: <FaUserCheck /> },
         ],
         faculty: getFacultyMenu(),
         staff: getStaffMenu(),
         admin: [
             { name: 'Dashboard', path: '/admin', icon: <FaHome /> },
-            { name: 'Manage Users', path: '/admin/users', icon: <FaUsers /> },
             { name: 'Student Complaints', path: '/admin/complaints', icon: <FaExclamationCircle /> },
             { name: 'Notifications', path: '/admin/notifications', icon: <FaBullhorn /> },
         ]

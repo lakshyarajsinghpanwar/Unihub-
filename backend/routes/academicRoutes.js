@@ -7,8 +7,13 @@ const {
     deleteNote,
     markAttendance,
     getAttendanceSession,
+    getFacultyDailySlots,
     getMyAttendance,
-    getStudentAttendance
+    getStudentAttendance,
+    getFacultyStudents,
+    getFacultyStudentProgress,
+    getFacultyList,
+    getFacultyWorkload
 } = require('../controllers/academicController');
 const { protect } = require('../middleware/authMiddleware');
 const { authorize } = require('../middleware/roleMiddleware');
@@ -25,12 +30,19 @@ router.route('/notes/:id')
     .put(authorize('faculty', 'admin'), updateNote)
     .delete(authorize('faculty', 'admin'), deleteNote);
 
-router.get('/attendance/session', authorize('faculty'), getAttendanceSession);
+router.get('/attendance/session', authorize('faculty'), authorizePosition('Professor', 'Associate Professor', 'Assistant Professor', 'Lecturer', 'Lab Instructor', 'Teaching Assistant'), getAttendanceSession);
+router.get('/attendance/daily-slots', authorize('faculty'), authorizePosition('Professor', 'Associate Professor', 'Assistant Professor', 'Lecturer', 'Lab Instructor', 'Teaching Assistant'), getFacultyDailySlots);
 
 router.route('/attendance')
-    .post(authorize('faculty'), markAttendance);
+    .post(authorize('faculty'), authorizePosition('Professor', 'Associate Professor', 'Assistant Professor', 'Lecturer', 'Lab Instructor', 'Teaching Assistant'), markAttendance);
 
 router.get('/attendance/my', authorize('student'), getMyAttendance);
 router.get('/student/attendance', authorize('student'), getStudentAttendance);
+router.get('/faculty/students', authorize('faculty'), getFacultyStudents);
+router.get('/faculty/student-progress', authorize('faculty'), getFacultyStudentProgress);
+
+// HOD ONLY route
+router.get('/faculty/list', authorize('faculty'), authorizePosition('HOD'), getFacultyList);
+router.get('/faculty/workload', authorize('faculty'), authorizePosition('HOD'), getFacultyWorkload);
 
 module.exports = router;

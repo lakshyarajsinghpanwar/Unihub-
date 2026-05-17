@@ -41,6 +41,9 @@ const getNotificationsByRole = async (req, res) => {
         query.$or.push({ targetRole: 'student', targetDivision: req.user.division });
     }
 
+    // Exclude notifications dismissed by the current user
+    query.dismissedBy = { $ne: req.user._id };
+
     const notifications = await Notification.find(query).sort({ createdAt: -1 }).populate('createdBy', 'name email');
 
     res.json(notifications);
@@ -86,10 +89,34 @@ const getSentNotifications = async (req, res) => {
     }
 };
 
+// @desc    Dismiss a notification (hide for current user)
+// @route   PUT /api/notifications/:id/dismiss
+// @access  Private
+const dismissNotification = async (req, res) => {
+    try {
+        const notification = await Notification.findById(req.params.id);
+
+        if (!notification) {
+            return res.status(404).json({ message: 'Notification not found' });
+        }
+
+        // Add user to dismissedBy array if not already there
+        if (!notification.dismissedBy.includes(req.user._id)) {
+            notification.dismissedBy.push(req.user._id);
+            await notification.save();
+        }
+
+        res.json({ message: 'Notification dismissed' });
+    } catch (error) {
+        res.status(500).json({ message: error.message });
+    }
+};
+
 module.exports = {
     createNotification,
     getNotificationsByRole,
     getSentNotifications,
     getAllNotifications,
-    deleteNotification
+    deleteNotification,
+    dismissNotification
 };

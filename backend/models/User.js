@@ -82,7 +82,18 @@ const userSchema = mongoose.Schema({
     },
     course: {
         type: String,
-        enum: ['B.Tech', 'M.Tech', 'BCA', 'MCA', 'B.Sc', 'M.Sc', 'Diploma']
+        enum: [
+            'B.Tech', 'B.Sc', 'BCA', 'BBA', 'B.Com',
+            'M.Tech', 'M.Sc', 'MCA', 'MBA',
+            'PhD',
+            'Diploma in Engineering', 'Diploma in Computer Engineering', 'Diploma in Information Technology',
+            'Diploma in Mechanical Engineering', 'Diploma in Civil Engineering', 
+            'Diploma in Electrical Engineering', 'Diploma in Electronics Engineering'
+        ]
+    },
+    programs: {
+        type: String,
+        enum: ['UG', 'PG', 'Doctoral Programs', 'Diploma']
     },
     semester: {
         type: Number,
@@ -152,6 +163,21 @@ const userSchema = mongoose.Schema({
     specialization: {
         type: String
     },
+    areaOfExpertise: {
+        type: String
+    },
+    researchArea: {
+        type: String
+    },
+    publications: {
+        type: String
+    },
+    assignedYear: {
+        type: Number
+    },
+    assignedSemester: {
+        type: Number
+    },
     joiningDate: {
         type: Date
     },
@@ -182,75 +208,113 @@ const userSchema = mongoose.Schema({
     },
 
     // Position Specific Dynamic Fields
-    // 1. Hostel Warden
-    hostelName: { type: String },
-    hostelType: { type: String, enum: ['Boys', 'Girls'] },
-    // hostelBlock: { type: String }, // Already exists in shared fields or student section
-    hostelFloor: { type: String },
-    totalRoomsManaged: { type: Number },
+    
+    // 1. Registrar
+    universitySectionAssigned: [{ type: String }],
+    documentAuthorizationLevel: { type: String },
+    academicCalendarManagementAccess: { type: String },
+    studentRecordsManagementAccess: { type: String },
+    degreeCertificateIssuanceAuthority: { type: String },
 
-    // 2. Librarian
-    libraryName: { type: String },
-    librarySection: { type: String },
-    libraryWorkingShift: { type: String },
+    // 2. Examination Officer
+    examSectionAssigned: [{ type: String }],
+    resultManagementAccess: { type: String },
+    examScheduleManagementAccess: { type: String },
+    questionPaperUploadAuthority: { type: String },
+    examHallAllocationAuthority: { type: String },
+    resultPublicationAuthority: { type: String },
 
-    // 3. Finance Officer
-    financeDepartmentOffice: { type: String },
-    accountSection: { type: String },
-    authorizationLevel: { type: String },
+    // 3. Librarian
+    librarySectionAssigned: [{ type: String }],
+    bookInventoryAccess: { type: String },
+    bookIssueReturnManagementAccess: { type: String },
+    digitalLibraryManagementAccess: { type: String },
+    libraryMembershipManagement: { type: String },
 
-    // 4. Placement Officer
-    placementCellName: { type: String },
-    industryPartnerships: { type: String },
-    placementOfficeLocation: { type: String },
-
-    // 5. Transport Manager
-    transportOffice: { type: String },
-    numberOfBusesManaged: { type: Number },
-    driverManagementAccess: { type: Boolean },
-
-    // 6. Security Officer
-    securityZone: { type: String },
-    securityShiftTiming: { type: String },
-    numberOfSecurityStaffManaged: { type: Number },
-
-    // 7. IT Administrator
-    itOfficeLocation: { type: String },
+    // 4. IT Administrator
     systemAccessLevel: { type: String },
-    serverAccessPermission: { type: String },
+    serverManagementAccess: { type: String },
+    databaseManagementAccess: { type: String },
+    networkManagementAccess: { type: String },
+    systemMaintenanceAuthority: { type: String },
+    userAccountManagementAccess: { type: String },
 
-    // 8. Examination Officer
-    examCellOffice: { type: String },
-    examResponsibilityArea: { type: String },
-    examSystemAccess: { type: String },
+    // 5. Hostel Warden
+    hostelName: { type: String },
+    // hostelBlock already exists globally
+    hostelFloor: { type: String },
+    roomResponsibilityRange: { type: String },
+    hostelCapacity: { type: Number },
+    hostelGender: { type: String },
+    hostelDisciplineManagementAccess: { type: String },
 
-    // 9. Administrative Officer
-    officeSection: { type: String },
-    administrativeArea: { type: String },
-    reportingDepartment: { type: String },
+    // 6. Finance Officer
+    financialAuthorityLevel: { type: String },
+    budgetManagementAccess: { type: String },
+    feeCollectionManagement: { type: String },
+    scholarshipManagementAccess: { type: String },
+    financialReportAccess: { type: String },
 
-    // 10. Registrar
-    registrarOfficeLocation: { type: String },
-    academicAuthorityLevel: { type: String },
-    administrativeAuthorityLevel: { type: String },
+    // 7. Placement Officer
+    companyCoordinationAccess: { type: String },
+    placementDatabaseAccess: { type: String },
+    internshipManagementAccess: { type: String },
+    studentPlacementEligibilityManagement: { type: String },
+    companyVisitSchedulingAccess: { type: String },
+
+    // 8. Transport Manager
+    fleetManagementAccess: { type: String },
+    routeManagementAccess: { type: String },
+    vehicleAllocationManagement: { type: String },
+    driverAssignmentAccess: { type: String },
+    transportScheduleManagement: { type: String },
+
+    // 9. Security Officer
+    securityZone: { type: String },
+    surveillanceAccess: { type: String },
+    incidentReportingAccess: { type: String },
+    securityStaffManagementAccess: { type: String },
+    emergencyResponseAuthority: { type: String },
 
     // Admin specific fields
-    adminRole: {
+    adminId: {
         type: String
+    },
+    adminRole: {
+        type: String,
+        enum: ['Super Admin', 'System Admin', 'Academic Admin', 'Department Admin']
     },
     adminDepartment: {
         type: String
     },
+    adminEmploymentLevel: {
+        type: String,
+        enum: ['Permanent', 'Temporary', 'Contract']
+    },
+    adminWorkStatus: {
+        type: String,
+        enum: ['Active', 'On Leave', 'Suspended']
+    },
+    adminShiftTiming: {
+        type: String,
+        enum: ['7:30 AM – 2:30 PM', '9:30 AM – 4:20 PM', 'Full Time']
+    },
     officeLocation: {
         type: String
     },
-    adminLevel: {
-        type: String,
-        enum: ['Super Admin', 'System Admin', 'Department Admin']
-    },
     permissions: [{
         type: String,
-        enum: ['Manage Students', 'Manage Staff', 'Manage Courses', 'Manage Notifications', 'Manage Complaints', 'Manage Hostel']
+        enum: [
+            'User Management Access',
+            'Student Records Management',
+            'Teaching Staff Management',
+            'Non-Teaching Staff Management',
+            'Timetable Management',
+            'Academic Calendar Management',
+            'Subject Master Management',
+            'System Configuration Access',
+            'Database Management Access'
+        ]
     }],
 
     // Generic
@@ -261,6 +325,15 @@ const userSchema = mongoose.Schema({
 }, {
     timestamps: true
 });
+
+// Compound unique index for students: rollNumber must be unique within (department, semester, division)
+userSchema.index(
+    { department: 1, semester: 1, division: 1, rollNumber: 1 },
+    { 
+        unique: true, 
+        partialFilterExpression: { role: 'student', rollNumber: { $exists: true } } 
+    }
+);
 
 // Encrypt password using bcrypt
 userSchema.pre('save', async function () {

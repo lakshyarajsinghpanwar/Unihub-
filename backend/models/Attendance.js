@@ -24,6 +24,15 @@ const attendanceSchema = mongoose.Schema({
         min: 1,
         max: 6
     },
+    slotEnd: {
+        type: Number,
+        min: 1,
+        max: 6
+    },
+    isLab: {
+        type: Boolean,
+        default: false
+    },
     records: [{
         student: {
             type: mongoose.Schema.Types.ObjectId,

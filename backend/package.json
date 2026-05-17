@@ -4,7 +4,8 @@
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "dev": "nodemon server.js"
+    "predev": "lsof -i :5001 -t | xargs kill -9 2>/dev/null || true",
+    "dev": "nodemon --signal SIGINT server.js"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",

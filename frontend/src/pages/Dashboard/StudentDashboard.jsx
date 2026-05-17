@@ -1,7 +1,8 @@
 import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
-import { FaMapMarkedAlt, FaExclamationCircle, FaBookOpen, FaBell, FaCalendarAlt, FaClock, FaUserCheck, FaBus, FaClipboardList, FaAward, FaMoneyBillWave, FaCommentDots, FaBed } from 'react-icons/fa';
+import { FaMapMarkedAlt, FaExclamationCircle, FaBookOpen, FaBell, FaCalendarAlt, FaClock, FaUserCheck, FaBus, FaClipboardList, FaAward, FaMoneyBillWave, FaCommentDots, FaBed, FaTrashAlt } from 'react-icons/fa';
 import axios from 'axios';
+import { toast } from 'react-toastify';
 import useAuth from '../../hooks/useAuth';
 
 const StudentDashboard = () => {
@@ -31,6 +32,22 @@ const StudentDashboard = () => {
         fetchNotifications();
         fetchRecentNotes();
     }, []);
+
+    const handleDismissNotification = async (id) => {
+        try {
+            // Optimistic update
+            setNotifications(prev => prev.filter(n => n._id !== id));
+            
+            await axios.put(`http://localhost:5001/api/notifications/${id}/dismiss`);
+            toast.success('Notification dismissed');
+        } catch (error) {
+            console.error('Failed to dismiss notification', error);
+            toast.error('Failed to dismiss notification');
+            // Revert on error - re-fetch notifications
+            const res = await axios.get('http://localhost:5001/api/notifications/student');
+            setNotifications(res.data);
+        }
+    };
 
     return (
         <div>
@@ -171,6 +188,18 @@ const StudentDashboard = () => {
                     </div>
                 </Link>
 
+                <Link to="/student/coursework" className="bg-white p-6 rounded-xl shadow-md hover:shadow-lg transition-shadow border-l-4 border-blue-600">
+                    <div className="flex items-center space-x-4">
+                        <div className="p-3 bg-blue-100 rounded-full text-blue-700">
+                            <FaClipboardList size={24} />
+                        </div>
+                        <div>
+                            <h3 className="text-xl font-semibold">Assignments</h3>
+                            <p className="text-gray-500 text-sm">Coursework & Results</p>
+                        </div>
+                    </div>
+                </Link>
+
                 <Link to="/student/feedback" className="bg-white p-6 rounded-xl shadow-md hover:shadow-lg transition-shadow border-l-4 border-blue-400">
                     <div className="flex items-center space-x-4">
                         <div className="p-3 bg-blue-100 rounded-full text-blue-500">
@@ -212,14 +241,6 @@ const StudentDashboard = () => {
                                                 <h3 className="font-bold text-gray-900 group-hover:text-blue-600 transition-colors line-clamp-1">{note.title}</h3>
                                                 <p className="text-gray-500 text-xs mt-1">By Prof. {note.faculty?.name || 'Faculty'}</p>
                                             </div>
-                                            <a
-                                                href={note.fileUrl}
-                                                target="_blank"
-                                                rel="noopener noreferrer"
-                                                className="p-3 bg-blue-50 text-blue-600 rounded-xl hover:bg-blue-600 hover:text-white transition-all shadow-blue-500/5"
-                                            >
-                                                <FaBookOpen size={14} />
-                                            </a>
                                         </div>
                                     </div>
                                 ))}
@@ -249,18 +270,27 @@ const StudentDashboard = () => {
                         ) : (
                             <div className="flex-1 divide-y divide-gray-50 overflow-y-auto">
                                 {notifications.slice(0, 5).map(notification => (
-                                    <div key={notification._id} className="p-6">
+                                    <div key={notification._id} className="p-6 relative group">
                                         <div className="flex items-start justify-between mb-1">
-                                            <h3 className="font-bold text-gray-900 line-clamp-1">{notification.title}</h3>
+                                            <h3 className="font-bold text-gray-900 line-clamp-1 pr-8">{notification.title}</h3>
                                             <span className="text-[10px] text-gray-400 font-bold whitespace-nowrap ml-4">
                                                 {new Date(notification.createdAt).toLocaleDateString()}
                                             </span>
                                         </div>
                                         <p className="text-gray-600 text-sm mb-3 line-clamp-2 leading-relaxed">{notification.message}</p>
-                                        <span className={`px-2 py-0.5 rounded-md text-[9px] font-black uppercase tracking-widest ${notification.targetRole === 'all' ? 'bg-purple-100 text-purple-800' : 'bg-blue-100 text-blue-800'
-                                            }`}>
-                                            {notification.targetRole === 'all' ? 'All' : 'Students'}
-                                        </span>
+                                        <div className="flex items-center justify-between">
+                                            <span className={`px-2 py-0.5 rounded-md text-[9px] font-black uppercase tracking-widest ${notification.targetRole === 'all' ? 'bg-purple-100 text-purple-800' : 'bg-blue-100 text-blue-800'
+                                                }`}>
+                                                {notification.targetRole === 'all' ? 'All' : 'Students'}
+                                            </span>
+                                            <button
+                                                onClick={() => handleDismissNotification(notification._id)}
+                                                className="p-2 text-gray-300 hover:text-red-500 hover:bg-red-50 rounded-xl transition-all opacity-0 group-hover:opacity-100"
+                                                title="Dismiss"
+                                            >
+                                                <FaTrashAlt size={12} />
+                                            </button>
+                                        </div>
                                     </div>
                                 ))}
                             </div>

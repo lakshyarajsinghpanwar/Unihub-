@@ -6,31 +6,74 @@ const complaintSchema = mongoose.Schema({
         required: true,
         ref: 'User'
     },
+    subject: {
+        type: String,
+        required: [true, 'Please add a subject']
+    },
     category: {
         type: String,
         required: [true, 'Please select a category'],
-        enum: ['Academic', 'Hostel', 'Mess', 'Infrastructure', 'Harassment', 'Other']
+        enum: [
+            'Infrastructure Issues', 'Hostel Issues', 'Transport Issues', 'Library Issues', 
+            'IT / Technical Issues', 'Campus Cleanliness Issues', 'Security Issues', 'Other',
+            'Academic Issues', 'Faculty Teaching Issues', 'Subject Related Issues', 
+            'Lab Equipment Issues', 'Course Content Issues', 'Internal Marks Issues', 
+            'Assignment Issues', 'Department Administration Issues'
+        ]
     },
     description: {
         type: String,
         required: [true, 'Please describe the issue']
     },
-    priorityScore: {
-        type: Number,
-        default: 1 // 1: Low, 2: Medium, 3: High
+    recipient: {
+        type: String,
+        required: [true, 'Please select a recipient'],
+        enum: ['Admin', 'HOD']
+    },
+    studentName: {
+        type: String,
+        required: true
+    },
+    enrollmentNo: {
+        type: String,
+        required: true
+    },
+    department: {
+        type: String,
+        required: true
+    },
+    division: {
+        type: String,
+        required: true
+    },
+    priority: {
+        type: String,
+        enum: ['Low', 'Medium', 'High'],
+        default: 'Low'
     },
     status: {
         type: String,
-        enum: ['Pending', 'In Progress', 'Resolved', 'Rejected'],
+        enum: ['Pending', 'In Review', 'In Progress', 'Resolved', 'Rejected'],
         default: 'Pending'
     },
     adminResponse: {
         type: String,
         default: ''
     },
+    attachmentUrl: {
+        type: String
+    },
+    attachmentName: {
+        type: String
+    },
+    timeline: [{
+        action: { type: String, required: true },
+        time: { type: Date, default: Date.now },
+        user: { type: String } // Optional: user who performed the action
+    }],
     assignedTo: {
         type: mongoose.Schema.Types.ObjectId,
-        ref: 'User' // Staff or Faculty handling the complaint
+        ref: 'User'
     }
 }, {
     timestamps: true

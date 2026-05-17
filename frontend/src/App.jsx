@@ -14,6 +14,8 @@ import CampusMap from './pages/Map/CampusMap';
 import ComplaintPortal from './pages/Complaints/ComplaintPortal';
 import StudentAcademics from './pages/Academics/StudentAcademics';
 import StudentAttendance from './pages/Academics/StudentAttendance';
+import StudentFeedback from './pages/Academics/StudentFeedback';
+import StudentCoursework from './pages/Academics/StudentCoursework';
 
 // Faculty Pages
 import FacultyDashboard from './pages/Dashboard/FacultyDashboard';
@@ -21,6 +23,20 @@ import FacultyClasses from './pages/Academics/FacultyClasses';
 import FacultyAttendance from './pages/Academics/FacultyAttendance';
 import FacultyAnnouncements from './pages/Dashboard/FacultyAnnouncements';
 import FacultyModulePlaceholder from './pages/Dashboard/FacultyModulePlaceholder';
+import DeptTimetable from './pages/Academics/DeptTimetable';
+import TimetableGenerator from './pages/Academics/TimetableGenerator';
+import DeanApproval from './pages/Academics/DeanApproval';
+import FacultyTimetable from './pages/Academics/FacultyTimetable';
+import FacultyFeedbackView from './pages/Academics/FacultyFeedbackView';
+import FeedbackAnalytics from './pages/Academics/FeedbackAnalytics';
+import StudentList from './pages/Academics/StudentList';
+import StudentProgress from './pages/Academics/StudentProgress';
+import AssignmentManagement from './pages/Academics/AssignmentManagement';
+import FacultyList from './pages/Academics/FacultyList';
+import FacultyWorkload from './pages/Academics/FacultyWorkload';
+
+// Student Pages (timetable)
+import StudentTimetable from './pages/Academics/StudentTimetable';
 
 // Staff Pages
 import StaffDashboard from './pages/Dashboard/StaffDashboard';
@@ -49,17 +65,22 @@ function App() {
             <Route path="/student/map" element={<Layout role="student"><CampusMap /></Layout>} />
             <Route path="/student/complaints" element={<Layout role="student"><ComplaintPortal /></Layout>} />
             <Route path="/student/academics" element={<Layout role="student"><StudentAcademics /></Layout>} />
+            <Route path="/student/timetable" element={<Layout role="student"><StudentTimetable /></Layout>} />
+            <Route path="/student/feedback" element={<Layout role="student"><StudentFeedback /></Layout>} />
+            <Route path="/student/coursework" element={<Layout role="student"><StudentCoursework /></Layout>} />
           </Route>
 
           {/* Faculty Routes */}
           <Route element={<ProtectedRoute allowedRoles={['faculty']} />}>
             <Route path="/faculty" element={<Layout role="faculty"><FacultyDashboard /></Layout>} />
             <Route path="/faculty/classes" element={<Layout role="faculty"><FacultyClasses /></Layout>} />
-            <Route path="/faculty/attendance" element={<Layout role="faculty"><FacultyAttendance /></Layout>} />
+            <Route element={<ProtectedRoute allowedPositions={['Professor', 'Associate Professor', 'Assistant Professor', 'Lecturer', 'Lab Instructor', 'Teaching Assistant']} />}>
+              <Route path="/faculty/attendance" element={<Layout role="faculty"><FacultyAttendance /></Layout>} />
+            </Route>
 
             {/* Position specific routes */}
-            <Route element={<ProtectedRoute allowedPositions={['Assistant Professor', 'Associate Professor', 'Professor', 'HOD', 'Dean']} />}>
-              <Route path="/faculty/progress" element={<Layout role="faculty"><FacultyDashboard /></Layout>} />
+            <Route element={<ProtectedRoute allowedPositions={['Teaching Assistant', 'Lab Instructor', 'Lecturer', 'Assistant Professor', 'Associate Professor', 'Professor', 'HOD', 'Dean']} />}>
+              <Route path="/faculty/progress" element={<Layout role="faculty"><StudentProgress /></Layout>} />
             </Route>
 
             <Route element={<ProtectedRoute allowedPositions={['Associate Professor', 'Professor', 'HOD', 'Dean']} />}>
@@ -71,22 +92,38 @@ function App() {
             </Route>
 
             {/* Placeholder routes for new features */}
-            <Route path="/faculty/students" element={<Layout role="faculty"><FacultyModulePlaceholder /></Layout>} />
-            <Route path="/faculty/timetable" element={<Layout role="faculty"><FacultyModulePlaceholder /></Layout>} />
+            <Route path="/faculty/students" element={<Layout role="faculty"><StudentList /></Layout>} />
             <Route path="/faculty/exams" element={<Layout role="faculty"><FacultyModulePlaceholder /></Layout>} />
             <Route path="/faculty/lab-schedule" element={<Layout role="faculty"><FacultyModulePlaceholder /></Layout>} />
-            <Route path="/faculty/assignments" element={<Layout role="faculty"><FacultyModulePlaceholder /></Layout>} />
+            <Route element={<ProtectedRoute allowedPositions={['Professor', 'Associate Professor', 'Assistant Professor', 'Lecturer', 'Lab Instructor', 'Teaching Assistant']} />}>
+              <Route path="/faculty/assignments" element={<Layout role="faculty"><AssignmentManagement /></Layout>} />
+            </Route>
             <Route path="/faculty/research" element={<Layout role="faculty"><FacultyModulePlaceholder /></Layout>} />
             <Route path="/faculty/mentorship" element={<Layout role="faculty"><FacultyModulePlaceholder /></Layout>} />
-            <Route path="/faculty/faculty-list" element={<Layout role="faculty"><FacultyModulePlaceholder /></Layout>} />
-            <Route path="/faculty/dept-timetable" element={<Layout role="faculty"><FacultyModulePlaceholder /></Layout>} />
-            <Route path="/faculty/workload" element={<Layout role="faculty"><FacultyModulePlaceholder /></Layout>} />
+            {/* HOD-only routes */}
+            <Route element={<ProtectedRoute allowedPositions={['HOD']} />}>
+              <Route path="/faculty/dept-timetable" element={<Layout role="faculty"><DeptTimetable /></Layout>} />
+              <Route path="/faculty/timetable-management" element={<Layout role="faculty"><TimetableGenerator /></Layout>} />
+              <Route path="/faculty/faculty-list" element={<Layout role="faculty"><FacultyList /></Layout>} />
+              <Route path="/faculty/workload" element={<Layout role="faculty"><FacultyWorkload /></Layout>} />
+              <Route path="/faculty/complaints" element={<Layout role="faculty"><ComplaintManagement /></Layout>} />
+            </Route>
+            {/* Dean-only routes */}
+            <Route element={<ProtectedRoute allowedPositions={['Dean']} />}>
+              <Route path="/faculty/dean-approvals" element={<Layout role="faculty"><DeanApproval /></Layout>} />
+            </Route>
+            {/* Faculty personal timetable */}
+            <Route element={<ProtectedRoute allowedPositions={['Professor', 'Associate Professor', 'Assistant Professor', 'Lecturer', 'Teaching Assistant', 'Lab Instructor']} />}>
+              <Route path="/faculty/my-timetable" element={<Layout role="faculty"><FacultyTimetable /></Layout>} />
+            </Route>
             <Route path="/faculty/allocation" element={<Layout role="faculty"><FacultyModulePlaceholder /></Layout>} />
             <Route path="/faculty/calendar" element={<Layout role="faculty"><FacultyModulePlaceholder /></Layout>} />
             <Route path="/faculty/dept-reports" element={<Layout role="faculty"><FacultyModulePlaceholder /></Layout>} />
             <Route path="/faculty/uni-stats" element={<Layout role="faculty"><FacultyModulePlaceholder /></Layout>} />
             <Route path="/faculty/faculty-performance" element={<Layout role="faculty"><FacultyModulePlaceholder /></Layout>} />
             <Route path="/faculty/approvals" element={<Layout role="faculty"><FacultyModulePlaceholder /></Layout>} />
+            <Route path="/faculty/feedback" element={<Layout role="faculty"><FacultyFeedbackView /></Layout>} />
+            <Route path="/faculty/feedback-analytics" element={<Layout role="faculty"><FeedbackAnalytics /></Layout>} />
           </Route>
 
           {/* Staff Routes */}

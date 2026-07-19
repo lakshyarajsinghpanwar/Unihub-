@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { FaRandom, FaCheckCircle, FaPaperPlane, FaUpload, FaCalendarAlt, FaClock, FaSync, FaFlask, FaCaretDown, FaCaretRight, FaExclamationTriangle, FaHistory, FaEdit } from 'react-icons/fa';
+import { FaRandom, FaCheckCircle, FaPaperPlane, FaUpload, FaCalendarAlt, FaClock, FaSync, FaFlask, FaCaretDown, FaCaretRight, FaExclamationTriangle, FaHistory, FaEdit, FaEye, FaTimes } from 'react-icons/fa';
 import axios from 'axios';
 import { toast } from 'react-toastify';
 import useAuth from '../../hooks/useAuth';
@@ -102,6 +102,10 @@ const TimetableGenerator = () => {
     const [history, setHistory] = useState([]);
     const [showHistory, setShowHistory] = useState(false);
     const [expandedHistory, setExpandedHistory] = useState(null);
+    const [viewRecord, setViewRecord] = useState(null);
+    const [viewTimetable, setViewTimetable] = useState(null);
+    const [viewLoading, setViewLoading] = useState(false);
+    const [viewExpandedDiv, setViewExpandedDiv] = useState({});
     // Track status of whichever pattern is NOT currently selected (for the dual badge)
     const [otherPatternStatus, setOtherPatternStatus] = useState(null);
 
@@ -110,6 +114,13 @@ const TimetableGenerator = () => {
         axios.get(`${API}/my`, { params: { department: user?.department, semester, program, course, slotPattern: pat }, ...auth })
             .then(r => r.data)
             .catch(() => null);
+
+    // Load history whenever department/program/course is available
+    useEffect(() => {
+        if (!user?.department || !program || !course) return;
+        axios.get(`${API}/hod-history`, { params: { department: user.department, program, course }, ...auth })
+            .then(r => setHistory(r.data)).catch(() => setHistory([]));
+    }, [program, course, user?.department]);
 
     // Load timetable + sibling-pattern status whenever semester OR pattern changes
     useEffect(() => {
@@ -121,17 +132,13 @@ const TimetableGenerator = () => {
         Promise.all([
             fetchTimetableForPattern(slotPattern),
             fetchTimetableForPattern(otherPat),
-            // History (independent of pattern)
-            axios.get(`${API}/hod-history`, { params: { department: user.department, program, course }, ...auth })
-                .then(r => r.data).catch(() => [])
-        ]).then(([current, other, hist]) => {
+        ]).then(([current, other]) => {
             if (current) {
                 setTimetable(current);
                 if (current.selectedOptionIndex !== null && current.selectedOptionIndex !== undefined)
                     setSelectedOption(current.selectedOptionIndex);
             }
             setOtherPatternStatus(other ? other.status : null);
-            setHistory(hist);
         });
     }, [semester, slotPattern, program, course, user?.department]);
 
@@ -197,6 +204,47 @@ const TimetableGenerator = () => {
             toast.error(e.response?.data?.message || 'Publish failed');
         }
         setPublishing(false);
+    };
+
+    const handleViewHistory = async (record) => {
+        setViewRecord(record);
+        setViewTimetable(null);
+        setViewExpandedDiv({});
+        setViewLoading(true);
+        try {
+            const res = await axios.get(`${API}/my`, {
+                params: {
+                    department: record.department || user.department,
+                    semester: record.semester,
+                    program: record.program,
+                    course: record.course,
+                    slotPattern: record.slotPattern
+                },
+                ...auth
+            });
+            setViewTimetable(res.data);
+        } catch (e) {
+            toast.error(e.response?.data?.message || 'Failed to load timetable');
+            setViewRecord(null);
+        }
+        setViewLoading(false);
+    };
+
+    const closeViewModal = () => {
+        setViewRecord(null);
+        setViewTimetable(null);
+        setViewExpandedDiv({});
+    };
+
+    const getHistoryDivisions = (tt) => {
+        if (!tt) return [];
+        if (tt.status === 'published' && tt.publishedSchedule?.length > 0) {
+            return tt.publishedSchedule;
+        }
+        if (tt.selectedOptionIndex !== null && tt.selectedOptionIndex !== undefined && tt.generatedOptions?.[tt.selectedOptionIndex]) {
+            return tt.generatedOptions[tt.selectedOptionIndex].divisions || [];
+        }
+        return [];
     };
 
     const status = timetable?.status;
@@ -493,12 +541,19 @@ const TimetableGenerator = () => {
                                             </div>
                                             <div className="flex items-center gap-3 flex-shrink-0">
                                                 <span className="text-xs text-gray-400 font-bold">{publishedDate}</span>
+                                                <button
+                                                    type="button"
+                                                    onClick={(e) => { e.stopPropagation(); handleViewHistory(record); }}
+                                                    className="flex items-center gap-1.5 px-3 py-1.5 bg-indigo-50 text-indigo-600 rounded-lg text-[10px] font-black uppercase tracking-widest hover:bg-indigo-600 hover:text-white transition-all"
+                                                >
+                                                    <FaEye size={10} /> View
+                                                </button>
                                                 {isExpanded ? <FaCaretDown className="text-gray-300" /> : <FaCaretRight className="text-gray-300" />}
                                             </div>
                                         </button>
 
                                         {isExpanded && (
-                                            <div className="border-t border-gray-100 px-6 py-4 space-y-2 bg-gray-50/50">
+                                            <div className="border-t border-gray-100 px-6 py-4 space-y-3 bg-gray-50/50">
                                                 <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-xs">
                                                     <div>
                                                         <p className="text-gray-400 font-bold uppercase tracking-widest text-[9px]">Program</p>
@@ -519,6 +574,13 @@ const TimetableGenerator = () => {
                                                         </div>
                                                     )}
                                                 </div>
+                                                <button
+                                                    type="button"
+                                                    onClick={() => handleViewHistory(record)}
+                                                    className="flex items-center gap-2 px-4 py-2 bg-indigo-600 text-white rounded-xl text-xs font-black uppercase tracking-widest hover:bg-indigo-700 transition-all"
+                                                >
+                                                    <FaEye size={12} /> View Timetable
+                                                </button>
                                             </div>
                                         )}
                                     </div>
@@ -526,6 +588,88 @@ const TimetableGenerator = () => {
                             })}
                         </div>
                     )}
+                </div>
+            )}
+
+            {/* Timetable View Modal */}
+            {viewRecord && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
+                    <div className="bg-white rounded-[32px] w-full max-w-5xl max-h-[90vh] overflow-hidden shadow-2xl flex flex-col">
+                        <div className="px-8 py-6 border-b border-gray-100 flex items-start justify-between gap-4 bg-indigo-50/50">
+                            <div>
+                                <h2 className="text-xl font-black text-gray-900">
+                                    Semester {viewRecord.semester} · Pattern {viewRecord.slotPattern}
+                                </h2>
+                                <p className="text-sm text-gray-500 font-bold mt-1">
+                                    {viewRecord.department} · {viewRecord.program} {viewRecord.course}
+                                </p>
+                                <div className="flex flex-wrap items-center gap-2 mt-2">
+                                    <span className={`px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-widest ${(STATUS_BADGE[viewRecord.status] || STATUS_BADGE.draft).cls}`}>
+                                        {(STATUS_BADGE[viewRecord.status] || STATUS_BADGE.draft).label}
+                                    </span>
+                                    {viewRecord.rejectionReason && (
+                                        <span className="text-xs text-red-500 font-bold">Reason: {viewRecord.rejectionReason}</span>
+                                    )}
+                                </div>
+                            </div>
+                            <button onClick={closeViewModal} className="p-2 hover:bg-gray-100 rounded-xl transition text-gray-400">
+                                <FaTimes size={20} />
+                            </button>
+                        </div>
+
+                        <div className="flex-1 overflow-y-auto p-8">
+                            {viewLoading ? (
+                                <div className="flex items-center justify-center py-20">
+                                    <FaSync className="animate-spin text-indigo-400 text-3xl" />
+                                </div>
+                            ) : (() => {
+                                const divisions = getHistoryDivisions(viewTimetable);
+                                if (divisions.length === 0) {
+                                    return (
+                                        <div className="text-center py-16 text-gray-400">
+                                            <FaCalendarAlt size={36} className="mx-auto mb-4 opacity-30" />
+                                            <p className="font-bold">No timetable schedule available for this record.</p>
+                                        </div>
+                                    );
+                                }
+                                return (
+                                    <div className="space-y-5">
+                                        <p className="text-xs font-black text-gray-400 uppercase tracking-widest">
+                                            {viewTimetable?.status === 'published'
+                                                ? 'Published Schedule'
+                                                : `Selected Option (Option ${(viewTimetable?.selectedOptionIndex ?? 0) + 1})`}
+                                        </p>
+                                        {divisions.map((divInfo, di) => (
+                                            <div key={di} className="border border-gray-100 rounded-2xl overflow-hidden">
+                                                <button
+                                                    type="button"
+                                                    onClick={() => setViewExpandedDiv(prev => ({ ...prev, [di]: !prev[di] }))}
+                                                    className="w-full flex items-center gap-3 px-5 py-3.5 bg-gray-50 text-left hover:bg-gray-100 transition-colors"
+                                                >
+                                                    {viewExpandedDiv[di] ? <FaCaretDown className="text-gray-400" /> : <FaCaretRight className="text-gray-400" />}
+                                                    <span className="font-black text-gray-700 text-sm">Division: {divInfo.division}</span>
+                                                </button>
+                                                {viewExpandedDiv[di] && (
+                                                    <div className="p-4 bg-white">
+                                                        <TimetableGrid divInfo={divInfo} slotPattern={viewRecord.slotPattern} />
+                                                    </div>
+                                                )}
+                                            </div>
+                                        ))}
+                                    </div>
+                                );
+                            })()}
+                        </div>
+
+                        <div className="px-8 py-4 border-t border-gray-100 flex justify-end bg-gray-50/50">
+                            <button
+                                onClick={closeViewModal}
+                                className="px-8 py-2.5 bg-gray-200 text-gray-700 rounded-xl font-bold hover:bg-gray-300 transition"
+                            >
+                                Close
+                            </button>
+                        </div>
+                    </div>
                 </div>
             )}
         </div>

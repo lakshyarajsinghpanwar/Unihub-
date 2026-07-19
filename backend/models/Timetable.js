@@ -50,6 +50,7 @@ const timetableSchema = new mongoose.Schema({
     previousSlotPattern: { type: String, default: '' },
     deanApprovedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
     rejectionReason: { type: String, default: '' },
+    submittedAt: { type: Date },
     publishedAt: { type: Date }
 }, { timestamps: true });
 

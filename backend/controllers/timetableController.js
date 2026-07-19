@@ -341,6 +341,7 @@ const generateTimetable = async (req, res) => {
                 previousSlotPattern: snapshotPattern,
                 deanApprovedBy: null,
                 rejectionReason: '',
+                submittedAt: null,
                 publishedAt: null
             },
             { returnDocument: 'after', upsert: true }
@@ -379,13 +380,19 @@ const selectOption = async (req, res) => {
 const sendForApproval = async (req, res) => {
     try {
         const { program, course, department, semester, slotPattern } = req.body;
-        const tt = await Timetable.findOne({ program, course, department, semester: parseInt(semester), slotPattern });
+        const sem = parseInt(semester);
+        let tt = await Timetable.findOne({ program, course, department, semester: sem, slotPattern });
+        if (!tt) {
+            const allTTs = await Timetable.find({ program, course, semester: sem, slotPattern });
+            tt = allTTs.find(t => deptsMatch(t.department, department));
+        }
         if (!tt) return res.status(404).json({ message: 'No timetable found' });
         if (tt.selectedOptionIndex === null || tt.selectedOptionIndex === undefined) {
             return res.status(400).json({ message: 'Please select an option before sending for approval' });
         }
         tt.status = 'pending_approval';
         tt.rejectionReason = '';
+        tt.submittedAt = new Date();
         await tt.save();
         res.json({ message: 'Sent for Dean approval', timetable: tt });
     } catch (err) {
@@ -400,7 +407,8 @@ const getPendingApprovals = async (req, res) => {
     try {
         const pending = await Timetable.find({ status: 'pending_approval' })
             .populate('createdBy', 'name department facultyPosition')
-            .select('-generatedOptions');
+            .select('-generatedOptions')
+            .sort({ submittedAt: -1, updatedAt: -1 });
         res.json(pending);
     } catch (err) {
         res.status(500).json({ message: err.message });
@@ -413,7 +421,14 @@ const getPendingApprovals = async (req, res) => {
 const deanAction = async (req, res) => {
     try {
         const { program, course, department, semester, action, rejectionReason, slotPattern } = req.body;
-        const tt = await Timetable.findOne({ program, course, department, semester: parseInt(semester), slotPattern });
+        if (!slotPattern) {
+            return res.status(400).json({ message: 'slotPattern is required' });
+        }
+        let tt = await Timetable.findOne({ program, course, department, semester: parseInt(semester), slotPattern });
+        if (!tt) {
+            const allTTs = await Timetable.find({ program, course, semester: parseInt(semester), slotPattern });
+            tt = allTTs.find(t => deptsMatch(t.department, department));
+        }
         if (!tt) return res.status(404).json({ message: 'No timetable found' });
         if (tt.status !== 'pending_approval') {
             return res.status(400).json({ message: 'Timetable is not pending approval' });
@@ -704,10 +719,17 @@ const getMyTimetable = async (req, res) => {
 const getDeanView = async (req, res) => {
     try {
         const { program, course, department, semester, slotPattern } = req.query;
-        const filter = { program, course, department, semester: parseInt(semester) };
-        if (slotPattern) filter.slotPattern = slotPattern;
-        const tt = await Timetable.findOne(filter)
+        if (!slotPattern) {
+            return res.status(400).json({ message: 'slotPattern is required' });
+        }
+        const filter = { program, course, department, semester: parseInt(semester), slotPattern };
+        let tt = await Timetable.findOne(filter)
             .populate('createdBy', 'name department');
+        if (!tt) {
+            const allTTs = await Timetable.find({ program, course, semester: parseInt(semester), slotPattern })
+                .populate('createdBy', 'name department');
+            tt = allTTs.find(t => deptsMatch(t.department, department));
+        }
         if (!tt) return res.status(404).json({ message: 'Timetable not found' });
         res.json(tt);
     } catch (err) {

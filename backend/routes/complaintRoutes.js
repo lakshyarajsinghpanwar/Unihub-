@@ -22,7 +22,7 @@ router.get('/my', authorize('student'), getMyComplaints);
 
 router.route('/:id')
     .put(authorize('admin', 'staff', 'faculty'), updateComplaintStatus)
-    .delete(authorize('admin'), deleteComplaint);
+    .delete(authorize('admin', 'faculty'), deleteComplaint);
 
 router.put('/:id/student', authorize('student'), upload.single('file'), updateComplaint);
 

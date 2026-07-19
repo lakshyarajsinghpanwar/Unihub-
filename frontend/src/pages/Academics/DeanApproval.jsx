@@ -7,6 +7,15 @@ import useAuth from '../../hooks/useAuth';
 const API = 'http://localhost:5001/api/timetable';
 const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
+const formatRequestDate = (dateStr) => {
+    if (!dateStr) return null;
+    const d = new Date(dateStr);
+    return {
+        date: d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }),
+        time: d.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })
+    };
+};
+
 const SLOT_PATTERNS = {
     A: [
         { label: 'Slot 1', time: '7:30–8:20' }, { label: 'Slot 2', time: '8:20–9:10' },
@@ -85,7 +94,8 @@ const DeanApproval = () => {
                     program: tt.program,
                     course: tt.course,
                     department: tt.department, 
-                    semester: tt.semester 
+                    semester: tt.semester,
+                    slotPattern: tt.slotPattern
                 }, 
                 ...auth 
             });
@@ -108,6 +118,7 @@ const DeanApproval = () => {
                 course: selectedTT.course,
                 department: selectedTT.department,
                 semester: selectedTT.semester,
+                slotPattern: selectedTT.slotPattern,
                 action,
                 rejectionReason: rejectionReason || undefined
             }, auth);
@@ -125,31 +136,46 @@ const DeanApproval = () => {
 
     return (
         <div className="max-w-5xl mx-auto py-10 px-4">
-            <div className="flex items-center gap-4 mb-8">
-                <div className="p-3 bg-purple-600 text-white rounded-2xl shadow-lg shadow-purple-500/30">
-                    <FaGavel size={24} />
+            <div className="flex items-center justify-between mb-8 flex-wrap gap-4">
+                <div className="flex items-center gap-4">
+                    <div className="p-3 bg-purple-600 text-white rounded-2xl shadow-lg shadow-purple-500/30">
+                        <FaGavel size={24} />
+                    </div>
+                    <div>
+                        <h1 className="text-3xl font-black text-gray-900">Timetable Approvals</h1>
+                        <p className="text-sm text-gray-400 font-bold">Review and approve HOD timetable submissions</p>
+                    </div>
                 </div>
-                <div>
-                    <h1 className="text-3xl font-black text-gray-900">Timetable Approvals</h1>
-                    <p className="text-sm text-gray-400 font-bold">Review and approve HOD timetable submissions</p>
-                </div>
+                <button onClick={loadData} disabled={loading}
+                    className="flex items-center gap-2 px-5 py-2.5 bg-gray-100 text-gray-600 rounded-xl font-black text-xs uppercase tracking-widest hover:bg-gray-200 disabled:opacity-40 transition-all">
+                    <FaSync className={loading ? 'animate-spin' : ''} /> Refresh
+                </button>
             </div>
 
             {/* Pending list */}
             {loading ? (
                 <div className="flex items-center justify-center py-20"><FaSync className="animate-spin text-purple-400 text-3xl" /></div>
-            ) : pending.length === 0 ? (
-                <div className="bg-white rounded-[32px] shadow-xl border border-gray-100 p-16 text-center">
+            ) : pending.length === 0 && !selectedTT ? (
+                <div className="bg-white rounded-[32px] shadow-xl border border-gray-100 p-16 text-center mb-8">
                     <FaCheckCircle size={40} className="text-green-300 mx-auto mb-4" />
                     <h3 className="text-xl font-black text-gray-300">No Pending Approvals</h3>
                 </div>
-            ) : (
+            ) : pending.length > 0 ? (
                 <div className="space-y-4 mb-8">
-                    {pending.map((tt, i) => (
-                        <div key={i} className="bg-white rounded-[24px] shadow-lg shadow-gray-200/50 border border-gray-100 p-6 flex items-center justify-between flex-wrap gap-4">
+                    {pending.map((tt) => {
+                        const submitted = formatRequestDate(tt.submittedAt || tt.updatedAt);
+                        return (
+                        <div key={tt._id} className="bg-white rounded-[24px] shadow-lg shadow-gray-200/50 border border-gray-100 p-6 flex items-center justify-between flex-wrap gap-4">
                             <div>
                                 <h3 className="font-black text-gray-900">{tt.department}</h3>
-                                <p className="text-sm text-gray-500 font-bold">{tt.program} {tt.course} • Semester {tt.semester} • Submitted by {tt.createdBy?.name || 'HOD'}</p>
+                                <p className="text-sm text-gray-500 font-bold">
+                                    {tt.program} {tt.course} • Semester {tt.semester} • Pattern {tt.slotPattern} • Submitted by {tt.createdBy?.name || 'HOD'}
+                                </p>
+                                {submitted && (
+                                    <p className="text-xs text-gray-400 font-bold mt-1">
+                                        Requested on {submitted.date} at {submitted.time}
+                                    </p>
+                                )}
                             </div>
                             <div className="flex items-center gap-3">
                                 <span className="px-3 py-1 bg-yellow-100 text-yellow-700 rounded-full text-[10px] font-black uppercase tracking-widest">Pending Review</span>
@@ -159,17 +185,24 @@ const DeanApproval = () => {
                                 </button>
                             </div>
                         </div>
-                    ))}
+                        );
+                    })}
                 </div>
-            )}
+            ) : null}
 
             {/* Detail pane */}
             {selectedTT && (
-                <div className="bg-white rounded-[32px] shadow-2xl shadow-gray-200/50 border border-gray-100 p-8">
+                <div className="bg-white rounded-[32px] shadow-2xl shadow-gray-200/50 border border-gray-100 p-8 mt-8 mb-8">
                     <div className="flex items-start justify-between mb-6">
                         <div>
                             <h2 className="text-xl font-black text-gray-900">{selectedTT.department} — {selectedTT.program} {selectedTT.course} — Semester {selectedTT.semester}</h2>
-                            <p className="text-sm text-gray-400 font-bold mt-1">Slot Pattern {selectedTT.slotPattern} • Submitted by {selectedTT.createdBy?.name}</p>
+                            <p className="text-sm text-gray-400 font-bold mt-1">
+                                Slot Pattern {selectedTT.slotPattern} • Submitted by {selectedTT.createdBy?.name}
+                                {(() => {
+                                    const submitted = formatRequestDate(selectedTT.submittedAt || selectedTT.updatedAt);
+                                    return submitted ? ` • Requested on ${submitted.date} at ${submitted.time}` : '';
+                                })()}
+                            </p>
                         </div>
                         <button onClick={() => setSelectedTT(null)} className="text-gray-300 hover:text-gray-600">✕</button>
                     </div>
@@ -273,8 +306,8 @@ const DeanApproval = () => {
                     </div>
                 ) : (
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                        {history.map((tt, i) => (
-                            <div key={i} className="bg-white rounded-[24px] shadow-sm border border-gray-100 p-5 hover:border-purple-200 transition-all group">
+                        {history.map((tt) => (
+                            <div key={tt._id} className="bg-white rounded-[24px] shadow-sm border border-gray-100 p-5 hover:border-purple-200 transition-all group">
                                 <div className="flex items-start justify-between mb-4">
                                     <div>
                                         <h4 className="font-black text-gray-900 group-hover:text-purple-600 transition-colors">{tt.department}</h4>
@@ -290,7 +323,12 @@ const DeanApproval = () => {
                                 </div>
                                 <div className="flex items-center justify-between mt-auto">
                                     <div className="text-[10px] text-gray-400 font-bold">
-                                        {new Date(tt.updatedAt).toLocaleDateString()} · {new Date(tt.updatedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                                        {(() => {
+                                            const submitted = formatRequestDate(tt.submittedAt || tt.updatedAt);
+                                            return submitted
+                                                ? `Requested ${submitted.date} · ${submitted.time}`
+                                                : `${new Date(tt.updatedAt).toLocaleDateString()} · ${new Date(tt.updatedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+                                        })()}
                                     </div>
                                     <button onClick={() => openDetail(tt)} className="text-[10px] font-black text-purple-600 uppercase tracking-widest hover:underline">
                                         Review

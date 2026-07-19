@@ -12,19 +12,22 @@ const Sidebar = ({ role }) => {
 
     const getStaffMenu = () => {
         return [
-            { name: 'Dashboard', path: '/staff', icon: <FaHome /> }
+            { name: 'Dashboard', path: '/staff', icon: <FaHome /> },
+            { name: 'Academic Calendar', path: '/staff/calendar', icon: <FaCalendarAlt /> }
         ];
     };
 
     const getFacultyMenu = () => {
         return [
-            { name: 'Dashboard', path: '/faculty', icon: <FaHome /> }
+            { name: 'Dashboard', path: '/faculty', icon: <FaHome /> },
+            { name: 'Academic Calendar', path: '/faculty/calendar', icon: <FaCalendarAlt /> }
         ];
     };
 
     const menus = {
         student: [
             { name: 'Dashboard', path: '/student', icon: <FaHome /> },
+            { name: 'Academic Calendar', path: '/student/calendar', icon: <FaCalendarAlt /> }
         ],
         faculty: getFacultyMenu(),
         staff: getStaffMenu(),

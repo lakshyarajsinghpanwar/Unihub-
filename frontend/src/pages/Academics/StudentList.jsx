@@ -1,7 +1,9 @@
 import { useState, useEffect } from 'react';
 import axios from 'axios';
-import { FaUsers, FaSearch, FaFilter, FaFileCsv, FaFileExcel, FaEye, FaTimes } from 'react-icons/fa';
+import { FaUsers, FaSearch, FaFilter, FaFileCsv, FaEye, FaTimes, FaEnvelope, FaPhone, FaMapMarkerAlt, FaGraduationCap, FaIdCard, FaUniversity } from 'react-icons/fa';
 import { toast } from 'react-toastify';
+
+const normalizeSubject = (subject) => (subject || '').replace(/\s*\(cont\.\)\s*$/i, '').trim();
 
 const StudentList = () => {
     const [students, setStudents] = useState([]);
@@ -35,7 +37,7 @@ const StudentList = () => {
 
     // Extract unique filter options from assignments
     const divisions = [...new Set(assignments.map(a => a.division))].sort();
-    const subjects = [...new Set(assignments.map(a => a.subject))].sort();
+    const subjects = [...new Set(assignments.map(a => normalizeSubject(a.subject)).filter(Boolean))].sort();
     const semesters = [...new Set(assignments.map(a => a.semester))].sort((a, b) => a - b);
 
     // Filter logic
@@ -50,7 +52,7 @@ const StudentList = () => {
         
         // Subject filter: find if the student is in a division that the faculty teaches for that subject
         const matchesSubject = !selectedSubject || assignments.some(a => 
-            a.subject === selectedSubject && 
+            normalizeSubject(a.subject) === selectedSubject && 
             a.division === student.division && 
             a.semester === student.semester
         );
@@ -237,60 +239,106 @@ const StudentList = () => {
 
             {/* Profile Modal */}
             {showModal && selectedStudent && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
-                    <div className="bg-white rounded-3xl w-full max-w-2xl overflow-hidden shadow-2xl animate-in fade-in zoom-in duration-200">
-                        <div className="bg-teal-600 px-6 py-4 flex items-center justify-between text-white">
-                            <h2 className="text-xl font-bold">Student Profile</h2>
-                            <button onClick={() => setShowModal(false)} className="hover:rotate-90 transition-transform duration-200">
-                                <FaTimes size={24} />
+                <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
+                    <div className="bg-white rounded-3xl w-full max-w-2xl overflow-hidden shadow-2xl">
+                        {/* Header */}
+                        <div className="relative bg-gradient-to-br from-teal-600 via-teal-500 to-emerald-500 px-8 pt-8 pb-10">
+                            <button
+                                onClick={() => setShowModal(false)}
+                                className="absolute top-5 right-5 w-9 h-9 flex items-center justify-center rounded-full bg-white/20 text-white hover:bg-white/30 transition"
+                            >
+                                <FaTimes size={16} />
                             </button>
-                        </div>
-                        <div className="p-8 max-h-[80vh] overflow-y-auto">
-                            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                                <div>
-                                    <label className="text-xs font-black text-gray-400 uppercase tracking-widest">Full Name</label>
-                                    <p className="text-lg font-bold text-gray-900 border-b border-gray-50 pb-2">{selectedStudent.name}</p>
+                            <div className="flex items-center gap-5">
+                                <div className="w-20 h-20 rounded-2xl bg-white/20 backdrop-blur flex items-center justify-center text-white text-2xl font-black shadow-lg border border-white/30">
+                                    {selectedStudent.name?.split(' ').map(n => n[0]).slice(0, 2).join('').toUpperCase()}
                                 </div>
                                 <div>
-                                    <label className="text-xs font-black text-gray-400 uppercase tracking-widest">Enrollment Number</label>
-                                    <p className="text-lg font-bold text-gray-900 border-b border-gray-50 pb-2">{selectedStudent.enrollmentNo}</p>
-                                </div>
-                                <div>
-                                    <label className="text-xs font-black text-gray-400 uppercase tracking-widest">Roll Number</label>
-                                    <p className="text-lg font-bold text-gray-900 border-b border-gray-50 pb-2">{selectedStudent.rollNumber || 'N/A'}</p>
-                                </div>
-                                <div>
-                                    <label className="text-xs font-black text-gray-400 uppercase tracking-widest">Division & Semester</label>
-                                    <p className="text-lg font-bold text-gray-900 border-b border-gray-50 pb-2">{selectedStudent.division} | Sem {selectedStudent.semester}</p>
-                                </div>
-                                <div>
-                                    <label className="text-xs font-black text-gray-400 uppercase tracking-widest">Department</label>
-                                    <p className="text-lg font-bold text-gray-900 border-b border-gray-50 pb-2">{selectedStudent.department}</p>
-                                </div>
-                                <div>
-                                    <label className="text-xs font-black text-gray-400 uppercase tracking-widest">Course & Program</label>
-                                    <p className="text-lg font-bold text-gray-900 border-b border-gray-50 pb-2">{selectedStudent.course} ({selectedStudent.programs})</p>
-                                </div>
-                                <div>
-                                    <label className="text-xs font-black text-gray-400 uppercase tracking-widest">University Email</label>
-                                    <p className="text-lg font-bold text-gray-900 border-b border-gray-50 pb-2">{selectedStudent.email}</p>
-                                </div>
-                                <div>
-                                    <label className="text-xs font-black text-gray-400 uppercase tracking-widest">Phone Number</label>
-                                    <p className="text-lg font-bold text-gray-900 border-b border-gray-50 pb-2">{selectedStudent.phoneNumber || 'N/A'}</p>
-                                </div>
-                                <div className="md:col-span-2">
-                                    <label className="text-xs font-black text-gray-400 uppercase tracking-widest">Address</label>
-                                    <p className="text-gray-700 mt-1 leading-relaxed">
-                                        {selectedStudent.currentAddress || 'Address not listed'}
-                                    </p>
+                                    <h2 className="text-2xl font-black text-white">{selectedStudent.name}</h2>
+                                    <p className="text-teal-100 text-sm font-semibold mt-1">{selectedStudent.enrollmentNo}</p>
+                                    <div className="flex flex-wrap gap-2 mt-3">
+                                        <span className="px-3 py-1 bg-white/20 text-white rounded-full text-xs font-bold backdrop-blur">
+                                            {selectedStudent.division}
+                                        </span>
+                                        <span className="px-3 py-1 bg-white/20 text-white rounded-full text-xs font-bold backdrop-blur">
+                                            Semester {selectedStudent.semester}
+                                        </span>
+                                        <span className="px-3 py-1 bg-white/20 text-white rounded-full text-xs font-bold backdrop-blur">
+                                            Roll {selectedStudent.rollNumber || 'N/A'}
+                                        </span>
+                                    </div>
                                 </div>
                             </div>
                         </div>
-                        <div className="bg-gray-50 px-8 py-4 flex justify-end">
-                            <button 
+
+                        {/* Body */}
+                        <div className="px-8 pt-6 pb-8 max-h-[70vh] overflow-y-auto space-y-5">
+                            {/* Academic Info Card */}
+                            <div className="bg-white rounded-2xl shadow-lg border border-gray-100 p-6">
+                                <div className="flex items-center gap-2 mb-5">
+                                    <div className="w-8 h-8 rounded-lg bg-teal-50 flex items-center justify-center">
+                                        <FaGraduationCap className="text-teal-600" size={14} />
+                                    </div>
+                                    <h3 className="text-sm font-black text-gray-800 uppercase tracking-widest">Academic Details</h3>
+                                </div>
+                                <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+                                    <div className="flex items-start gap-3 p-4 bg-gray-50 rounded-xl">
+                                        <FaUniversity className="text-teal-500 mt-0.5 flex-shrink-0" />
+                                        <div>
+                                            <p className="text-[10px] font-black text-gray-400 uppercase tracking-widest">Department</p>
+                                            <p className="text-sm font-bold text-gray-900 mt-1">{selectedStudent.department}</p>
+                                        </div>
+                                    </div>
+                                    <div className="flex items-start gap-3 p-4 bg-gray-50 rounded-xl">
+                                        <FaIdCard className="text-teal-500 mt-0.5 flex-shrink-0" />
+                                        <div>
+                                            <p className="text-[10px] font-black text-gray-400 uppercase tracking-widest">Course & Program</p>
+                                            <p className="text-sm font-bold text-gray-900 mt-1">{selectedStudent.course} · {selectedStudent.programs}</p>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            {/* Contact Info Card */}
+                            <div className="bg-white rounded-2xl shadow-lg border border-gray-100 p-6">
+                                <div className="flex items-center gap-2 mb-5">
+                                    <div className="w-8 h-8 rounded-lg bg-teal-50 flex items-center justify-center">
+                                        <FaEnvelope className="text-teal-600" size={14} />
+                                    </div>
+                                    <h3 className="text-sm font-black text-gray-800 uppercase tracking-widest">Contact Information</h3>
+                                </div>
+                                <div className="space-y-4">
+                                    <div className="flex items-center gap-3 p-4 bg-gray-50 rounded-xl">
+                                        <FaEnvelope className="text-teal-500 flex-shrink-0" />
+                                        <div>
+                                            <p className="text-[10px] font-black text-gray-400 uppercase tracking-widest">University Email</p>
+                                            <p className="text-sm font-bold text-gray-900 mt-1">{selectedStudent.email}</p>
+                                        </div>
+                                    </div>
+                                    <div className="flex items-center gap-3 p-4 bg-gray-50 rounded-xl">
+                                        <FaPhone className="text-teal-500 flex-shrink-0" />
+                                        <div>
+                                            <p className="text-[10px] font-black text-gray-400 uppercase tracking-widest">Phone Number</p>
+                                            <p className="text-sm font-bold text-gray-900 mt-1">{selectedStudent.phoneNumber || 'Not provided'}</p>
+                                        </div>
+                                    </div>
+                                    <div className="flex items-start gap-3 p-4 bg-gray-50 rounded-xl">
+                                        <FaMapMarkerAlt className="text-teal-500 mt-0.5 flex-shrink-0" />
+                                        <div>
+                                            <p className="text-[10px] font-black text-gray-400 uppercase tracking-widest">Address</p>
+                                            <p className="text-sm font-medium text-gray-700 mt-1 leading-relaxed">
+                                                {selectedStudent.currentAddress || 'Address not listed'}
+                                            </p>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div className="px-8 py-5 border-t border-gray-100 flex justify-end bg-gray-50/50">
+                            <button
                                 onClick={() => setShowModal(false)}
-                                className="bg-gray-200 text-gray-700 px-6 py-2 rounded-xl font-bold hover:bg-gray-300 transition"
+                                className="px-8 py-2.5 bg-teal-600 text-white rounded-xl font-bold hover:bg-teal-700 transition shadow-md shadow-teal-500/20"
                             >
                                 Close
                             </button>

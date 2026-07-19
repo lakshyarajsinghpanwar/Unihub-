@@ -12,6 +12,8 @@ const API = "http://localhost:5001/api/complaints";
 
 const ComplaintManagement = () => {
     const { user } = useAuth();
+    const token = localStorage.getItem('token');
+    const authConfig = { headers: { Authorization: `Bearer ${token}` } };
     const [complaints, setComplaints] = useState([]);
     const [loading, setLoading] = useState(true);
     const [searchQuery, setSearchQuery] = useState('');
@@ -60,7 +62,7 @@ const ComplaintManagement = () => {
             if (filters.department !== 'All') params.append('department', filters.department);
             if (searchQuery) params.append('search', searchQuery);
 
-            const res = await axios.get(`${API}?${params.toString()}`);
+            const res = await axios.get(`${API}?${params.toString()}`, authConfig);
             setComplaints(res.data);
             calculateStats(res.data);
         } catch (error) {
@@ -73,7 +75,7 @@ const ComplaintManagement = () => {
     const handleUpdateStatus = async (e) => {
         e.preventDefault();
         try {
-            await axios.put(`${API}/${selectedComplaint._id}`, responseData);
+            await axios.put(`${API}/${selectedComplaint._id}`, responseData, authConfig);
             toast.success('Complaint updated successfully');
             fetchComplaints();
             setShowModal(false);
@@ -83,14 +85,18 @@ const ComplaintManagement = () => {
     };
 
     const handleDelete = async (id) => {
-        if (window.confirm('Delete this complaint permanently?')) {
-            try {
-                await axios.delete(`${API}/${id}`);
-                toast.success('Complaint deleted');
-                fetchComplaints();
-            } catch (error) {
-                toast.error('Deletion failed');
-            }
+        if (!window.confirm('Delete this complaint permanently?')) return;
+        try {
+            await axios.delete(`${API}/${id}`, authConfig);
+            setComplaints(prev => {
+                const next = prev.filter(c => c._id !== id);
+                calculateStats(next);
+                return next;
+            });
+            toast.success('Complaint deleted');
+        } catch (error) {
+            toast.error(error.response?.data?.message || 'Deletion failed');
+            fetchComplaints();
         }
     };
 
@@ -261,6 +267,7 @@ const ComplaintManagement = () => {
                                                 >
                                                     <FaEye />
                                                 </button>
+                                                {(user?.role === 'admin' || user?.facultyPosition === 'HOD') && (
                                                 <button 
                                                     onClick={() => handleDelete(c._id)}
                                                     className="p-2.5 bg-red-50 text-red-500 rounded-xl hover:bg-red-500 hover:text-white transition-all shadow-sm"
@@ -268,6 +275,7 @@ const ComplaintManagement = () => {
                                                 >
                                                     <FaTrash />
                                                 </button>
+                                                )}
                                             </div>
                                         </td>
                                     </tr>

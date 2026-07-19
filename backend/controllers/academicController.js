@@ -390,7 +390,12 @@ const getFacultyStudents = async (req, res) => {
             tt.publishedSchedule.forEach(divSched => {
                 divSched.schedule.forEach(day => {
                     day.slots.forEach(slot => {
-                        if (!slot.isEmpty && slot.teachingStaff?.toString() === facultyId.toString()) {
+                        if (
+                            !slot.isEmpty &&
+                            slot.subject &&
+                            !slot.subject.endsWith('(cont.)') &&
+                            slot.teachingStaff?.toString() === facultyId.toString()
+                        ) {
                             const key = `${divSched.division}-${tt.semester}-${slot.subject}`;
                             if (!assignmentsMap.has(key)) {
                                 assignmentsMap.set(key, {

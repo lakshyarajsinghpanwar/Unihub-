@@ -8,6 +8,7 @@ const Submission = require('../models/Submission');
 const AcademicRecord = require('../models/AcademicRecord');
 const User = require('../models/User');
 const Timetable = require('../models/Timetable');
+const { syncAssignmentToCalendar } = require('../hooks/assignmentCalendarHook');
 
 // ─────────────────────────────────────────────
 // @desc    Get all subjects/divisions assigned to logged-in faculty via Timetable
@@ -85,6 +86,11 @@ const createAssignment = asyncHandler(async (req, res) => {
         maxMarks: maxMarks || 100,
         deadline
     });
+
+    // Auto-sync assignment deadline to Academic Calendar (non-blocking)
+    syncAssignmentToCalendar(assignment, req.user).catch(err =>
+        console.error('[CalendarSync] Assignment sync failed:', err.message)
+    );
 
     res.status(201).json(assignment);
 });

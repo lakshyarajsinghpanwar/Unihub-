@@ -112,11 +112,24 @@ const dismissNotification = async (req, res) => {
     }
 };
 
+// @desc    Delete all global notifications/announcements (admin only)
+// @route   DELETE /api/notifications
+// @access  Private/Admin
+const deleteAllNotifications = async (req, res) => {
+    try {
+        const result = await Notification.deleteMany({ targetUser: { $exists: false } });
+        res.json({ message: `Successfully deleted all ${result.deletedCount} global announcements` });
+    } catch (error) {
+        res.status(500).json({ message: error.message });
+    }
+};
+
 module.exports = {
     createNotification,
     getNotificationsByRole,
     getSentNotifications,
     getAllNotifications,
     deleteNotification,
-    dismissNotification
+    dismissNotification,
+    deleteAllNotifications
 };

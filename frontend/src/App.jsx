@@ -48,6 +48,11 @@ import UserRegistration from './pages/Admin/UserRegistration';
 import GlobalNotifications from './pages/Admin/GlobalNotifications';
 import ComplaintManagement from './pages/Admin/ComplaintManagement';
 
+// Smart Academic Calendar System
+import StudentCalendar from './pages/Calendar/StudentCalendar';
+import FacultyCalendarRouter from './pages/Calendar/FacultyCalendarRouter';
+import StaffCalendarRouter from './pages/Calendar/StaffCalendarRouter';
+
 function App() {
   return (
     <AuthProvider>
@@ -68,6 +73,7 @@ function App() {
             <Route path="/student/timetable" element={<Layout role="student"><StudentTimetable /></Layout>} />
             <Route path="/student/feedback" element={<Layout role="student"><StudentFeedback /></Layout>} />
             <Route path="/student/coursework" element={<Layout role="student"><StudentCoursework /></Layout>} />
+            <Route path="/student/calendar" element={<Layout role="student"><StudentCalendar /></Layout>} />
           </Route>
 
           {/* Faculty Routes */}
@@ -117,7 +123,7 @@ function App() {
               <Route path="/faculty/my-timetable" element={<Layout role="faculty"><FacultyTimetable /></Layout>} />
             </Route>
             <Route path="/faculty/allocation" element={<Layout role="faculty"><FacultyModulePlaceholder /></Layout>} />
-            <Route path="/faculty/calendar" element={<Layout role="faculty"><FacultyModulePlaceholder /></Layout>} />
+            <Route path="/faculty/calendar" element={<Layout role="faculty"><FacultyCalendarRouter /></Layout>} />
             <Route path="/faculty/dept-reports" element={<Layout role="faculty"><FacultyModulePlaceholder /></Layout>} />
             <Route path="/faculty/uni-stats" element={<Layout role="faculty"><FacultyModulePlaceholder /></Layout>} />
             <Route path="/faculty/faculty-performance" element={<Layout role="faculty"><FacultyModulePlaceholder /></Layout>} />
@@ -129,6 +135,7 @@ function App() {
           {/* Staff Routes */}
           <Route element={<ProtectedRoute allowedRoles={['staff']} />}>
             <Route path="/staff" element={<Layout role="staff"><StaffDashboard /></Layout>} />
+            <Route path="/staff/calendar" element={<Layout role="staff"><StaffCalendarRouter /></Layout>} />
             <Route path="/staff/hostel" element={<Layout role="staff"><StaffDashboard /></Layout>} /> {/* Placeholder */}
             <Route path="/staff/mess" element={<Layout role="staff"><StaffDashboard /></Layout>} /> {/* Placeholder */}
             <Route path="/staff/maintenance" element={<Layout role="staff"><StaffDashboard /></Layout>} /> {/* Placeholder */}

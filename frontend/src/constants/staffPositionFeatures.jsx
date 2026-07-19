@@ -27,6 +27,7 @@ export const STAFF_FEATURES = {
         { name: 'Admin Reports', path: '/staff/admin-reports', icon: <FaChartBar /> },
     ],
     'Examination Officer': [
+        { name: 'Academic Calendar', path: '/staff/calendar', icon: <FaCalendarAlt /> },
         { name: 'Exam Timetable', path: '/staff/exam-timetable', icon: <FaCalendarAlt /> },
         { name: 'Schedules', path: '/staff/exam-schedules', icon: <FaTasks /> },
         { name: 'Notifications', path: '/staff/exam-notices', icon: <FaBullhorn /> },
@@ -37,6 +38,7 @@ export const STAFF_FEATURES = {
         { name: 'Exam Reports', path: '/staff/exam-reports', icon: <FaChartBar /> },
     ],
     'Librarian': [
+        { name: 'Academic Calendar', path: '/staff/calendar', icon: <FaCalendarAlt /> },
         { name: 'Book Inventory', path: '/staff/library-inventory', icon: <FaBookOpen /> },
         { name: 'Update Books', path: '/staff/library-update', icon: <FaFileAlt /> },
         { name: 'Issue Books', path: '/staff/library-issue', icon: <FaHandshake /> },
@@ -54,6 +56,7 @@ export const STAFF_FEATURES = {
         { name: 'System Logs', path: '/staff/logs', icon: <FaHistory /> },
     ],
     'Hostel Warden': [
+        { name: 'Academic Calendar', path: '/staff/calendar', icon: <FaCalendarAlt /> },
         { name: 'Hostel Students', path: '/staff/hostel-students', icon: <FaUsers /> },
         { name: 'Room Allocation', path: '/staff/hostel-rooms', icon: <FaBed /> },
         { name: 'Check-in/out', path: '/staff/hostel-status', icon: <FaSignInAlt /> },
@@ -73,15 +76,17 @@ export const STAFF_FEATURES = {
         { name: 'Fee Alerts', path: '/staff/fee-alerts', icon: <FaBullhorn /> },
     ],
     'Placement Officer': [
+        { name: 'Academic Calendar', path: '/staff/calendar', icon: <FaCalendarAlt /> },
         { name: 'Recruitment', path: '/staff/recruitment', icon: <FaBuilding /> },
         { name: 'Internships', path: '/staff/internships', icon: <FaUserGraduate /> },
         { name: 'Drive Schedule', path: '/staff/placement-schedule', icon: <FaCalendarAlt /> },
         { name: 'Eligibility', path: '/staff/eligibility', icon: <FaClipboardCheck /> },
         { name: 'Resume Database', path: '/staff/resumes', icon: <FaDatabase /> },
         { name: 'Statistics', path: '/staff/placement-stats', icon: <FaChartLine /> },
-        { name: 'Company Comms', path: '/staff/company-comms', icon: <FaBullhorn /> },
+        { name: 'Company Visit Scheduling', path: '/staff/company-comms', icon: <FaBullhorn /> },
     ],
     'Transport Manager': [
+        { name: 'Academic Calendar', path: '/staff/calendar', icon: <FaCalendarAlt /> },
         { name: 'Bus Routes', path: '/staff/bus-routes', icon: <FaMapMarkedAlt /> },
         { name: 'Drivers Mgmt', path: '/staff/drivers', icon: <FaIdCard /> },
         { name: 'Bus Schedule', path: '/staff/bus-schedule', icon: <FaClock /> },

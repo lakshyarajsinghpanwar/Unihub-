@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { 
     FaUserCircle, FaShieldAlt, FaInfoCircle, FaExclamationTriangle, FaTimes, FaCheckCircle, 
     FaChevronRight, FaLock, FaSignOutAlt, FaEye, FaEyeSlash, FaCalendarAlt, FaIdCard, 
@@ -19,7 +19,23 @@ const Navbar = () => {
     const [passwordData, setPasswordData] = useState({ oldPassword: '', newPassword: '', confirmPassword: '' });
     const [isSubmittingPassword, setIsSubmittingPassword] = useState(false);
     const [showPasswords, setShowPasswords] = useState({ old: false, new: false, confirm: false });
-    const [showPasswordSuccess, setShowPasswordSuccess] = useState(false);
+
+    const [profileRequests, setProfileRequests] = useState([]);
+
+    useEffect(() => {
+        if (showProfileModal && user && user.role !== 'admin') {
+            fetchProfileRequests();
+        }
+    }, [showProfileModal, user]);
+
+    const fetchProfileRequests = async () => {
+        try {
+            const res = await axios.get('http://localhost:5001/api/profile-requests/my');
+            setProfileRequests(res.data);
+        } catch (error) {
+            console.error('Failed to fetch profile requests:', error);
+        }
+    };
 
     const togglePasswordVisibility = (field) => {
         setShowPasswords(prev => ({ ...prev, [field]: !prev[field] }));
@@ -48,9 +64,7 @@ const Navbar = () => {
             setIsChangingPassword(false);
             setShowProfileModal(false);
             setPasswordData({ oldPassword: '', newPassword: '', confirmPassword: '' });
-            // Show custom success banner (bypasses react-toastify issues)
-            setShowPasswordSuccess(true);
-            setTimeout(() => setShowPasswordSuccess(false), 3000);
+            toast.success('Password changed successfully!');
         } catch (error) {
             toast.error(error.response?.data?.message || 'Failed to change password', { toastId: `pwd-err-${Date.now()}` });
         } finally {
@@ -66,16 +80,15 @@ const Navbar = () => {
 
         setReporting(true);
         try {
-            await axios.post('http://localhost:5001/api/notifications', {
-                title: 'User Profile Discrepancy Reported',
-                message: `User ${user.name} (${user.email}) reported: ${reportMessage}`,
-                targetRole: 'admin'
+            await axios.post('http://localhost:5001/api/profile-requests', {
+                message: reportMessage
             });
-            toast.success('Your report has been sent to the administrator');
             setIsReportingMode(false);
             setReportMessage('');
+            toast.success('Request submitted successfully!');
+            fetchProfileRequests();
         } catch (error) {
-            toast.error('Failed to send report');
+            toast.error(error.response?.data?.message || 'Failed to send report');
         } finally {
             setReporting(false);
         }
@@ -100,19 +113,7 @@ const Navbar = () => {
 
     return (
         <>
-            {/* Custom password success banner — always visible, no library dependency */}
-            {showPasswordSuccess && (
-                <div
-                    style={{ zIndex: 99999 }}
-                    className="fixed top-6 right-6 flex items-center gap-3 bg-green-500 text-white px-6 py-4 rounded-2xl shadow-2xl shadow-green-500/30 animate-bounce-in"
-                >
-                    <FaCheckCircle size={20} />
-                    <span className="font-bold text-sm">Password changed successfully!</span>
-                    <button onClick={() => setShowPasswordSuccess(false)} className="ml-2 opacity-70 hover:opacity-100">
-                        <FaTimes size={14} />
-                    </button>
-                </div>
-            )}
+
             <div className="h-20 bg-white/80 backdrop-blur-md border-b border-gray-100 flex items-center justify-between px-8 sticky top-0 z-40">
                 <div className="flex items-center gap-3">
                     <div className="p-2 bg-blue-50 text-blue-600 rounded-xl">
@@ -407,53 +408,95 @@ const Navbar = () => {
                             </div>
 
                             {user.role !== 'admin' && (
-                                <div className="p-8 bg-amber-50 rounded-3xl border border-amber-100 relative overflow-hidden group">
-                                    <div className="absolute top-0 right-0 p-8 text-amber-200/50 group-hover:scale-110 transition-transform duration-500">
-                                        <FaExclamationTriangle size={80} />
-                                    </div>
-                                    <div className="relative z-10 flex flex-col gap-6">
-                                        <div className="max-w-md">
-                                            <h3 className="text-xl font-black text-amber-900 mb-2 flex items-center gap-2">
-                                                <FaExclamationTriangle className="text-amber-500" />
-                                                Update Profile Details
-                                            </h3>
-                                            <p className="text-amber-800 font-medium text-sm leading-relaxed">
-                                                If you find any discrepancies in your details, please describe what needs to be changed below. The administrator will review your request.
-                                            </p>
+                                <div className="space-y-6">
+                                    <div className="p-8 bg-amber-50 rounded-3xl border border-amber-100 relative overflow-hidden group">
+                                        <div className="absolute top-0 right-0 p-8 text-amber-200/50 group-hover:scale-110 transition-transform duration-500">
+                                            <FaExclamationTriangle size={80} />
                                         </div>
-
-                                        {isReportingMode ? (
-                                            <div className="space-y-4 animate-in slide-in-from-top-4 duration-300">
-                                                <textarea
-                                                    className="w-full p-4 bg-white border border-amber-200 rounded-2xl focus:ring-4 focus:ring-amber-500/10 focus:border-amber-500 outline-none font-bold text-amber-900 min-h-[100px]"
-                                                    placeholder="Describe the changes needed (e.g., 'Correct my phone number to 9876543210')"
-                                                    value={reportMessage}
-                                                    onChange={(e) => setReportMessage(e.target.value)}
-                                                />
-                                                <div className="flex gap-3">
-                                                    <button
-                                                        onClick={handleReport}
-                                                        disabled={reporting}
-                                                        className="flex-1 py-4 bg-amber-900 text-white rounded-2xl font-black text-sm uppercase tracking-widest hover:bg-amber-950 transition-all shadow-lg shadow-amber-900/10 active:scale-95 disabled:opacity-50"
-                                                    >
-                                                        {reporting ? 'Sending...' : 'Submit Request'}
-                                                    </button>
-                                                    <button
-                                                        onClick={() => setIsReportingMode(false)}
-                                                        className="px-6 py-4 bg-white border border-amber-200 text-amber-900 rounded-2xl font-black text-sm uppercase tracking-widest hover:bg-amber-100 transition-all"
-                                                    >
-                                                        Cancel
-                                                    </button>
-                                                </div>
+                                        <div className="relative z-10 flex flex-col gap-6">
+                                            <div className="max-w-md">
+                                                <h3 className="text-xl font-black text-amber-900 mb-2 flex items-center gap-2">
+                                                    <FaExclamationTriangle className="text-amber-500" />
+                                                    Update Profile Details
+                                                </h3>
+                                                <p className="text-amber-800 font-medium text-sm leading-relaxed">
+                                                    If you find any discrepancies in your details, please describe what needs to be changed below. The administrator will review your request.
+                                                </p>
                                             </div>
+
+                                            {isReportingMode ? (
+                                                <div className="space-y-4 animate-in slide-in-from-top-4 duration-300">
+                                                    <textarea
+                                                        className="w-full p-4 bg-white border border-amber-200 rounded-2xl focus:ring-4 focus:ring-amber-500/10 focus:border-amber-500 outline-none font-bold text-amber-900 min-h-[100px]"
+                                                        placeholder="Describe the changes needed (e.g., 'Correct my phone number to 9876543210')"
+                                                        value={reportMessage}
+                                                        onChange={(e) => setReportMessage(e.target.value)}
+                                                    />
+                                                    <div className="flex gap-3">
+                                                        <button
+                                                            onClick={handleReport}
+                                                            disabled={reporting}
+                                                            className="flex-1 py-4 bg-amber-900 text-white rounded-2xl font-black text-sm uppercase tracking-widest hover:bg-amber-950 transition-all shadow-lg shadow-amber-900/10 active:scale-95 disabled:opacity-50"
+                                                        >
+                                                            {reporting ? 'Sending...' : 'Submit Request'}
+                                                        </button>
+                                                        <button
+                                                            onClick={() => setIsReportingMode(false)}
+                                                            className="px-6 py-4 bg-white border border-amber-200 text-amber-900 rounded-2xl font-black text-sm uppercase tracking-widest hover:bg-amber-100 transition-all"
+                                                        >
+                                                            Cancel
+                                                        </button>
+                                                    </div>
+                                                </div>
+                                            ) : (
+                                                <button
+                                                    onClick={() => setIsReportingMode(true)}
+                                                    className="w-fit px-8 py-4 bg-amber-900 text-white rounded-2xl font-black text-sm uppercase tracking-widest hover:bg-amber-950 transition-all shadow-lg shadow-amber-900/10 active:scale-95 flex items-center gap-3"
+                                                >
+                                                    Request Changes
+                                                    <FaChevronRight size={14} />
+                                                </button>
+                                            )}
+                                        </div>
+                                    </div>
+
+                                    {/* Request History Section */}
+                                    <div className="p-8 bg-white rounded-3xl border border-gray-100 shadow-sm space-y-6">
+                                        <h3 className="text-xl font-black text-gray-900 flex items-center gap-2">
+                                            <FaHistory className="text-blue-500" />
+                                            Request History
+                                        </h3>
+                                        
+                                        {profileRequests.length === 0 ? (
+                                            <p className="text-sm text-gray-400 italic">No update requests submitted yet.</p>
                                         ) : (
-                                            <button
-                                                onClick={() => setIsReportingMode(true)}
-                                                className="w-fit px-8 py-4 bg-amber-900 text-white rounded-2xl font-black text-sm uppercase tracking-widest hover:bg-amber-950 transition-all shadow-lg shadow-amber-900/10 active:scale-95 flex items-center gap-3"
-                                            >
-                                                Request Changes
-                                                <FaChevronRight size={14} />
-                                            </button>
+                                            <div className="space-y-4 max-h-60 overflow-y-auto pr-2">
+                                                {profileRequests.map((req) => (
+                                                    <div key={req._id} className="p-4 bg-gray-50 rounded-2xl border border-gray-100 space-y-2">
+                                                        <div className="flex justify-between items-start gap-4">
+                                                            <p className="text-sm font-semibold text-gray-700 leading-relaxed break-words flex-1">
+                                                                {req.message}
+                                                            </p>
+                                                            <span className={`px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-wider shrink-0 ${
+                                                                req.status === 'Completed' ? 'bg-green-100 text-green-700' :
+                                                                req.status === 'In Progress' ? 'bg-blue-100 text-blue-700' :
+                                                                req.status === 'Rejected' ? 'bg-red-100 text-red-700' :
+                                                                'bg-yellow-100 text-yellow-700'
+                                                            }`}>
+                                                                {req.status}
+                                                            </span>
+                                                        </div>
+                                                        <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center text-[10px] text-gray-400 font-bold gap-1 pt-1 border-t border-gray-100/50">
+                                                            <span>Submitted on {new Date(req.createdAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}</span>
+                                                            {req.adminComment && (
+                                                                <span className="text-amber-800 font-semibold italic">
+                                                                    Admin note: {req.adminComment}
+                                                                </span>
+                                                            )}
+                                                        </div>
+                                                    </div>
+                                                ))}
+                                            </div>
                                         )}
                                     </div>
                                 </div>

@@ -6,7 +6,8 @@ const {
     getSentNotifications,
     getAllNotifications,
     deleteNotification,
-    dismissNotification
+    dismissNotification,
+    deleteAllNotifications
 } = require('../controllers/notificationController');
 const { protect } = require('../middleware/authMiddleware');
 const { authorize } = require('../middleware/roleMiddleware');
@@ -17,6 +18,7 @@ router.get('/', protect, authorize('admin'), getAllNotifications);
 router.get('/sent', protect, getSentNotifications);
 router.get('/:role', protect, getNotificationsByRole);
 router.put('/:id/dismiss', protect, dismissNotification);
+router.delete('/', protect, authorize('admin'), deleteAllNotifications);
 router.delete('/:id', protect, authorize('admin'), deleteNotification);
 
 module.exports = router;

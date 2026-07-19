@@ -7,6 +7,7 @@ const path = require('path');
 const { Server } = require('socket.io');
 const connectDB = require('./config/db');
 const { errorHandler } = require('./middleware/errorHandler');
+const startCleanupJob = require('./jobs/cleanupProfileRequests');
 
 // Load environment variables
 dotenv.config();
@@ -53,6 +54,9 @@ app.use('/api/timetable', require('./routes/timetableRoutes'));
 app.use('/api/subjects', require('./routes/subjectRoutes'));
 app.use('/api/feedback', require('./routes/feedbackRoutes'));
 app.use('/api/assignments', require('./routes/assignmentRoutes'));
+app.use('/api/profile-requests', require('./routes/profileRequestRoutes'));
+app.use('/api/calendar', require('./routes/academicCalendarRoutes'));
+
 
 // Static folders
 app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
@@ -83,7 +87,10 @@ app.use(errorHandler);
 
 const PORT = process.env.PORT || 5001;
 
-server.listen(PORT, () => console.log(`Server running in ${process.env.NODE_ENV} mode on port ${PORT}`));
+server.listen(PORT, () => {
+    console.log(`Server running in ${process.env.NODE_ENV} mode on port ${PORT}`);
+    startCleanupJob();
+});
 
 // Robust port handling
 server.on('error', (e) => {

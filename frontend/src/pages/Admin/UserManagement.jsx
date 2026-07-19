@@ -9,6 +9,7 @@ import {
     FaEnvelope, FaMapMarkerAlt, FaCalendarAlt, FaIdCard
 } from 'react-icons/fa';
 import { useNavigate } from 'react-router-dom';
+import { subjectsByDepartment, generateDivisions } from '../../constants/academicData';
 
 const UserManagement = () => {
     const navigate = useNavigate();
@@ -107,12 +108,12 @@ const UserManagement = () => {
     };
 
     const departments = [
-        { name: 'Computer Science Engineering', code: 'CSE' },
-        { name: 'Artificial Intelligence', code: 'AI' },
+        { name: 'Computer Science & Engineering', code: 'CSE' },
+        { name: 'Artificial Intelligence & Data Science', code: 'AIDS' },
         { name: 'Machine Learning', code: 'ML' },
         { name: 'Data Science', code: 'DS' },
         { name: 'Information Technology', code: 'IT' },
-        { name: 'Electronics Engineering', code: 'ECE' },
+        { name: 'Electronics & Communication Engineering', code: 'ECE' },
         { name: 'Mechanical Engineering', code: 'ME' },
         { name: 'Civil Engineering', code: 'CE' }
     ];
@@ -442,10 +443,11 @@ const UserManagement = () => {
                                             <h3 className="text-lg font-bold mb-4 text-primary">Professional</h3>
                                             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                                                 <FormSelect label="Department" value={editFormData.department} options={departments.map(d => d.name)} onChange={(v) => {
-                                                    setEditFormData({ ...editFormData, department: v, divisions: [], subjects: [] });
+                                                    setEditFormData({ ...editFormData, department: v, assignedSemester: '', divisions: [], subjects: [] });
                                                 }} />
                                                 <FormSelect label="Course" value={editFormData.course} options={courses} onChange={(v) => setEditFormData({ ...editFormData, course: v })} />
                                                 <FormSelect label="Position" value={editFormData.facultyPosition} options={facultyPositions} onChange={(v) => setEditFormData({ ...editFormData, facultyPosition: v })} />
+                                                <FormSelect label="Assigned Semester" value={editFormData.assignedSemester} options={[1, 2, 3, 4, 5, 6, 7, 8]} onChange={(v) => setEditFormData({ ...editFormData, assignedSemester: v, divisions: [] })} />
                                                 <FormInput label="Qualification" value={editFormData.qualification} onChange={(v) => setEditFormData({ ...editFormData, qualification: v })} />
                                                 <FormInput label="Experience" value={editFormData.experience} onChange={(v) => setEditFormData({ ...editFormData, experience: v })} type="number" />
                                             </div>
@@ -455,8 +457,11 @@ const UserManagement = () => {
                                             <>
                                                 <div className="bg-gray-50 p-6 rounded-2xl">
                                                     <label className="block text-sm font-bold text-gray-700 mb-4">Assign Divisions</label>
+                                                    {!editFormData.assignedSemester ? (
+                                                        <p className="text-sm text-gray-500 italic">Select an assigned semester above to view available divisions.</p>
+                                                    ) : (
                                                     <div className="grid grid-cols-5 sm:grid-cols-8 md:grid-cols-10 gap-2 overflow-y-auto max-h-48 p-2">
-                                                        {generateDivisions().map(division => (
+                                                        {generateDivisions(editFormData.department, editFormData.assignedSemester).map(division => (
                                                             <div key={division} onClick={() => {
                                                                 const current = editFormData.divisions || [];
                                                                 const updated = current.includes(division)
@@ -470,6 +475,7 @@ const UserManagement = () => {
                                                             </div>
                                                         ))}
                                                     </div>
+                                                    )}
                                                 </div>
 
                                                 <div className="bg-gray-50 p-6 rounded-2xl">
@@ -532,11 +538,11 @@ const Section = ({ title, children }) => (
 );
 
 const InfoItem = ({ label, value, icon, fullWidth }) => (
-    <div className={`${fullWidth ? 'md:col-span-2 lg:col-span-3' : ''} group`}>
+    <div className={`${fullWidth ? 'md:col-span-2 lg:col-span-3' : ''} group min-w-0`}>
         <p className="text-[10px] font-black text-gray-400 uppercase tracking-tighter mb-1 group-hover:text-primary transition-colors">{label}</p>
-        <div className="flex items-start gap-3">
-            {icon && <span className="text-primary mt-0.5 opacity-70 group-hover:opacity-100 transition-opacity">{icon}</span>}
-            <span className="text-gray-800 font-bold leading-tight">
+        <div className="flex items-start gap-3 min-w-0">
+            {icon && <span className="text-primary mt-0.5 opacity-70 group-hover:opacity-100 transition-opacity shrink-0">{icon}</span>}
+            <span className="text-gray-800 font-bold leading-tight break-all min-w-0">
                 {value || <span className="text-gray-300 font-medium italic">Not provided</span>}
             </span>
         </div>

@@ -34,13 +34,13 @@ export const FACULTY_MASTER_FEATURES = {
 };
 
 export const FACULTY_POSITION_MAP = {
-    "Teaching Assistant": ["MyClasses", "Attendance", "Assignments", "StudentList", "Timetable", "FacultyFeedback", "StudentProgress"],
-    "Lecturer": ["MyClasses", "Attendance", "Broadcast", "StudentList", "Timetable", "Assignments", "FacultyFeedback", "StudentProgress"],
-    "Assistant Professor": ["MyClasses", "Attendance", "Broadcast", "Assignments", "StudentProgress", "StudentList", "Timetable", "FacultyFeedback"],
-    "Associate Professor": ["MyClasses", "Attendance", "Broadcast", "Assignments", "StudentProgress", "Reports", "StudentList", "Timetable", "FacultyFeedback"],
-    "Professor": ["MyClasses", "Attendance", "Broadcast", "Assignments", "Reports", "Research", "Mentorship", "StudentList", "Timetable", "FacultyFeedback", "StudentProgress"],
-    "Lab Instructor": ["MyClasses", "Attendance", "Broadcast", "LabSchedule", "Assignments", "StudentList", "Timetable", "FacultyFeedback", "StudentProgress"],
-    "HOD": ["FacultyList", "TimetableManagement", "Reports", "Workload", "Allocation", "FacultyFeedback", "FeedbackAnalytics", "StudentComplaints"],
+    "Teaching Assistant": ["MyClasses", "Attendance", "Assignments", "StudentList", "Timetable", "FacultyFeedback", "StudentProgress", "Calendar"],
+    "Lecturer": ["MyClasses", "Attendance", "Broadcast", "StudentList", "Timetable", "Assignments", "FacultyFeedback", "StudentProgress", "Calendar"],
+    "Assistant Professor": ["MyClasses", "Attendance", "Broadcast", "Assignments", "StudentProgress", "StudentList", "Timetable", "FacultyFeedback", "Calendar"],
+    "Associate Professor": ["MyClasses", "Attendance", "Broadcast", "Assignments", "StudentProgress", "Reports", "StudentList", "Timetable", "FacultyFeedback", "Calendar"],
+    "Professor": ["MyClasses", "Attendance", "Broadcast", "Assignments", "Reports", "Research", "Mentorship", "StudentList", "Timetable", "FacultyFeedback", "StudentProgress", "Calendar"],
+    "Lab Instructor": ["MyClasses", "Attendance", "Broadcast", "LabSchedule", "Assignments", "StudentList", "Timetable", "FacultyFeedback", "StudentProgress", "Calendar"],
+    "HOD": ["FacultyList", "TimetableManagement", "Reports", "Workload", "Allocation", "FacultyFeedback", "FeedbackAnalytics", "StudentComplaints", "Calendar"],
     "Dean": ["DeanApprovals", "Calendar", "DepartmentReports", "UniversityReports", "FacultyPerformance", "Approvals", "FacultyFeedback", "FeedbackAnalytics"]
 };
 

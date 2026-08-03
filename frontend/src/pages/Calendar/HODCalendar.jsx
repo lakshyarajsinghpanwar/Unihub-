@@ -69,7 +69,7 @@ export default function HODCalendar() {
             }
             if (submit) {
                 await axios.post(`${API}/events/${saved._id}/submit`);
-                toast.success('📋 Submitted for Dean approval');
+                toast.success('Submitted for Dean approval');
             }
             setShowForm(false); setForm(defaultForm); setEditingId(null);
             fetchData();

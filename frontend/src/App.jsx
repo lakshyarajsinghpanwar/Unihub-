@@ -29,7 +29,6 @@ import DeanApproval from './pages/Academics/DeanApproval';
 import FacultyTimetable from './pages/Academics/FacultyTimetable';
 import FacultyFeedbackView from './pages/Academics/FacultyFeedbackView';
 import FeedbackAnalytics from './pages/Academics/FeedbackAnalytics';
-import StudentList from './pages/Academics/StudentList';
 import StudentProgress from './pages/Academics/StudentProgress';
 import AssignmentManagement from './pages/Academics/AssignmentManagement';
 import FacultyList from './pages/Academics/FacultyList';
@@ -37,6 +36,11 @@ import FacultyWorkload from './pages/Academics/FacultyWorkload';
 
 // Student Pages (timetable)
 import StudentTimetable from './pages/Academics/StudentTimetable';
+
+// Exam Schedule Pages
+import StudentExamSchedule from './pages/Exams/StudentExamSchedule';
+import FacultyExamSchedule from './pages/Exams/FacultyExamSchedule';
+import StaffExamSchedule from './pages/Exams/StaffExamSchedule';
 
 // Staff Pages
 import StaffDashboard from './pages/Dashboard/StaffDashboard';
@@ -74,6 +78,7 @@ function App() {
             <Route path="/student/feedback" element={<Layout role="student"><StudentFeedback /></Layout>} />
             <Route path="/student/coursework" element={<Layout role="student"><StudentCoursework /></Layout>} />
             <Route path="/student/calendar" element={<Layout role="student"><StudentCalendar /></Layout>} />
+            <Route path="/student/exams" element={<Layout role="student"><StudentExamSchedule /></Layout>} />
           </Route>
 
           {/* Faculty Routes */}
@@ -98,8 +103,8 @@ function App() {
             </Route>
 
             {/* Placeholder routes for new features */}
-            <Route path="/faculty/students" element={<Layout role="faculty"><StudentList /></Layout>} />
-            <Route path="/faculty/exams" element={<Layout role="faculty"><FacultyModulePlaceholder /></Layout>} />
+            <Route path="/faculty/exams" element={<Layout role="faculty"><FacultyExamSchedule /></Layout>} />
+            <Route path="/faculty/exam-schedule" element={<Layout role="faculty"><FacultyExamSchedule /></Layout>} />
             <Route path="/faculty/lab-schedule" element={<Layout role="faculty"><FacultyModulePlaceholder /></Layout>} />
             <Route element={<ProtectedRoute allowedPositions={['Professor', 'Associate Professor', 'Assistant Professor', 'Lecturer', 'Lab Instructor', 'Teaching Assistant']} />}>
               <Route path="/faculty/assignments" element={<Layout role="faculty"><AssignmentManagement /></Layout>} />
@@ -136,6 +141,7 @@ function App() {
           <Route element={<ProtectedRoute allowedRoles={['staff']} />}>
             <Route path="/staff" element={<Layout role="staff"><StaffDashboard /></Layout>} />
             <Route path="/staff/calendar" element={<Layout role="staff"><StaffCalendarRouter /></Layout>} />
+            <Route path="/staff/exam-schedule" element={<Layout role="staff"><StaffExamSchedule /></Layout>} />
             <Route path="/staff/hostel" element={<Layout role="staff"><StaffDashboard /></Layout>} /> {/* Placeholder */}
             <Route path="/staff/mess" element={<Layout role="staff"><StaffDashboard /></Layout>} /> {/* Placeholder */}
             <Route path="/staff/maintenance" element={<Layout role="staff"><StaffDashboard /></Layout>} /> {/* Placeholder */}

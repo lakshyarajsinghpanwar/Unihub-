@@ -1,6 +1,7 @@
 const jwt = require('jsonwebtoken');
 const bcrypt = require('bcryptjs');
 const User = require('../models/User');
+const { normalizeDepartmentName } = require('../utils/departmentUtils');
 
 // @desc    Register a new user
 // @route   POST /api/auth/register
@@ -31,9 +32,15 @@ const registerUser = async (req, res) => {
         }
     }
 
+    // Normalize department to canonical form before storing
+    const bodyData = { ...req.body };
+    if (bodyData.department) bodyData.department = normalizeDepartmentName(bodyData.department);
+    if (bodyData.staffDepartment) bodyData.staffDepartment = normalizeDepartmentName(bodyData.staffDepartment);
+    if (bodyData.adminDepartment) bodyData.adminDepartment = normalizeDepartmentName(bodyData.adminDepartment);
+
     // Create user with all fields from request body
     const user = await User.create({
-        ...req.body,
+        ...bodyData,
         role: role || 'student'
     });
 

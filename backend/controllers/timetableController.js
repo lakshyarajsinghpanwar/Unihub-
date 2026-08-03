@@ -1,6 +1,7 @@
 const Timetable = require('../models/Timetable');
 const User = require('../models/User');
 const Subject = require('../models/Subject');
+const { normalizeDepartmentName } = require('../utils/departmentUtils');
 
 // ── Shift Timing → Slot Pattern mapping ──────────────────────────────────────
 // Returns 'A', 'B', or null (if shift not set / unrecognized)
@@ -261,7 +262,9 @@ const getDeptData = async (req, res) => {
 // @access HOD
 const generateTimetable = async (req, res) => {
     try {
-        const { program, course, department, semester, slotPattern } = req.body;
+        const { program, course, semester, slotPattern } = req.body;
+        // Normalize department to canonical form at entry point
+        const department = normalizeDepartmentName(req.body.department);
         if (!program || !course || !department || !semester || !slotPattern) {
             return res.status(400).json({ message: 'program, course, department, semester and slotPattern are required' });
         }

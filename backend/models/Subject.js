@@ -20,11 +20,15 @@ const subjectSchema = new mongoose.Schema({
     },
     year: {
         type: Number,
-        required: true
+        required: true,
+        min: 1,
+        max: 4
     },
     semester: {
         type: Number,
-        required: true
+        required: true,
+        min: 1,
+        max: 8
     },
     subjectName: {
         type: String,
@@ -33,6 +37,19 @@ const subjectSchema = new mongoose.Schema({
     subjectCode: {
         type: String,
         required: true
+    },
+    credits: {
+        type: Number,
+        default: 0,
+        min: 0
+    },
+    isTheory: {
+        type: Boolean,
+        default: false
+    },
+    isPractical: {
+        type: Boolean,
+        default: false
     },
     isLab: {
         type: Boolean,

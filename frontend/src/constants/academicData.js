@@ -1,13 +1,4 @@
-export const DEPT_SHORT_FORM = {
-    'Computer Science & Engineering': 'CSE',
-    'Artificial Intelligence & Data Science': 'AIDS',
-    'Machine Learning': 'ML',
-    'Data Science': 'DS',
-    'Information Technology': 'IT',
-    'Electronics & Communication Engineering': 'ECE',
-    'Mechanical Engineering': 'ME',
-    'Civil Engineering': 'CE'
-};
+export { DEPT_SHORT_FORM, generateDivisions } from './academicHierarchy';
 
 export const subjectsByDepartment = {
     'Computer Science & Engineering': {
@@ -90,15 +81,4 @@ export const subjectsByDepartment = {
         7: ['Bridge Engineering', 'Urban Planning', 'Construction Equipment', 'CE Project I'],
         8: ['Sustainable Construction', 'Smart Cities', 'Advanced Geotechnics', 'CE Project II']
     }
-};
-
-export const generateDivisions = (department, assignedSemester) => {
-    if (!department || !assignedSemester) return [];
-    const deptShort = DEPT_SHORT_FORM[department] || department.substring(0, 3).toUpperCase();
-
-    const divisions = [];
-    for (let division = 1; division <= 10; division++) {
-        divisions.push(`${assignedSemester}${deptShort}${division}`);
-    }
-    return divisions;
 };

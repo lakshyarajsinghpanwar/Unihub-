@@ -291,6 +291,7 @@ export default function StudentCalendar() {
                                             key={j}
                                             className="week-event-chip"
                                             style={{ backgroundColor: color.light, borderLeft: `3px solid ${color.bg}`, color: color.text }}
+                                            title={e.title}
                                             onClick={() => setSelectedEvent(e)}
                                         >
                                             <span className="chip-title">{e.title}</span>
@@ -453,19 +454,21 @@ export default function StudentCalendar() {
 
                 .week-view { display: flex; flex-direction: column; }
                 .week-header { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); border-bottom: 2px solid #f1f5f9; }
-                .week-day-col { text-align: center; padding: 12px 4px; }
-                .week-day-col.today { background: #eff6ff; border-radius: 8px; }
-                .week-day-name { font-size: 11px; font-weight: 600; color: #94a3b8; text-transform: uppercase; }
-                .week-day-num { font-size: 18px; font-weight: 800; color: #1e293b; margin-top: 4px; }
-                .week-day-num.today-num { color: #2563eb; }
-                .week-body { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; margin-top: 8px; min-height: 300px; }
-                .week-day-events { display: flex; flex-direction: column; gap: 4px; padding: 4px; background: #f8fafc; border-radius: 8px; min-width: 0; box-sizing: border-box; }
+                .week-day-col { text-align: center; padding: 10px 4px; border-bottom: 2px solid transparent; }
+                .week-day-col.today { border-bottom-color: #2563eb; }
+                .week-day-name { font-size: 11px; font-weight: 600; color: #94a3b8; text-transform: uppercase; letter-spacing: 0.5px; }
+                .week-day-num { font-size: 18px; font-weight: 800; color: #1e293b; margin-top: 2px; width: 32px; height: 32px; display: inline-flex; align-items: center; justify-content: center; border-radius: 50%; }
+                .week-day-num.today-num { background: #2563eb; color: white; }
+                .week-body { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; margin-top: 8px; }
+                .week-day-events { display: flex; flex-direction: column; gap: 3px; padding: 6px; background: #f8fafc; border-radius: 8px; min-width: 0; box-sizing: border-box; max-height: 350px; overflow-y: auto; min-height: 40px; }
+                .week-day-events::-webkit-scrollbar { width: 3px; }
+                .week-day-events::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 10px; }
                 .week-day-events.today-col { background: #eff6ff; }
-                .week-empty { color: #cbd5e1; font-size: 18px; text-align: center; margin-top: 20px; }
-                .week-event-chip { padding: 4px 7px; border-radius: 6px; cursor: pointer; transition: opacity 0.15s; box-sizing: border-box; width: 100%; display: block; min-width: 0; }
-                .week-event-chip:hover { opacity: 0.8; }
+                .week-empty { color: #cbd5e1; font-size: 13px; text-align: center; padding: 12px 0; }
+                .week-event-chip { padding: 6px 8px; border-radius: 6px; cursor: pointer; transition: box-shadow 0.15s, opacity 0.15s; box-sizing: border-box; width: 100%; min-width: 0; box-shadow: 0 1px 2px rgba(0,0,0,0.05); }
+                .week-event-chip:hover { opacity: 0.9; box-shadow: 0 2px 6px rgba(0,0,0,0.1); }
                 .chip-title { display: block; font-size: 11px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-                .chip-time { display: block; font-size: 10px; margin-top: 1px; }
+                .chip-time { display: block; font-size: 10px; margin-top: 1px; opacity: 0.75; }
 
                 .agenda-view { display: flex; flex-direction: column; gap: 0; }
                 .agenda-empty { text-align: center; padding: 60px; color: #94a3b8; font-size: 15px; }

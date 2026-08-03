@@ -5,6 +5,17 @@ import 'react-toastify/dist/ReactToastify.css';
 import { useNavigate } from 'react-router-dom';
 import { FaEye, FaEyeSlash } from 'react-icons/fa';
 import { STAFF_POSITION_CODES } from '../../constants/staffPositionCodes';
+import {
+    PROGRAM_OPTIONS,
+    YEAR_SEMESTER_MAP,
+    DEPT_SHORT_FORM,
+    DEPARTMENT_SPECIALIZATION_MAP,
+    PROGRAM_COURSE_MAP,
+    COURSE_DEPARTMENT_MAP,
+    getDepartmentsForCourse,
+    getSpecializationsForDepartment,
+    generateDivisions
+} from '../../constants/academicHierarchy';
 
 const STAFF_DEPARTMENT_MAP = {
     'Registrar': ['Academic Administration', 'Admissions Office', 'University Records Office'],
@@ -166,235 +177,10 @@ const UserRegistration = () => {
     const [loading, setLoading] = useState(false);
     const [showPassword, setShowPassword] = useState(false);
 
-    const departments = [
-        { name: 'Computer Science & Engineering', code: 'CSE' },
-        { name: 'Artificial Intelligence & Data Science', code: 'AIDS' },
-        { name: 'Machine Learning', code: 'ML' },
-        { name: 'Data Science', code: 'DS' },
-        { name: 'Information Technology', code: 'IT' },
-        { name: 'Electronics & Communication Engineering', code: 'ECE' },
-        { name: 'Mechanical Engineering', code: 'ME' },
-        { name: 'Civil Engineering', code: 'CE' }
-    ];
-
     const facultyPositions = ['Professor', 'Associate Professor', 'Assistant Professor', 'Lecturer', 'HOD', 'Dean', 'Teaching Assistant', 'Lab Instructor'];
     const staffPositions = ['Registrar', 'Administrative Officer', 'Examination Officer', 'Librarian', 'IT Administrator', 'Hostel Warden', 'Finance Officer', 'Placement Officer', 'Transport Manager', 'Security Officer'];
-    const courses = ['B.Tech', 'M.Tech', 'BCA', 'MCA', 'B.Sc', 'M.Sc', 'Diploma'];
     const bloodGroups = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'];
     const staffTypes = ['Administrative', 'Technical', 'Support', 'Maintenance', 'Security', 'Other'];
-    const programsOptions = ['UG', 'PG', 'Doctoral Programs', 'Diploma'];
-
-    const YEAR_SEMESTER_MAP = {
-        '1': [1, 2],
-        '2': [3, 4],
-        '3': [5, 6],
-        '4': [7, 8]
-    };
-
-    const DEPT_SHORT_FORM = {
-        'Computer Science & Engineering': 'CSE',
-        'Information Technology': 'IT',
-        'Artificial Intelligence & Data Science': 'AIDS',
-        'Electronics & Communication Engineering': 'ECE',
-        'Mechanical Engineering': 'ME',
-        'Civil Engineering': 'CE',
-        'Electrical Engineering': 'EE',
-        'Computer Applications': 'CA',
-        'Software Development': 'SD',
-        'Data Science': 'DS',
-        'Business Administration': 'BA',
-        'Marketing': 'MKT',
-        'Finance': 'FIN',
-        'Human Resource Management': 'HRM',
-        'Software Engineering': 'SE',
-        'Data Analytics': 'DA',
-        'Human Resources': 'HR',
-        'Operations Management': 'OM',
-        'Business Analytics': 'BAN',
-        'Computer Engineering': 'CEN',
-        'Automobile Engineering': 'AE'
-    };
-
-    const DEPARTMENT_SPECIALIZATION_MAP = {
-        'Computer Science & Engineering': [
-            'Artificial Intelligence', 'Data Science', 'Cyber Security', 
-            'Cloud Computing', 'Machine Learning', 'Internet of Things'
-        ],
-        'Information Technology': [
-            'Data Analytics', 'Cyber Security', 'Cloud Technology', 'Software Engineering'
-        ],
-        'Artificial Intelligence & Data Science': [
-            'Machine Learning', 'Deep Learning', 'Big Data Analytics', 'AI Systems'
-        ],
-        'Mechanical Engineering': [
-            'Thermal Engineering', 'Robotics', 'Automobile Engineering', 'Manufacturing Engineering'
-        ],
-        'Civil Engineering': [
-            'Structural Engineering', 'Environmental Engineering', 'Transportation Engineering', 'Geotechnical Engineering'
-        ]
-    };
-
-    const PROGRAM_COURSE_MAP = {
-        'UG': ['B.Tech', 'B.Sc', 'BCA', 'BBA', 'B.Com'],
-        'PG': ['M.Tech', 'M.Sc', 'MCA', 'MBA'],
-        'Doctoral Programs': ['PhD'],
-        'Diploma': [
-            'Diploma in Engineering',
-            'Diploma in Computer Engineering',
-            'Diploma in Information Technology',
-            'Diploma in Mechanical Engineering',
-            'Diploma in Civil Engineering',
-            'Diploma in Electrical Engineering',
-            'Diploma in Electronics Engineering'
-        ]
-    };
-
-    const COURSE_DEPARTMENT_MAP = {
-        'B.Tech': [
-            'Computer Science & Engineering',
-            'Information Technology',
-            'Artificial Intelligence & Data Science',
-            'Electronics & Communication Engineering',
-            'Mechanical Engineering',
-            'Civil Engineering',
-            'Electrical Engineering'
-        ],
-        'B.Sc': ['Computer Science', 'Information Technology', 'Electronics', 'Mathematics', 'Physics'],
-        'BCA': ['Computer Applications', 'Software Development', 'Data Science'],
-        'BBA': ['Business Administration', 'Marketing', 'Finance', 'Human Resource Management'],
-        'B.Com': ['Accountancy', 'Finance', 'Economics', 'Business Law'],
-        'M.Tech': [
-            'Computer Science',
-            'Data Science',
-            'Thermal Engineering',
-            'Structural Engineering',
-            'Embedded Systems'
-        ],
-        'M.Sc': ['Computer Science', 'Information Technology', 'Mathematics', 'Physics', 'Chemistry'],
-        'MCA': ['Computer Applications', 'Software Engineering', 'Data Analytics'],
-        'MBA': ['Marketing', 'Finance', 'Human Resources', 'Operations Management', 'Business Analytics'],
-        'PhD': ['Engineering', 'Science', 'Management', 'Arts'],
-        'Diploma in Engineering': [
-            'Computer Engineering',
-            'Information Technology',
-            'Mechanical Engineering',
-            'Civil Engineering',
-            'Electrical Engineering',
-            'Electronics Engineering',
-            'Automobile Engineering'
-        ]
-    };
-
-    // Add specific mappings for other Diploma courses if they map to specific departments
-    [
-        'Diploma in Computer Engineering',
-        'Diploma in Information Technology',
-        'Diploma in Mechanical Engineering',
-        'Diploma in Civil Engineering',
-        'Diploma in Electrical Engineering',
-        'Diploma in Electronics Engineering'
-    ].forEach(course => {
-        const dept = course.replace('Diploma in ', '');
-        if (!COURSE_DEPARTMENT_MAP[course]) {
-            COURSE_DEPARTMENT_MAP[course] = [dept];
-        }
-    });
-
-    const subjectsByDepartment = {
-        'Computer Science Engineering': {
-            1: ['Programming Fundamentals', 'Mathematics I', 'Physics', 'English Communication'],
-            2: ['Data Structures', 'Mathematics II', 'Digital Electronics', 'Environmental Science'],
-            3: ['Object Oriented Programming', 'Database Management Systems', 'Computer Organization', 'Discrete Mathematics'],
-            4: ['Operating Systems', 'Computer Networks', 'Software Engineering', 'Theory of Computation'],
-            5: ['Design and Analysis of Algorithms', 'Web Technologies', 'Compiler Design', 'Artificial Intelligence'],
-            6: ['Machine Learning', 'Cloud Computing', 'Information Security', 'Mobile Application Development'],
-            7: ['Big Data Analytics', 'Internet of Things', 'Blockchain Technology', 'Natural Language Processing'],
-            8: ['Deep Learning', 'Distributed Systems', 'Cyber Security', 'Project Work']
-        },
-        'Artificial Intelligence': {
-            1: ['Programming Fundamentals', 'Mathematics I', 'Physics', 'English Communication'],
-            2: ['Data Structures', 'Mathematics II', 'Statistics', 'Linear Algebra'],
-            3: ['Object Oriented Programming', 'Database Management Systems', 'Probability Theory', 'Discrete Mathematics'],
-            4: ['Machine Learning Fundamentals', 'Computer Vision', 'Neural Networks', 'Data Mining'],
-            5: ['Deep Learning', 'Natural Language Processing', 'Reinforcement Learning', 'AI Ethics'],
-            6: ['Advanced Machine Learning', 'Computer Vision Applications', 'Speech Recognition', 'Expert Systems'],
-            7: ['Generative AI', 'AI for Robotics', 'Cognitive Computing', 'AI Project I'],
-            8: ['Advanced Deep Learning', 'AI Research Methods', 'Industry Applications', 'AI Project II']
-        },
-        'Machine Learning': {
-            1: ['Programming Fundamentals', 'Mathematics I', 'Physics', 'English Communication'],
-            2: ['Data Structures', 'Mathematics II', 'Statistics', 'Linear Algebra'],
-            3: ['Python Programming', 'Database Management Systems', 'Probability Theory', 'Algorithms'],
-            4: ['Machine Learning Basics', 'Data Preprocessing', 'Feature Engineering', 'Model Evaluation'],
-            5: ['Supervised Learning', 'Unsupervised Learning', 'Deep Learning', 'Time Series Analysis'],
-            6: ['Neural Networks', 'Computer Vision', 'Natural Language Processing', 'Reinforcement Learning'],
-            7: ['Advanced ML Algorithms', 'MLOps', 'Model Deployment', 'ML Project I'],
-            8: ['Ensemble Methods', 'AutoML', 'ML Research', 'ML Project II']
-        },
-        'Data Science': {
-            1: ['Programming Fundamentals', 'Mathematics I', 'Physics', 'English Communication'],
-            2: ['Data Structures', 'Mathematics II', 'Statistics', 'Business Analytics'],
-            3: ['Python for Data Science', 'Database Management Systems', 'Data Visualization', 'Probability'],
-            4: ['Statistical Analysis', 'Data Mining', 'Big Data Fundamentals', 'R Programming'],
-            5: ['Machine Learning', 'Data Warehousing', 'Predictive Analytics', 'Text Analytics'],
-            6: ['Deep Learning', 'Big Data Analytics', 'Cloud Computing', 'Business Intelligence'],
-            7: ['Advanced Analytics', 'Data Engineering', 'Real-time Analytics', 'DS Project I'],
-            8: ['AI for Data Science', 'Data Ethics', 'Industry Applications', 'DS Project II']
-        },
-        'Information Technology': {
-            1: ['Programming Fundamentals', 'Mathematics I', 'Physics', 'English Communication'],
-            2: ['Data Structures', 'Mathematics II', 'Digital Electronics', 'Environmental Science'],
-            3: ['Object Oriented Programming', 'Database Management Systems', 'Computer Networks', 'Web Development'],
-            4: ['Operating Systems', 'Software Engineering', 'System Administration', 'Network Security'],
-            5: ['Cloud Computing', 'Mobile App Development', 'DevOps', 'IT Service Management'],
-            6: ['Cybersecurity', 'Virtualization', 'Enterprise Architecture', 'IT Project Management'],
-            7: ['Advanced Networking', 'IT Infrastructure', 'Emerging Technologies', 'IT Project I'],
-            8: ['IT Governance', 'Business Continuity', 'IT Strategy', 'IT Project II']
-        },
-        'Electronics Engineering': {
-            1: ['Engineering Mathematics I', 'Physics', 'Basic Electronics', 'Engineering Drawing'],
-            2: ['Engineering Mathematics II', 'Circuit Theory', 'Electronic Devices', 'Signals and Systems'],
-            3: ['Analog Electronics', 'Digital Electronics', 'Electromagnetic Theory', 'Network Analysis'],
-            4: ['Microprocessors', 'Control Systems', 'Communication Systems', 'Power Electronics'],
-            5: ['VLSI Design', 'Embedded Systems', 'Digital Signal Processing', 'Antenna Theory'],
-            6: ['Wireless Communication', 'Optical Communication', 'Microwave Engineering', 'IoT Systems'],
-            7: ['Advanced Communication', 'Robotics', 'Nanoelectronics', 'ECE Project I'],
-            8: ['FPGA Design', 'Satellite Communication', 'Industry Applications', 'ECE Project II']
-        },
-        'Mechanical Engineering': {
-            1: ['Engineering Mathematics I', 'Physics', 'Engineering Mechanics', 'Engineering Drawing'],
-            2: ['Engineering Mathematics II', 'Thermodynamics', 'Material Science', 'Manufacturing Processes'],
-            3: ['Strength of Materials', 'Fluid Mechanics', 'Machine Drawing', 'Kinematics of Machines'],
-            4: ['Heat Transfer', 'Dynamics of Machines', 'Manufacturing Technology', 'Design of Machine Elements'],
-            5: ['Automobile Engineering', 'Refrigeration and Air Conditioning', 'CAD/CAM', 'Industrial Engineering'],
-            6: ['Finite Element Analysis', 'Robotics', 'Mechatronics', 'Power Plant Engineering'],
-            7: ['Advanced Manufacturing', 'Renewable Energy', 'Computational Fluid Dynamics', 'ME Project I'],
-            8: ['Product Design', 'Automation', 'Industry 4.0', 'ME Project II']
-        },
-        'Civil Engineering': {
-            1: ['Engineering Mathematics I', 'Physics', 'Engineering Mechanics', 'Engineering Drawing'],
-            2: ['Engineering Mathematics II', 'Building Materials', 'Surveying', 'Strength of Materials'],
-            3: ['Structural Analysis', 'Fluid Mechanics', 'Geotechnical Engineering', 'Construction Technology'],
-            4: ['Concrete Technology', 'Steel Structures', 'Water Resources Engineering', 'Transportation Engineering'],
-            5: ['Design of Concrete Structures', 'Foundation Engineering', 'Environmental Engineering', 'Estimation and Costing'],
-            6: ['Advanced Structural Design', 'Highway Engineering', 'Earthquake Engineering', 'Project Management'],
-            7: ['Bridge Engineering', 'Urban Planning', 'Construction Equipment', 'CE Project I'],
-            8: ['Sustainable Construction', 'Smart Cities', 'Advanced Geotechnics', 'CE Project II']
-        }
-    };
-
-    // getDynamicallyMappedSubjects removed in favor of Subject Master API
-
-    const generateDivisions = () => {
-        if (!formData.department || !formData.assignedSemester) return [];
-        const deptShort = DEPT_SHORT_FORM[formData.department] || formData.department.substring(0, 3).toUpperCase();
-        
-        const divisions = [];
-        for (let division = 1; division <= 10; division++) {
-            divisions.push(`${formData.assignedSemester}${deptShort}${division}`);
-        }
-        return divisions;
-    };
 
     const toggleDivision = (division) => {
         setFormData(prev => ({
@@ -1081,9 +867,9 @@ const UserRegistration = () => {
                                     <div>
                                         <label className="block text-sm font-medium text-gray-700">Program *</label>
                                         <select required className="mt-1 w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-primary focus:border-primary bg-white"
-                                            value={formData.programs} onChange={(e) => setFormData({ ...formData, programs: e.target.value, course: '', department: '', year: '', semester: '', division: '', rollNumber: '' })}>
+                                            value={formData.programs} onChange={(e) => setFormData({ ...formData, programs: e.target.value, course: '', department: '', studentSpecialization: '', year: '', semester: '', division: '', rollNumber: '' })}>
                                             <option value="">Select Program</option>
-                                            {programsOptions.map(p => <option key={p} value={p}>{p}</option>)}
+                                            {PROGRAM_OPTIONS.map(p => <option key={p} value={p}>{p}</option>)}
                                         </select>
                                     </div>
                                     <div>
@@ -1091,7 +877,12 @@ const UserRegistration = () => {
                                         <select required
                                             className={`mt-1 w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-primary focus:border-primary bg-white ${!formData.programs ? 'bg-gray-100 cursor-not-allowed' : ''}`}
                                             value={formData.course} 
-                                            onChange={(e) => setFormData({ ...formData, course: e.target.value, department: '', year: '', semester: '', division: '', rollNumber: '' })}
+                                            onChange={(e) => {
+                                                const selectedCourse = e.target.value;
+                                                const courseDepartments = getDepartmentsForCourse(selectedCourse);
+                                                const autoDepartment = courseDepartments.length === 1 ? courseDepartments[0] : '';
+                                                setFormData({ ...formData, course: selectedCourse, department: autoDepartment, studentSpecialization: autoDepartment ? 'Core' : '', year: '', semester: '', division: '', rollNumber: '' });
+                                            }}
                                             disabled={!formData.programs}
                                         >
                                             <option value="">Select Course</option>
@@ -1114,6 +905,7 @@ const UserRegistration = () => {
                                             ))}
                                         </select>
                                     </div>
+                                    {getSpecializationsForDepartment(formData.department).length > 0 && (
                                     <div>
                                         <label className="block text-sm font-medium text-gray-700">Specialization *</label>
                                         <select required
@@ -1128,6 +920,7 @@ const UserRegistration = () => {
                                             ))}
                                         </select>
                                     </div>
+                                    )}
                                     <div>
                                         <label className="block text-sm font-medium text-gray-700">Academic Year *</label>
                                         <select required
@@ -1265,14 +1058,19 @@ const UserRegistration = () => {
                                         <select required className="mt-1 w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-primary focus:border-primary bg-white"
                                             value={formData.programs} onChange={(e) => setFormData({ ...formData, programs: e.target.value, course: '', department: '', specialization: '', assignedYear: '', assignedSemester: '', subjects: [] })}>
                                             <option value="">Select Program</option>
-                                            {programsOptions.map(p => <option key={p} value={p}>{p}</option>)}
+                                            {PROGRAM_OPTIONS.map(p => <option key={p} value={p}>{p}</option>)}
                                         </select>
                                     </div>
                                     <div>
                                         <label className="block text-sm font-medium text-gray-700">Course *</label>
                                         <select required className={`mt-1 w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-primary focus:border-primary bg-white ${!formData.programs ? 'bg-gray-100 cursor-not-allowed' : ''}`}
                                             value={formData.course} 
-                                            onChange={(e) => setFormData({ ...formData, course: e.target.value, department: '', specialization: '', assignedYear: '', assignedSemester: '', subjects: [] })}
+                                            onChange={(e) => {
+                                                const selectedCourse = e.target.value;
+                                                const courseDepartments = getDepartmentsForCourse(selectedCourse);
+                                                const autoDepartment = courseDepartments.length === 1 ? courseDepartments[0] : '';
+                                                setFormData({ ...formData, course: selectedCourse, department: autoDepartment, specialization: autoDepartment ? 'Core' : '', assignedYear: '', assignedSemester: '', subjects: [] });
+                                            }}
                                             disabled={!formData.programs}>
                                             <option value="">Select Course</option>
                                             {formData.programs && (PROGRAM_COURSE_MAP[formData.programs] || []).map(c => <option key={c} value={c}>{c}</option>)}
@@ -1290,6 +1088,7 @@ const UserRegistration = () => {
                                                     {formData.course && (COURSE_DEPARTMENT_MAP[formData.course] || []).map(d => <option key={d} value={d}>{d}</option>)}
                                                 </select>
                                             </div>
+                                            {getSpecializationsForDepartment(formData.department).length > 0 && (
                                             <div>
                                                 <label className="block text-sm font-medium text-gray-700">Specialization *</label>
                                                 <select required={formData.facultyPosition !== 'Dean'} className={`mt-1 w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-primary focus:border-primary bg-white ${!formData.department ? 'bg-gray-100 cursor-not-allowed' : ''}`}
@@ -1300,6 +1099,7 @@ const UserRegistration = () => {
                                                     {formData.department && (DEPARTMENT_SPECIALIZATION_MAP[formData.department] || []).map(spec => <option key={spec} value={spec}>{spec}</option>)}
                                                 </select>
                                             </div>
+                                            )}
                                         </>
                                     )}
                                     <div>
@@ -1368,7 +1168,7 @@ const UserRegistration = () => {
                                             </div>
                                         ) : (
                                             <div className="grid grid-cols-5 sm:grid-cols-8 md:grid-cols-10 gap-2 max-h-48 overflow-y-auto p-4 border border-gray-300 rounded-lg bg-gray-50">
-                                                {generateDivisions().map(division => (
+                                                {generateDivisions(formData.department, formData.assignedSemester).map(division => (
                                                     <div key={division} onClick={() => toggleDivision(division)}
                                                         className={`cursor-pointer px-3 py-2 rounded-lg text-center text-sm font-medium transition-all ${formData.divisions.includes(division) ? 'bg-primary text-white ring-2 ring-blue-400' : 'bg-white text-gray-700 hover:bg-gray-100 border border-gray-300'}`}>
                                                         {division}

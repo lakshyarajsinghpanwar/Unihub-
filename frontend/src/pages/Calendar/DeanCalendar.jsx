@@ -82,9 +82,9 @@ export default function DeanCalendar() {
             await axios.post(`${API}/semesters/${endpoints[type]}`, payload);
 
             const successMsg = {
-                approve: `✅ Semester ${plan.semesterName} approved and published!`,
-                reject: `❌ Semester ${plan.semesterName} rejected`,
-                request: `🔄 Changes requested for ${plan.semesterName}`
+                approve: `Semester ${plan.semesterName} approved and published!`,
+                reject: `Semester ${plan.semesterName} rejected`,
+                request: `Changes requested for ${plan.semesterName}`
             };
             
             toast.success(successMsg[type]);

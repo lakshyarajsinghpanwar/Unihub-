@@ -1,4 +1,5 @@
 const User = require('../models/User');
+const { normalizeDepartmentName } = require('../utils/departmentUtils');
 
 // @desc    Get all users
 // @route   GET /api/users
@@ -63,7 +64,7 @@ const updateUser = async (req, res) => {
         // Role-specific field updates
         if (user.role === 'student') {
             user.enrollmentNo = req.body.enrollmentNo || user.enrollmentNo;
-            user.department = req.body.department || user.department;
+            user.department = req.body.department ? normalizeDepartmentName(req.body.department) : user.department;
             user.course = req.body.course || user.course;
             user.programs = req.body.programs || user.programs;
             user.semester = req.body.semester || user.semester;
@@ -77,7 +78,7 @@ const updateUser = async (req, res) => {
             user.hostelBlock = req.body.hostelBlock || user.hostelBlock;
             user.roomNumber = req.body.roomNumber || user.roomNumber;
         } else if (user.role === 'faculty') {
-            user.department = req.body.department || user.department;
+            user.department = req.body.department ? normalizeDepartmentName(req.body.department) : user.department;
             user.course = req.body.course || user.course;
             user.divisions = req.body.divisions || user.divisions;
             user.facultyPosition = req.body.facultyPosition || user.facultyPosition;
@@ -184,7 +185,7 @@ const DEPARTMENT_CODES = {
     'Finance': '307',
     'Human Resource Management': '308',
     // M.Tech
-    'Computer Science Engineering': '405',
+    'Computer Science & Engineering': '405',
     'Data Science': '406',
     'Artificial Intelligence': '407',
     'VLSI Design': '408',
@@ -241,7 +242,9 @@ const SPECIALIZATION_CODES = {
 };
 
 const getNextEnrollmentNumber = async (req, res) => {
-    const { department, admissionYear, studentSpecialization } = req.query;
+    const rawDept = req.query.department;
+    const department = normalizeDepartmentName(rawDept);
+    const { admissionYear, studentSpecialization } = req.query;
 
     if (!department || !admissionYear) {
         res.status(400);
@@ -301,7 +304,9 @@ const getNextEnrollmentNumber = async (req, res) => {
 };
 
 const getNextStaffId = async (req, res) => {
-    const { department, dob } = req.query;
+    const rawDept = req.query.department;
+    const department = normalizeDepartmentName(rawDept);
+    const { dob } = req.query;
 
     if (!department || !dob) {
         res.status(400);

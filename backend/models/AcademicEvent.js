@@ -119,7 +119,7 @@ const academicEventSchema = new mongoose.Schema({
     // ── Module Integration ───────────────────────────────────────
     sourceModule: {
         type: String,
-        enum: ['Manual', 'Assignment', 'Timetable', 'Placement', 'Complaint'],
+        enum: ['Manual', 'Assignment', 'Timetable', 'Placement', 'Complaint', 'ExamSchedule'],
         default: 'Manual'
     },
     sourceId: { type: mongoose.Schema.Types.ObjectId },    // ref to Assignment/Timetable etc.

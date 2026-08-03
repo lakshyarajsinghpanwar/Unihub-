@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const { protect } = require('../middleware/authMiddleware');
+const upload = require('../middleware/uploadMiddleware');
 const {
     createEvent,
     getStudentCalendar,
@@ -61,9 +62,9 @@ router.get('/analytics', getAnalytics);
 router.get('/audit', getAuditLog);
 
 /* ─── Event CRUD ────────────────────────────── */
-router.post('/events', createEvent);
+router.post('/events', upload.single('attachment'), createEvent);
 router.get('/events/:id', getEventById);
-router.put('/events/:id', updateEvent);
+router.put('/events/:id', upload.single('attachment'), updateEvent);
 router.delete('/events/:id', deleteEvent);
 
 /* ─── Workflow Actions ──────────────────────── */

@@ -117,7 +117,7 @@ export default function StaffPositionCalendar() {
             } else {
                 const res = await axios.post(`${API}/events`, payload);
                 saved = res.data.data;
-                toast.success(config.autoPublish ? '✅ Event published automatically!' : '📋 Saved as draft');
+                toast.success(config.autoPublish ? 'Event published automatically!' : 'Saved as draft');
             }
             if (!config.autoPublish && submitAfter) {
                 await axios.post(`${API}/events/${saved._id}/submit`);

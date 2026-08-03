@@ -56,6 +56,7 @@ app.use('/api/feedback', require('./routes/feedbackRoutes'));
 app.use('/api/assignments', require('./routes/assignmentRoutes'));
 app.use('/api/profile-requests', require('./routes/profileRequestRoutes'));
 app.use('/api/calendar', require('./routes/academicCalendarRoutes'));
+app.use('/api/exams', require('./routes/examRoutes'));
 
 
 // Static folders

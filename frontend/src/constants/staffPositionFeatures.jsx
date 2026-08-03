@@ -14,6 +14,7 @@ export const STAFF_FEATURES = {
         { name: 'Department Mgmt', path: '/staff/departments', icon: <FaBuilding /> },
         { name: 'Course Mgmt', path: '/staff/courses', icon: <FaBook /> },
         { name: 'Academic Calendar', path: '/staff/calendar', icon: <FaCalendarAlt /> },
+        { name: 'Exam Schedule', path: '/staff/exam-schedule', icon: <FaClipboardCheck /> },
         { name: 'Approve Registrations', path: '/staff/approvals', icon: <FaClipboardCheck /> },
         { name: 'University Reports', path: '/staff/reports', icon: <FaChartBar /> },
         { name: 'Uni Statistics', path: '/staff/statistics', icon: <FaChartLine /> },
@@ -28,6 +29,7 @@ export const STAFF_FEATURES = {
     ],
     'Examination Officer': [
         { name: 'Academic Calendar', path: '/staff/calendar', icon: <FaCalendarAlt /> },
+        { name: 'Exam Schedule', path: '/staff/exam-schedule', icon: <FaTasks /> },
         { name: 'Exam Timetable', path: '/staff/exam-timetable', icon: <FaCalendarAlt /> },
         { name: 'Schedules', path: '/staff/exam-schedules', icon: <FaTasks /> },
         { name: 'Notifications', path: '/staff/exam-notices', icon: <FaBullhorn /> },

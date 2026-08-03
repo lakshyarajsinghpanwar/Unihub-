@@ -70,6 +70,7 @@ const createEvent = async (req, res) => {
 
         const eventData = {
             ...req.body,
+            attachmentUrl: req.file ? `/uploads/${req.file.filename}` : undefined,
             creatorId: user._id,
             creatorName: getUserName(user),
             creatorPosition: getPosition(user),
@@ -380,15 +381,19 @@ const getHODCalendar = async (req, res) => {
 const getFacultyCalendar = async (req, res) => {
     try {
         const user = req.user;
+        const { academicYear, semester } = req.query;
+        const base = { isArchived: false };
+        if (academicYear) base.academicYear = academicYear;
+        if (semester) base.semester = semester;
 
         const [myEvents, universityEvents, deptEvents, examEvents] = await Promise.all([
-            AcademicEvent.find({ creatorId: user._id, isArchived: false })
+            AcademicEvent.find({ ...base, creatorId: user._id })
                 .select('-versions -auditLog').lean(),
-            AcademicEvent.find({ eventCategory: { $in: ['University', 'Holiday'] }, isPublished: true, isArchived: false })
+            AcademicEvent.find({ ...base, eventCategory: { $in: ['University', 'Holiday'] }, isPublished: true })
                 .select('-versions -auditLog').lean(),
-            AcademicEvent.find({ eventCategory: 'Department', department: user.department, isPublished: true, isArchived: false })
+            AcademicEvent.find({ ...base, eventCategory: 'Department', department: user.department, isPublished: true })
                 .select('-versions -auditLog').lean(),
-            AcademicEvent.find({ eventCategory: 'Examination', isPublished: true, isArchived: false })
+            AcademicEvent.find({ ...base, eventCategory: 'Examination', isPublished: true })
                 .select('-versions -auditLog').lean()
         ]);
 
@@ -424,6 +429,7 @@ const updateEvent = async (req, res) => {
         event.addAudit('Updated', user._id, getUserName(user), req.body.changeNote || 'Event updated');
 
         const { approvalStatus, isPublished, approvedBy, publishedBy, versions, auditLog, ...updates } = req.body;
+        if (req.file) updates.attachmentUrl = `/uploads/${req.file.filename}`;
         Object.assign(event, updates);
 
         if (event.approvalStatus === 'Rejected' || event.approvalStatus === 'Changes-Requested') {

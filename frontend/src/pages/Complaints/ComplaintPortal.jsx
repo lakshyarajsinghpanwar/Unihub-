@@ -29,6 +29,11 @@ const ComplaintPortal = () => {
     const [file, setFile] = useState(null);
     const [submitting, setSubmitting] = useState(false);
 
+    // AI Classification State
+    const [aiClassification, setAiClassification] = useState(null);
+    const [aiClassifying, setAiClassifying] = useState(false);
+    const [allowOverride, setAllowOverride] = useState(false);
+
     // Detail View State
     const [selectedComplaint, setSelectedComplaint] = useState(null);
     const [showDetailModal, setShowDetailModal] = useState(false);
@@ -55,6 +60,13 @@ const ComplaintPortal = () => {
             'Campus Cleanliness Issues',
             'Security Issues',
             'Other'
+        ],
+        'Hostel Warden': [
+            'Hostel Issues',
+            'Infrastructure Issues',
+            'Campus Cleanliness Issues',
+            'Security Issues',
+            'Other'
         ]
     };
 
@@ -62,12 +74,51 @@ const ComplaintPortal = () => {
         fetchComplaints();
     }, []);
 
-    // Reset category when recipient changes
+    // Reset category when recipient changes manually (only if not from AI)
     useEffect(() => {
-        if (!isEditing) {
+        if (!isEditing && !aiClassification) {
             setFormData(prev => ({ ...prev, category: '' }));
         }
     }, [formData.recipient]);
+
+    const handleAiClassify = async () => {
+        if (!formData.description || formData.description.trim().length < 10) {
+            toast.info('Please enter at least 10 characters in the description before AI analysis.');
+            return;
+        }
+
+        setAiClassifying(true);
+        try {
+            const token = localStorage.getItem('token');
+            const res = await axios.post(
+                'http://localhost:5001/api/ai/classify-complaint',
+                {
+                    subject: formData.subject,
+                    description: formData.description,
+                    category: formData.category
+                },
+                { headers: { Authorization: `Bearer ${token}` } }
+            );
+
+            const aiData = res.data;
+            setAiClassification(aiData);
+
+            // Auto-apply AI recommendations to the form
+            setFormData(prev => ({
+                ...prev,
+                recipient: aiData.suggestedRecipient || prev.recipient || 'Admin',
+                category: aiData.suggestedCategory || prev.category || 'Other',
+                priority: aiData.suggestedPriority || 'Medium'
+            }));
+
+            toast.success(`AI Classification: ${aiData.suggestedPriority} Priority (${aiData.suggestedCategory})`);
+        } catch (err) {
+            console.error('AI classification error:', err);
+            toast.error('AI classification temporarily unavailable.');
+        } finally {
+            setAiClassifying(false);
+        }
+    };
 
     const fetchComplaints = async () => {
         setLoading(true);
@@ -107,6 +158,9 @@ const ComplaintPortal = () => {
         const data = new FormData();
         Object.keys(formData).forEach(key => data.append(key, formData[key]));
         if (file) data.append('file', file);
+        if (aiClassification) {
+            data.append('aiClassification', JSON.stringify(aiClassification));
+        }
 
         try {
             if (isEditing && selectedComplaint) {
@@ -118,6 +172,8 @@ const ComplaintPortal = () => {
             }
             
             setFormData({ category: '', subject: '', description: '', recipient: '', priority: 'Low' });
+            setAiClassification(null);
+            setAllowOverride(false);
             setFile(null);
             setIsEditing(false);
             setSelectedComplaint(null);
@@ -170,7 +226,7 @@ const ComplaintPortal = () => {
             <header className="flex flex-col md:flex-row md:items-center justify-between gap-4">
                 <div>
                     <h1 className="text-3xl font-black text-gray-900 tracking-tight">Complaint / Grievance</h1>
-                    <p className="text-gray-500 font-medium">Resolution portal for student issues and feedback</p>
+                    <p className="text-gray-500 font-medium">Resolution portal with AI-powered urgency & triage classification</p>
                 </div>
                 <div className="flex bg-gray-100/80 p-1.5 rounded-2xl w-fit">
                     <button 
@@ -193,106 +249,169 @@ const ComplaintPortal = () => {
             {activeTab === 'submit' ? (
                 <div className="max-w-4xl mx-auto">
                     <div className="bg-white rounded-[32px] border border-gray-100 shadow-xl shadow-gray-200/50 overflow-hidden">
-                        <div className="p-8 border-b border-gray-50 bg-gray-50/30">
+                        <div className="p-8 border-b border-gray-50 bg-gray-50/30 flex items-center justify-between">
                             <h2 className="text-xl font-bold flex items-center gap-3">
                                 <div className="p-2 bg-blue-100 text-blue-600 rounded-lg">
                                     <FaExclamationCircle size={20} />
                                 </div>
                                 {isEditing ? 'Edit Complaint' : 'Grievance Submission Form'}
                             </h2>
+                            <span className="text-[11px] font-black uppercase tracking-wider text-blue-600 bg-blue-50 px-3 py-1 rounded-full border border-blue-200">
+                                🤖 AI-Assisted Triage
+                            </span>
                         </div>
                         
                         <form onSubmit={handleSubmit} className="p-8 space-y-6">
-                            {/* Step 1 & 2: Recipient then Category */}
-                            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                                <div className="space-y-2">
-                                    <label className="text-xs font-black text-gray-400 uppercase tracking-widest pl-1">Recipient</label>
-                                    <select 
-                                        required
-                                        value={formData.recipient}
-                                        onChange={(e) => setFormData({...formData, recipient: e.target.value})}
-                                        className="w-full px-5 py-4 bg-gray-50 border-none rounded-2xl focus:ring-2 focus:ring-blue-500/20 transition-all font-medium"
-                                    >
-                                        <option value="">Send To</option>
-                                        <option value="Admin">University Administration</option>
-                                        <option value="HOD">Department HOD</option>
-                                    </select>
-                                </div>
-
-                                <div className="space-y-2">
-                                    <label className="text-xs font-black text-gray-400 uppercase tracking-widest pl-1">Category</label>
-                                    <select 
-                                        required
-                                        disabled={!formData.recipient}
-                                        value={formData.category}
-                                        onChange={(e) => setFormData({...formData, category: e.target.value})}
-                                        className="w-full px-5 py-4 bg-gray-50 border-none rounded-2xl focus:ring-2 focus:ring-blue-500/20 transition-all font-medium disabled:opacity-50"
-                                    >
-                                        <option value="">Select Category</option>
-                                        {formData.recipient && CATEGORY_MAP[formData.recipient].map(cat => (
-                                            <option key={cat} value={cat}>{cat}</option>
-                                        ))}
-                                    </select>
-                                </div>
-                            </div>
-
-                            {/* Step 3: Subject */}
+                            {/* Step 1: Subject */}
                             <div className="space-y-2">
-                                <label className="text-xs font-black text-gray-400 uppercase tracking-widest pl-1">Subject</label>
+                                <label className="text-xs font-black text-gray-400 uppercase tracking-widest pl-1">Subject / Issue Title</label>
                                 <input 
                                     type="text"
                                     required
-                                    placeholder="Brief title of the issue"
+                                    placeholder="Brief title (e.g., Water leakage near electric board in room 616)"
                                     value={formData.subject}
                                     onChange={(e) => setFormData({...formData, subject: e.target.value})}
-                                    className="w-full px-5 py-4 bg-gray-50 border-none rounded-2xl focus:ring-2 focus:ring-blue-500/20 transition-all font-medium"
+                                    className="w-full px-5 py-4 bg-gray-50 border-none rounded-2xl focus:ring-2 focus:ring-blue-500/20 transition-all font-medium text-sm"
                                 />
                             </div>
 
-                            {/* Step 4: Description */}
+                            {/* Step 2: Description + AI Trigger */}
                             <div className="space-y-2">
-                                <label className="text-xs font-black text-gray-400 uppercase tracking-widest pl-1">Detailed Description</label>
+                                <div className="flex items-center justify-between pl-1">
+                                    <label className="text-xs font-black text-gray-400 uppercase tracking-widest">Detailed Description</label>
+                                    <button
+                                        type="button"
+                                        onClick={handleAiClassify}
+                                        disabled={aiClassifying || !formData.description || formData.description.length < 10}
+                                        className="text-xs font-bold text-blue-600 hover:text-blue-700 bg-blue-50 hover:bg-blue-100 disabled:opacity-40 disabled:hover:bg-blue-50 px-3 py-1 rounded-xl transition flex items-center gap-1.5"
+                                    >
+                                        <FaClock size={11} className={aiClassifying ? 'animate-spin' : ''} />
+                                        <span>{aiClassifying ? 'Analyzing...' : '✨ Analyze & Classify with AI'}</span>
+                                    </button>
+                                </div>
                                 <textarea 
                                     required
-                                    placeholder="Please provide full details of your grievance..."
+                                    placeholder="Please provide full details of your grievance. Mention location, nature of issue, safety risks, etc..."
                                     value={formData.description}
                                     onChange={(e) => setFormData({...formData, description: e.target.value})}
-                                    className="w-full px-5 py-4 bg-gray-50 border-none rounded-2xl focus:ring-2 focus:ring-blue-500/20 transition-all font-medium h-40 resize-none"
+                                    onBlur={() => {
+                                        // Auto-classify on blur if description is substantial and not yet classified
+                                        if (formData.description?.length >= 20 && !aiClassification) {
+                                            handleAiClassify();
+                                        }
+                                    }}
+                                    className="w-full px-5 py-4 bg-gray-50 border-none rounded-2xl focus:ring-2 focus:ring-blue-500/20 transition-all font-medium h-36 resize-none text-sm"
                                 />
                             </div>
 
-                            {/* Step 5 & 6: Priority then Attachment */}
-                            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                                <div className="space-y-2">
-                                    <label className="text-xs font-black text-gray-400 uppercase tracking-widest pl-1">Priority Level</label>
-                                    <div className="grid grid-cols-3 gap-3">
-                                        {['Low', 'Medium', 'High'].map(p => (
-                                            <button
-                                                key={p}
-                                                type="button"
-                                                onClick={() => setFormData({...formData, priority: p})}
-                                                className={`py-3 rounded-xl text-sm font-bold transition-all border-2 ${formData.priority === p ? 'border-blue-500 bg-blue-50 text-blue-700' : 'border-gray-50 bg-gray-50 text-gray-400 hover:border-gray-200'}`}
-                                            >
-                                                {p}
-                                            </button>
-                                        ))}
+                            {/* AI Recommendation Card */}
+                            {aiClassification && (
+                                <div className="p-5 rounded-2xl bg-gradient-to-r from-blue-50 via-indigo-50 to-slate-50 border border-blue-200/80 space-y-3 animate-in fade-in duration-300">
+                                    <div className="flex items-center justify-between">
+                                        <div className="flex items-center gap-2">
+                                            <span className="text-xs font-black text-blue-900 uppercase tracking-widest flex items-center gap-1">
+                                                🤖 UniHub AI Classification
+                                            </span>
+                                            {aiClassification.isSafetyCritical && (
+                                                <span className="px-2 py-0.5 bg-red-500 text-white text-[10px] font-black rounded-full uppercase tracking-wider animate-pulse">
+                                                    Safety Critical
+                                                </span>
+                                            )}
+                                        </div>
+                                        <button
+                                            type="button"
+                                            onClick={() => setAllowOverride(!allowOverride)}
+                                            className="text-[11px] font-bold text-gray-500 hover:text-blue-700 underline"
+                                        >
+                                            {allowOverride ? 'Lock Recommendations' : 'Customize / Override'}
+                                        </button>
                                     </div>
-                                </div>
-                                <div className="space-y-2">
-                                    <label className="text-xs font-black text-gray-400 uppercase tracking-widest pl-1">Attachment (Optional)</label>
-                                    <div className="relative group">
-                                        <input 
-                                            type="file" 
-                                            onChange={handleFileUpload}
-                                            className="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10"
-                                            accept="image/*,.pdf"
-                                        />
-                                        <div className="flex items-center gap-3 px-5 py-3.5 bg-gray-50 rounded-2xl border-2 border-dashed border-gray-200 group-hover:border-blue-300 transition-all">
-                                            <FaFileUpload className="text-gray-400 group-hover:text-blue-500" />
-                                            <span className="text-sm font-medium text-gray-500 truncate">
-                                                {file ? file.name : 'Click to upload proof (PDF/JPG)'}
+
+                                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                                        <div className="p-3 bg-white rounded-xl border border-gray-100 shadow-2xs">
+                                            <span className="text-[10px] font-black text-gray-400 uppercase tracking-widest block mb-0.5">Assigned Priority</span>
+                                            <span className={`text-sm font-black ${
+                                                formData.priority === 'High' ? 'text-red-600' :
+                                                formData.priority === 'Medium' ? 'text-amber-600' : 'text-blue-600'
+                                            }`}>
+                                                {formData.priority} Priority
                                             </span>
                                         </div>
+                                        <div className="p-3 bg-white rounded-xl border border-gray-100 shadow-2xs">
+                                            <span className="text-[10px] font-black text-gray-400 uppercase tracking-widest block mb-0.5">Category</span>
+                                            <span className="text-sm font-black text-gray-800 line-clamp-1">
+                                                {formData.category || 'General'}
+                                            </span>
+                                        </div>
+                                        <div className="p-3 bg-white rounded-xl border border-gray-100 shadow-2xs">
+                                            <span className="text-[10px] font-black text-gray-400 uppercase tracking-widest block mb-0.5">Recipient</span>
+                                            <span className="text-sm font-black text-gray-800">
+                                                {formData.recipient || 'Admin'}
+                                            </span>
+                                        </div>
+                                    </div>
+
+                                    <p className="text-xs text-gray-600 font-medium leading-relaxed bg-white/70 p-3 rounded-xl border border-gray-100">
+                                        💡 <span className="font-bold text-gray-800">Reason:</span> {aiClassification.aiReason}
+                                    </p>
+                                </div>
+                            )}
+
+                            {/* Step 3 & 4: Recipient & Category (Editable when override is toggled or not yet classified) */}
+                            {(!aiClassification || allowOverride) && (
+                                <div className="grid grid-cols-1 md:grid-cols-2 gap-6 pt-2">
+                                    <div className="space-y-2">
+                                        <label className="text-xs font-black text-gray-400 uppercase tracking-widest pl-1">
+                                            Recipient {allowOverride && <span className="text-amber-600 text-[10px]">(Manual Override)</span>}
+                                        </label>
+                                        <select 
+                                            required
+                                            value={formData.recipient}
+                                            onChange={(e) => setFormData({...formData, recipient: e.target.value})}
+                                            className="w-full px-5 py-4 bg-gray-50 border-none rounded-2xl focus:ring-2 focus:ring-blue-500/20 transition-all font-medium text-sm"
+                                        >
+                                            <option value="">Send To</option>
+                                            <option value="Admin">University Administration</option>
+                                            <option value="HOD">Department HOD</option>
+                                            <option value="Hostel Warden">Hostel Warden</option>
+                                        </select>
+                                    </div>
+
+                                    <div className="space-y-2">
+                                        <label className="text-xs font-black text-gray-400 uppercase tracking-widest pl-1">
+                                            Category {allowOverride && <span className="text-amber-600 text-[10px]">(Manual Override)</span>}
+                                        </label>
+                                        <select 
+                                            required
+                                            disabled={!formData.recipient}
+                                            value={formData.category}
+                                            onChange={(e) => setFormData({...formData, category: e.target.value})}
+                                            className="w-full px-5 py-4 bg-gray-50 border-none rounded-2xl focus:ring-2 focus:ring-blue-500/20 transition-all font-medium disabled:opacity-50 text-sm"
+                                        >
+                                            <option value="">Select Category</option>
+                                            {formData.recipient && CATEGORY_MAP[formData.recipient]?.map(cat => (
+                                                <option key={cat} value={cat}>{cat}</option>
+                                            ))}
+                                        </select>
+                                    </div>
+                                </div>
+                            )}
+
+                            {/* Step 5: File Attachment */}
+                            <div className="space-y-2">
+                                <label className="text-xs font-black text-gray-400 uppercase tracking-widest pl-1">Attachment (Optional)</label>
+                                <div className="relative group">
+                                    <input 
+                                        type="file" 
+                                        onChange={handleFileUpload}
+                                        className="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10"
+                                        accept="image/*,.pdf"
+                                    />
+                                    <div className="flex items-center gap-3 px-5 py-3.5 bg-gray-50 rounded-2xl border-2 border-dashed border-gray-200 group-hover:border-blue-300 transition-all">
+                                        <FaFileUpload className="text-gray-400 group-hover:text-blue-500" />
+                                        <span className="text-sm font-medium text-gray-500 truncate">
+                                            {file ? file.name : 'Click to upload proof (PDF/JPG)'}
+                                        </span>
                                     </div>
                                 </div>
                             </div>

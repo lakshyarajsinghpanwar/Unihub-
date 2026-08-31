@@ -205,6 +205,19 @@ const HostelComplaints = () => {
                         <form onSubmit={submitUpdate} className="p-6 bg-gray-50/50 space-y-4 max-h-[70vh] overflow-y-auto">
                             <div className="p-3 bg-white rounded-xl border border-gray-100">
                                 <p className="text-[11px] text-gray-600 whitespace-pre-wrap">{detail.description}</p>
+                                {detail.aiClassification && (
+                                    <div className="mt-3 p-3 bg-blue-50/70 border border-blue-100 rounded-lg text-xs space-y-1">
+                                        <div className="flex items-center justify-between">
+                                            <span className="font-bold text-blue-900">🤖 AI Triage: {detail.aiClassification.suggestedPriority} Priority</span>
+                                            {detail.aiClassification.wasOverridden && (
+                                                <span className="text-[10px] text-amber-700 bg-amber-100 px-2 py-0.5 rounded-full font-bold">Overridden</span>
+                                            )}
+                                        </div>
+                                        {detail.aiClassification.aiReason && (
+                                            <p className="text-[11px] text-blue-800">{detail.aiClassification.aiReason}</p>
+                                        )}
+                                    </div>
+                                )}
                                 {detail.adminResponse && (
                                     <div className="mt-3 p-3 bg-green-50 border border-green-100 rounded-lg">
                                         <p className="text-[10px] font-bold uppercase text-green-600">Previous Response</p>

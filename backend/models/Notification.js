@@ -11,7 +11,7 @@ const notificationSchema = mongoose.Schema({
     },
     targetRole: {
         type: String,
-        enum: ['all', 'student', 'faculty', 'staff'],
+        enum: ['all', 'student', 'faculty', 'staff', 'admin'],
         default: 'all'
     },
     // Specific staff position (e.g. 'Examination Officer', 'Finance Officer',

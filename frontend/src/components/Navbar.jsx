@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { 
     FaUserCircle, FaShieldAlt, FaInfoCircle, FaExclamationTriangle, FaTimes, FaCheckCircle, 
     FaChevronRight, FaLock, FaSignOutAlt, FaEye, FaEyeSlash, FaCalendarAlt, FaIdCard, 
@@ -145,14 +146,14 @@ const Navbar = () => {
             </div>
 
             {/* Profile Modal */}
-            {showProfileModal && (
-                <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 lg:p-10">
+            {showProfileModal && createPortal(
+                <div className="fixed inset-0 z-[1000] flex items-center justify-center p-4 lg:p-10">
                     <div className="absolute inset-0 bg-gray-900/60 backdrop-blur-sm" onClick={() => {
                         setShowProfileModal(false);
                         setIsReportingMode(false);
                     }}></div>
 
-                    <div className="relative bg-white w-full max-w-4xl max-h-full rounded-3xl shadow-2xl flex flex-col overflow-hidden animate-in fade-in zoom-in duration-200">
+                    <div className="relative z-10 bg-white w-full max-w-4xl max-h-full rounded-3xl shadow-2xl flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-200">
                         {/* Modal Header */}
                         <div className="p-8 border-b border-gray-100 flex justify-between items-start bg-gradient-to-r from-gray-50 to-white">
                             <div className="flex gap-6 items-center">
@@ -521,7 +522,8 @@ const Navbar = () => {
                             </button>
                         </div>
                     </div>
-                </div>
+                </div>,
+                document.body
             )}
         </>
     );

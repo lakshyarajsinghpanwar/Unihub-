@@ -20,11 +20,33 @@ const wardenFloorIds = async (req) => {
 // @route   POST /api/complaints
 // @access  Private (Student)
 const createComplaint = asyncHandler(async (req, res) => {
-    const { category, subject, description, priority, recipient } = req.body;
+    const { category, subject, description, priority, recipient, aiClassification } = req.body;
 
     if (!category || !subject || !description || !recipient) {
         res.status(400);
         throw new Error('Please add category, subject, description, and recipient');
+    }
+
+    // Build AI classification metadata if provided
+    let aiMeta;
+    if (aiClassification && aiClassification.suggestedPriority) {
+        const submittedPriority = priority || 'Low';
+        const submittedCategory = category;
+        const submittedRecipient = recipient;
+        aiMeta = {
+            suggestedCategory: aiClassification.suggestedCategory || null,
+            suggestedPriority: aiClassification.suggestedPriority || null,
+            suggestedRecipient: aiClassification.suggestedRecipient || null,
+            aiSummary: aiClassification.aiSummary || null,
+            aiReason: aiClassification.aiReason || null,
+            confidence: aiClassification.confidence || 'medium',
+            wasOverridden: (
+                submittedPriority !== aiClassification.suggestedPriority ||
+                submittedCategory !== aiClassification.suggestedCategory ||
+                submittedRecipient !== aiClassification.suggestedRecipient
+            ),
+            classifiedAt: new Date()
+        };
     }
 
     const complaintData = {
@@ -44,6 +66,9 @@ const createComplaint = asyncHandler(async (req, res) => {
             user: req.user.name
         }]
     };
+
+    if (aiMeta) complaintData.aiClassification = aiMeta;
+
 
     // Auto-assign Hostel-warden complaints to the warden assigned to the student's floor.
     // A warden may be assigned multiple floors (from HostelWardenAssignment).

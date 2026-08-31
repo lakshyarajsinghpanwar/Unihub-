@@ -76,6 +76,7 @@ app.use('/api/finance', require('./routes/financeRoutes'));
 app.use('/api/transport', require('./routes/transportRoutes'));
 app.use('/api/placement', require('./routes/placementRoutes'));
 app.use('/api/library', require('./routes/libraryRoutes'));
+app.use('/api/ai', require('./routes/aiRoutes'));
 
 
 // Static folders

@@ -74,6 +74,17 @@ const complaintSchema = mongoose.Schema({
     assignedTo: {
         type: mongoose.Schema.Types.ObjectId,
         ref: 'User'
+    },
+    // AI Classification metadata — stored at submit time for audit
+    aiClassification: {
+        suggestedCategory: { type: String },
+        suggestedPriority: { type: String, enum: ['Low', 'Medium', 'High'] },
+        suggestedRecipient: { type: String, enum: ['Admin', 'HOD', 'Hostel Warden'] },
+        aiSummary: { type: String },
+        aiReason: { type: String },
+        confidence: { type: String, enum: ['low', 'medium', 'high'] },
+        wasOverridden: { type: Boolean, default: false },
+        classifiedAt: { type: Date }
     }
 }, {
     timestamps: true

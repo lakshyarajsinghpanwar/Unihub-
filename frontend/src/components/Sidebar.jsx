@@ -4,7 +4,7 @@ import {
     FaCalendarAlt, FaExclamationCircle, FaBullhorn, FaUsers, FaClock, FaBookOpen,
     FaDatabase, FaCog, FaBuilding, FaUserPlus, FaBed, FaUtensils, FaFileAlt, FaChartBar,
     FaTasks, FaGraduationCap, FaClipboardCheck, FaCreditCard, FaReceipt, FaHistory, FaBus,
-    FaMapMarkedAlt, FaIdCard, FaTools, FaHandshake, FaChartLine, FaMoneyBillWave
+    FaMapMarkedAlt, FaIdCard, FaTools, FaHandshake, FaChartLine, FaMoneyBillWave, FaRobot
 } from 'react-icons/fa';
 import useAuth from '../hooks/useAuth';
 import { STAFF_FEATURES } from '../constants/staffPositionFeatures';
@@ -20,6 +20,7 @@ const Sidebar = ({ role }) => {
 
         const menu = [
             { name: 'Dashboard', path: '/staff', icon: <FaHome /> },
+            { name: 'Campus Map', path: '/staff/map', icon: <FaMapMarkedAlt /> },
             { name: 'Academic Calendar', path: '/staff/calendar', icon: <FaCalendarAlt /> },
         ];
 
@@ -110,6 +111,7 @@ const Sidebar = ({ role }) => {
     const getFacultyMenu = () => {
         return [
             { name: 'Dashboard', path: '/faculty', icon: <FaHome /> },
+            { name: 'Campus Map', path: '/faculty/map', icon: <FaMapMarkedAlt /> },
             { name: 'Academic Calendar', path: '/faculty/calendar', icon: <FaCalendarAlt /> },
             { name: 'Library', path: '/faculty/library', icon: <FaBookOpen /> }
         ];
@@ -145,6 +147,7 @@ const Sidebar = ({ role }) => {
         if (user?.adminRole === 'Department Admin') {
             return [
                 { name: 'Dashboard', path: '/admin', icon: <FaHome /> },
+                { name: 'Campus Map', path: '/admin/map', icon: <FaMapMarkedAlt /> },
                 { name: 'Student Records', path: '/admin/student-records', icon: <FaUsers /> },
                 { name: 'Teaching Staff', path: '/admin/teaching-staff', icon: <FaChalkboardTeacher /> },
                 { name: 'Non-Teaching Staff', path: '/admin/non-teaching-staff', icon: <FaUserTie /> }
@@ -154,6 +157,7 @@ const Sidebar = ({ role }) => {
         if (user?.adminRole === 'System Admin') {
             return [
                 { name: 'Dashboard', path: '/admin', icon: <FaHome /> },
+                { name: 'Campus Map', path: '/admin/map', icon: <FaMapMarkedAlt /> },
                 { name: 'User Management', path: '/admin/users', icon: <FaUsers /> },
                 { name: 'System Configuration', path: '/admin/system-configuration', icon: <FaCog /> },
                 { name: 'Database Management', path: '/admin/database-management', icon: <FaDatabase /> }
@@ -163,6 +167,7 @@ const Sidebar = ({ role }) => {
         // Super Admin / Standard Admin gets the full institutional admin menu
         return [
             { name: 'Dashboard', path: '/admin', icon: <FaHome /> },
+            { name: 'Campus Map', path: '/admin/map', icon: <FaMapMarkedAlt /> },
             { name: 'User Management', path: '/admin/users', icon: <FaUsers /> },
             { name: 'Student Records', path: '/admin/student-records', icon: <FaUserGraduate /> },
             { name: 'Teaching Staff', path: '/admin/teaching-staff', icon: <FaChalkboardTeacher /> },
@@ -172,6 +177,7 @@ const Sidebar = ({ role }) => {
             { name: 'Subject Master', path: '/admin/subject-master', icon: <FaBookOpen /> },
             { name: 'Campus Facilities', path: '/admin/facilities', icon: <FaBuilding /> },
             { name: 'System Config', path: '/admin/system-configuration', icon: <FaCog /> },
+            { name: 'AI Management', path: '/admin/ai-management', icon: <FaRobot /> },
             { name: 'Database Mgmt', path: '/admin/database-management', icon: <FaDatabase /> },
             { name: 'Student Complaints', path: '/admin/complaints', icon: <FaExclamationCircle /> },
             { name: 'Notifications', path: '/admin/notifications', icon: <FaBullhorn /> },
@@ -181,6 +187,7 @@ const Sidebar = ({ role }) => {
     const menus = {
         student: [
             { name: 'Dashboard', path: '/student', icon: <FaHome /> },
+            { name: 'Campus Map', path: '/student/map', icon: <FaMapMarkedAlt /> },
             { name: 'Academic Calendar', path: '/student/calendar', icon: <FaCalendarAlt /> },
             { name: 'My Fees', path: '/student/fees', icon: <FaCreditCard /> },
             { name: 'Transport', path: '/student/transport', icon: <FaBus /> },

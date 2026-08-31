@@ -98,6 +98,7 @@ import DatabaseManagement from './pages/Admin/SystemAdmin/DatabaseManagement';
 
 // Campus Facilities / Location Master Module
 import CampusFacilities from './pages/Facilities/CampusFacilities';
+import AiManagement from './pages/Admin/AiManagement';
 
 // Hostel Warden Modules
 import HostelStudents from './pages/Hostel/HostelStudents';
@@ -271,6 +272,7 @@ function App() {
             </Route>
 
             {/* Remaining Placeholders */}
+            <Route path="/faculty/map" element={<Layout role="faculty"><CampusMap /></Layout>} />
             <Route path="/faculty/lab-schedule" element={<Layout role="faculty"><FacultyModulePlaceholder /></Layout>} />
             <Route path="/faculty/research" element={<Layout role="faculty"><FacultyModulePlaceholder /></Layout>} />
             <Route path="/faculty/mentorship" element={<Layout role="faculty"><FacultyModulePlaceholder /></Layout>} />
@@ -283,6 +285,7 @@ function App() {
           {/* Staff Routes */}
           <Route element={<ProtectedRoute allowedRoles={['staff']} />}>
             <Route path="/staff" element={<Layout role="staff"><StaffDashboard /></Layout>} />
+            <Route path="/staff/map" element={<Layout role="staff"><CampusMap /></Layout>} />
             <Route path="/staff/calendar" element={<Layout role="staff"><StaffCalendarRouter /></Layout>} />
             <Route path="/staff/exam-schedule" element={<Layout role="staff"><StaffExamSchedule /></Layout>} />
             <Route path="/staff/facilities" element={<Layout role="staff"><CampusFacilities /></Layout>} />
@@ -389,6 +392,7 @@ function App() {
           {/* Admin Routes */}
           <Route element={<ProtectedRoute allowedRoles={['admin']} />}>
             <Route path="/admin" element={<Layout role="admin"><AdminDashboard /></Layout>} />
+            <Route path="/admin/map" element={<Layout role="admin"><CampusMap /></Layout>} />
             <Route path="/admin/complaints" element={<Layout role="admin"><ComplaintManagement /></Layout>} />
             <Route path="/admin/facilities" element={<Layout role="admin"><CampusFacilities /></Layout>} />
 
@@ -431,6 +435,7 @@ function App() {
             <Route element={<ProtectedRoute allowedRoles={['admin']} allowedPermissions={['System Configuration Access']} />}>
               <Route path="/admin/notifications" element={<Layout role="admin"><GlobalNotifications /></Layout>} />
               <Route path="/admin/system-configuration" element={<Layout role="admin"><SystemConfiguration /></Layout>} />
+              <Route path="/admin/ai-management" element={<Layout role="admin"><AiManagement /></Layout>} />
             </Route>
 
             <Route element={<ProtectedRoute allowedRoles={['admin']} allowedPermissions={['Database Management Access']} />}>

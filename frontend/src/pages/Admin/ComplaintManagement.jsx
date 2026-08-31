@@ -355,6 +355,26 @@ const ComplaintManagement = () => {
                                         </p>
                                     </div>
 
+                                    {selectedComplaint.aiClassification && (
+                                        <div className="p-4 bg-gradient-to-r from-blue-50 to-indigo-50 border border-blue-100 rounded-2xl text-xs space-y-1.5">
+                                            <div className="flex items-center justify-between">
+                                                <span className="font-black text-blue-900 text-[11px] uppercase tracking-wider flex items-center gap-1">
+                                                    🤖 AI Triage Assessment ({selectedComplaint.aiClassification.suggestedPriority} Priority)
+                                                </span>
+                                                {selectedComplaint.aiClassification.wasOverridden && (
+                                                    <span className="text-[10px] text-amber-700 bg-amber-100 px-2 py-0.5 rounded-full font-bold">
+                                                        Overridden by Student
+                                                    </span>
+                                                )}
+                                            </div>
+                                            {selectedComplaint.aiClassification.aiReason && (
+                                                <p className="text-blue-800 text-xs leading-relaxed font-medium">
+                                                    {selectedComplaint.aiClassification.aiReason}
+                                                </p>
+                                            )}
+                                        </div>
+                                    )}
+
                                     {selectedComplaint.attachmentUrl && (
                                         <div className="flex justify-start">
                                             <a 

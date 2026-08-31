@@ -1,12 +1,15 @@
 import { useState, useEffect } from 'react';
 import axios from 'axios';
-import { FaFilePdf, FaDownload, FaBookOpen, FaSearch, FaFilter, FaCalendarAlt, FaUserTie } from 'react-icons/fa';
+import { FaFilePdf, FaDownload, FaBookOpen, FaSearch, FaCalendarAlt, FaUserTie, FaMagic } from 'react-icons/fa';
 import useAuth from '../../hooks/useAuth';
+import DocumentAiModal from '../../components/AiAssistant/DocumentAiModal';
 
 const StudentAcademics = () => {
     const [notes, setNotes] = useState([]);
     const [loading, setLoading] = useState(true);
     const [searchTerm, setSearchTerm] = useState('');
+    const [selectedNoteForAi, setSelectedNoteForAi] = useState(null);
+    const [showAiModal, setShowAiModal] = useState(false);
     const { user } = useAuth();
 
     useEffect(() => {
@@ -24,13 +27,19 @@ const StudentAcademics = () => {
         }
     };
 
+    const handleOpenAi = (note) => {
+        setSelectedNoteForAi(note);
+        setShowAiModal(true);
+    };
+
     const filteredNotes = notes.filter(note =>
         note.title.toLowerCase().includes(searchTerm.toLowerCase()) ||
         note.subject.toLowerCase().includes(searchTerm.toLowerCase())
     );
 
     return (
-        <div className="max-w-7xl mx-auto py-10">
+        <div className="max-w-7xl mx-auto py-10 px-4 sm:px-6">
+            {/* Page Header */}
             <div className="flex flex-col md:flex-row md:items-end justify-between mb-10 gap-6">
                 <div>
                     <h1 className="text-4xl font-black text-gray-900 leading-tight">Academic Resources</h1>
@@ -53,10 +62,11 @@ const StudentAcademics = () => {
                 </div>
             </div>
 
+            {/* Content Area */}
             {loading ? (
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
                     {[1, 2, 3, 4, 5, 6].map(i => (
-                        <div key={i} className="bg-white p-6 rounded-3xl border border-gray-100 h-48 animate-pulse shadow-sm shadow-gray-100"></div>
+                        <div key={i} className="bg-white p-6 rounded-3xl border border-gray-100 h-64 animate-pulse shadow-sm shadow-gray-100"></div>
                     ))}
                 </div>
             ) : (
@@ -71,54 +81,68 @@ const StudentAcademics = () => {
                         </div>
                     ) : (
                         filteredNotes.map(note => (
-                            <div key={note._id} className="group bg-white p-6 rounded-3xl border border-gray-100 hover:border-blue-500 hover:shadow-2xl hover:shadow-blue-500/5 transition-all flex flex-col h-full relative overflow-hidden">
-                                {/* Decorative elements */}
-                                <div className="absolute top-0 right-0 w-24 h-24 bg-blue-50 rounded-bl-[100px] opacity-0 group-hover:opacity-100 transition-opacity duration-300 -z-0"></div>
-
-                                <div className="flex items-start justify-between mb-6 relative z-10">
-                                    <div className="p-4 bg-red-50 text-red-500 rounded-2xl group-hover:bg-red-500 group-hover:text-white transition-all duration-300 rotate-0 group-hover:rotate-6 shadow-red-500/5">
-                                        <FaFilePdf size={24} />
+                            <div 
+                                key={note._id} 
+                                className="group bg-white p-6 rounded-3xl border border-gray-100 hover:border-blue-300 hover:shadow-xl hover:shadow-blue-500/5 transition-all duration-300 flex flex-col justify-between h-full relative overflow-hidden"
+                            >
+                                {/* Top Bar: Document Type Badge + Download Button */}
+                                <div>
+                                    <div className="flex items-start justify-between mb-4">
+                                        <div className="p-3.5 bg-red-50 text-red-500 rounded-2xl group-hover:bg-red-500 group-hover:text-white transition-all duration-300 shadow-sm shadow-red-500/10">
+                                            <FaFilePdf size={22} />
+                                        </div>
+                                        <a
+                                            href={note.fileUrl.startsWith('http') ? note.fileUrl : `http://localhost:5001${note.fileUrl}`}
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                            className="p-3 bg-gray-50 text-gray-500 hover:text-blue-600 hover:bg-blue-50 rounded-xl transition-all shadow-xs active:scale-90"
+                                            title="Download Resource"
+                                            aria-label={`Download ${note.title}`}
+                                        >
+                                            <FaDownload size={14} />
+                                        </a>
                                     </div>
-                                    <a
-                                        href={note.fileUrl.startsWith('http') ? note.fileUrl : `http://localhost:5001${note.fileUrl}`}
-                                        target="_blank"
-                                        rel="noopener noreferrer"
-                                        className="p-3 bg-blue-50 text-blue-600 rounded-xl hover:bg-blue-600 hover:text-white transition-all shadow-blue-500/5 active:scale-90"
-                                    >
-                                        <FaDownload size={16} />
-                                    </a>
-                                </div>
 
-                                <div className="flex-1 relative z-10">
-                                    <div className="flex items-center gap-2 mb-2">
+                                    {/* Subject and Title */}
+                                    <div className="mb-2">
                                         <span className="px-2.5 py-1 bg-gray-100 text-gray-600 text-[10px] font-black uppercase tracking-widest rounded-lg">
                                             {note.subject}
                                         </span>
                                     </div>
-                                    <h3 className="text-lg font-black text-gray-900 leading-tight mb-3 group-hover:text-blue-600 transition-colors">
+                                    <h2 className="text-lg font-black text-gray-900 leading-tight mb-2 group-hover:text-blue-600 transition-colors">
                                         {note.title}
-                                    </h3>
-                                    <p className="text-gray-500 text-sm font-medium leading-relaxed line-clamp-2">
+                                    </h2>
+                                    <p className="text-gray-500 text-sm font-medium leading-relaxed line-clamp-2 mb-4">
                                         {note.description || 'No description provided for this material.'}
                                     </p>
                                 </div>
 
-                                <div className="mt-8 pt-6 border-t border-gray-50 flex items-center justify-between relative z-10">
-                                    <div className="flex items-center gap-2">
-                                        <div className="p-1.5 bg-gray-50 text-gray-400 rounded-lg">
-                                            <FaUserTie size={12} />
+                                {/* Bottom Section: Single Primary AI Button + Footer Metadata */}
+                                <div className="space-y-4 pt-2">
+                                    {/* ONE Clear, Primary Contextual AI Button */}
+                                    <button
+                                        type="button"
+                                        onClick={() => handleOpenAi(note)}
+                                        className="w-full py-3 px-4 bg-gradient-to-r from-blue-600 via-indigo-600 to-indigo-700 hover:from-blue-700 hover:to-indigo-800 text-white rounded-2xl text-xs font-black transition-all shadow-md shadow-blue-500/20 hover:shadow-lg hover:shadow-blue-500/30 active:scale-[0.98] flex items-center justify-center gap-2 focus:outline-none focus:ring-4 focus:ring-blue-500/20 cursor-pointer"
+                                    >
+                                        <FaMagic className="text-blue-200" size={12} />
+                                        <span>Analyze with UniHub AI</span>
+                                    </button>
+
+                                    {/* Metadata Footer */}
+                                    <div className="pt-3 border-t border-gray-100 flex items-center justify-between text-gray-400">
+                                        <div className="flex items-center gap-1.5">
+                                            <FaUserTie size={11} className="text-gray-400" />
+                                            <span className="text-[10px] font-black uppercase tracking-wider truncate max-w-[130px]">
+                                                Prof. {note.faculty?.name || 'Faculty'}
+                                            </span>
                                         </div>
-                                        <span className="text-[10px] font-black text-gray-400 uppercase tracking-widest">
-                                            Prof. {note.faculty?.name}
-                                        </span>
-                                    </div>
-                                    <div className="flex items-center gap-2">
-                                        <div className="p-1.5 bg-gray-50 text-gray-400 rounded-lg">
-                                            <FaCalendarAlt size={12} />
+                                        <div className="flex items-center gap-1.5">
+                                            <FaCalendarAlt size={11} className="text-gray-400" />
+                                            <span className="text-[10px] font-black uppercase tracking-wider">
+                                                {new Date(note.createdAt).toLocaleDateString('en-GB', { day: '2-digit', month: 'short' })}
+                                            </span>
                                         </div>
-                                        <span className="text-[10px] font-black text-gray-400 uppercase tracking-widest text-right">
-                                            {new Date(note.createdAt).toLocaleDateString('en-GB', { day: '2-digit', month: 'short' })}
-                                        </span>
                                     </div>
                                 </div>
                             </div>
@@ -126,6 +150,16 @@ const StudentAcademics = () => {
                     )}
                 </div>
             )}
+
+            {/* Contextual Document AI Modal */}
+            <DocumentAiModal 
+                isOpen={showAiModal}
+                onClose={() => {
+                    setShowAiModal(false);
+                    setSelectedNoteForAi(null);
+                }}
+                note={selectedNoteForAi}
+            />
         </div>
     );
 };

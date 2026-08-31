@@ -1,7 +1,9 @@
 const jwt = require('jsonwebtoken');
 const bcrypt = require('bcryptjs');
 const User = require('../models/User');
+const Department = require('../models/Department');
 const { normalizeDepartmentName } = require('../utils/departmentUtils');
+const { getPermissionsForAdminRole } = require('../config/adminPermissions');
 
 // @desc    Register a new user
 // @route   POST /api/auth/register
@@ -37,6 +39,36 @@ const registerUser = async (req, res) => {
     if (bodyData.department) bodyData.department = normalizeDepartmentName(bodyData.department);
     if (bodyData.staffDepartment) bodyData.staffDepartment = normalizeDepartmentName(bodyData.staffDepartment);
     if (bodyData.adminDepartment) bodyData.adminDepartment = normalizeDepartmentName(bodyData.adminDepartment);
+
+    // Enforce strict server-side permissions and department validation based on Admin Role
+    if ((role === 'admin' || bodyData.role === 'admin') && bodyData.adminRole) {
+        bodyData.permissions = getPermissionsForAdminRole(bodyData.adminRole);
+
+        if (bodyData.adminRole === 'Department Admin') {
+            if (!bodyData.adminDepartment) {
+                res.status(400);
+                throw new Error('Department is required for Department Admin role');
+            }
+            const normDept = normalizeDepartmentName(bodyData.adminDepartment);
+            const deptDoc = await Department.findOne({
+                $or: [
+                    { name: new RegExp(`^${normDept}$`, 'i') },
+                    { name: new RegExp(`^${bodyData.adminDepartment}$`, 'i') },
+                    { shortForm: new RegExp(`^${bodyData.adminDepartment}$`, 'i') },
+                    { code: bodyData.adminDepartment }
+                ]
+            });
+            if (deptDoc) {
+                bodyData.adminDepartment = deptDoc.name;
+                bodyData.department = deptDoc.name;
+            } else {
+                bodyData.adminDepartment = normDept;
+                bodyData.department = normDept;
+            }
+        } else {
+            bodyData.adminDepartment = undefined;
+        }
+    }
 
     // Create user with all fields from request body
     const user = await User.create({

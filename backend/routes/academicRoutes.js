@@ -13,7 +13,13 @@ const {
     getFacultyStudents,
     getFacultyStudentProgress,
     getFacultyList,
-    getFacultyWorkload
+    getFacultyWorkload,
+    getCourseAllocations,
+    getCourseAllocationMeta,
+    createCourseAllocation,
+    updateCourseAllocation,
+    deleteCourseAllocation,
+    getAcademicReports
 } = require('../controllers/academicController');
 const { protect } = require('../middleware/authMiddleware');
 const { authorize } = require('../middleware/roleMiddleware');
@@ -23,7 +29,7 @@ const upload = require('../middleware/uploadMiddleware');
 router.use(protect);
 
 router.route('/notes')
-    .post(authorize('faculty', 'admin'), authorizePosition('Professor', 'Associate Professor', 'Assistant Professor', 'Lecturer', 'Lab Instructor', 'HOD', 'Dean'), upload.single('file'), uploadNote)
+    .post(authorize('faculty', 'admin'), authorizePosition('Professor', 'Associate Professor', 'Assistant Professor', 'Lecturer', 'Teaching Assistant', 'Lab Instructor', 'HOD', 'Dean'), upload.single('file'), uploadNote)
     .get(getNotes);
 
 router.route('/notes/:id')
@@ -38,11 +44,23 @@ router.route('/attendance')
 
 router.get('/attendance/my', authorize('student'), getMyAttendance);
 router.get('/student/attendance', authorize('student'), getStudentAttendance);
-router.get('/faculty/students', authorize('faculty'), getFacultyStudents);
-router.get('/faculty/student-progress', authorize('faculty'), getFacultyStudentProgress);
+router.get('/faculty/students', authorize('faculty'), authorizePosition('Professor', 'Associate Professor', 'Assistant Professor', 'Lecturer', 'Teaching Assistant', 'Lab Instructor', 'HOD', 'Dean'), getFacultyStudents);
+router.get('/faculty/student-progress', authorize('faculty'), authorizePosition('Professor', 'Associate Professor', 'Assistant Professor', 'Lecturer', 'Teaching Assistant', 'Lab Instructor', 'HOD', 'Dean'), getFacultyStudentProgress);
 
-// HOD ONLY route
-router.get('/faculty/list', authorize('faculty'), authorizePosition('HOD'), getFacultyList);
-router.get('/faculty/workload', authorize('faculty'), authorizePosition('HOD'), getFacultyWorkload);
+// HOD & Dean routes
+router.get('/faculty/list', authorize('faculty', 'admin'), authorizePosition('HOD', 'Dean'), getFacultyList);
+router.get('/faculty/workload', authorize('faculty', 'admin'), authorizePosition('HOD', 'Dean'), getFacultyWorkload);
+
+// Course Allocation management routes
+router.get('/faculty/course-allocation/meta', authorize('faculty', 'admin'), authorizePosition('HOD', 'Dean'), getCourseAllocationMeta);
+router.route('/faculty/course-allocation')
+    .get(authorize('faculty', 'admin'), authorizePosition('HOD', 'Dean'), getCourseAllocations)
+    .post(authorize('faculty', 'admin'), authorizePosition('HOD', 'Dean'), createCourseAllocation);
+
+router.route('/faculty/course-allocation/:id')
+    .put(authorize('faculty', 'admin'), authorizePosition('HOD', 'Dean'), updateCourseAllocation)
+    .delete(authorize('faculty', 'admin'), authorizePosition('HOD', 'Dean'), deleteCourseAllocation);
+
+router.get('/faculty/reports', authorize('faculty', 'admin'), authorizePosition('HOD', 'Dean'), getAcademicReports);
 
 module.exports = router;

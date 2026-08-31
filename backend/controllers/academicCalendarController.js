@@ -26,7 +26,8 @@ const CREATOR_PERMISSIONS = {
     'Hostel Warden': ['Hostel'],
     'Transport Manager': ['Transport'],
     'Librarian': ['Library'],
-    'admin': ['University', 'Department', 'Examination', 'Faculty', 'Placement', 'Hostel', 'Transport', 'Library', 'Holiday', 'Other']
+    'Finance Officer': ['Finance'],
+    'admin': ['University', 'Department', 'Examination', 'Faculty', 'Placement', 'Hostel', 'Transport', 'Library', 'Finance', 'Holiday', 'Other']
 };
 
 const canCreate = (user, category) => {
@@ -50,7 +51,7 @@ const createEvent = async (req, res) => {
         }
 
         // Auto-publish settings
-        const autoPublishCategories = ['Faculty', 'Placement', 'Hostel', 'Transport', 'Library'];
+        const autoPublishCategories = ['Faculty', 'Placement', 'Hostel', 'Transport', 'Library', 'Finance'];
         const shouldAutoPublish = autoPublishCategories.includes(eventCategory);
 
         // Find parent semester status if University, Exam or Dept category
@@ -640,6 +641,11 @@ const restoreEvent = async (req, res) => {
 /* ─── ARCHIVE SEMESTER ─────────────────────────────────────── */
 const archiveSemester = async (req, res) => {
     try {
+        const position = getPosition(req.user);
+        if (position !== 'Registrar' && req.user.role !== 'admin') {
+            return res.status(403).json({ success: false, message: 'Only Registrar can archive semesters' });
+        }
+
         const { academicYear, semesterName } = req.body;
 
         const ay = await AcademicYear.findOne({ label: academicYear });

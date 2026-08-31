@@ -1,9 +1,37 @@
 const ExamSchedule = require('../models/ExamSchedule');
 const User = require('../models/User');
 const Subject = require('../models/Subject');
+const AcademicYear = require('../models/AcademicYear');
+const CourseAllocation = require('../models/CourseAllocation');
 const AcademicEvent = require('../models/AcademicEvent');
 const Notification = require('../models/Notification');
 const { normalizeDepartmentName: _normDept } = require('../utils/departmentUtils');
+
+function escapeRegex(string) {
+    return string.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+// Shared room-booking conflict filter: room is booked if another live exam on the same
+// date claims it (via `room` or its room-number `venue`) during an overlapping slot.
+const buildRoomConflictFilter = (roomDoc, date, startTime, endTime, excludeId) => {
+    const filter = {
+        examDate: date,
+        isActive: true,
+        status: { $nin: ['archived', 'rejected'] },
+        $and: [
+            { $or: [{ room: roomDoc._id }, { venue: new RegExp(`^${escapeRegex(String(roomDoc.roomNumber))}$`, 'i') }] },
+            {
+                $or: [
+                    { startTime: { $lt: endTime, $gte: startTime } },
+                    { endTime: { $gt: startTime, $lte: endTime } },
+                    { startTime: { $lte: startTime }, endTime: { $gte: endTime } },
+                ],
+            },
+        ],
+    };
+    if (excludeId) filter._id = { $ne: excludeId };
+    return filter;
+};
 
 const buildFilter = (query, user) => {
     const filter = { isActive: true };
@@ -70,6 +98,7 @@ const notifyExamAction = async (action, exam, actor) => {
             published: 'Exam Published',
             archived: 'Exam Archived',
             updated: 'Exam Updated',
+            cancelled: 'Exam Cancelled',
         };
         const title = titleMap[action] || 'Exam Update';
         const message = `${title}: ${exam.subject} (${exam.examType}) for ${exam.division} on ${exam.examDate?.toISOString?.()?.split('T')[0] || exam.examDate}`;
@@ -90,6 +119,15 @@ const notifyExamAction = async (action, exam, actor) => {
                 divisions: exam.division,
             });
             targets.push(...faculty.map(u => u._id));
+            const students = await User.find({
+                role: 'student',
+                department: exam.department,
+                semester: exam.semester,
+                division: exam.division,
+            });
+            targets.push(...students.map(u => u._id));
+        } else if (action === 'cancelled') {
+            targets.push(exam.managedBy || exam.createdBy);
             const students = await User.find({
                 role: 'student',
                 department: exam.department,
@@ -142,7 +180,7 @@ const getDepartments = async (req, res) => {
 
 const getDivisions = async (req, res) => {
     try {
-        const { department, semester } = req.query;
+        const { department, semester, academicYear } = req.query;
         const divisionSet = new Set();
 
         // Source 1: Students registered with this department + semester
@@ -163,15 +201,89 @@ const getDivisions = async (req, res) => {
             schedules.forEach(s => { if (s.division) divisionSet.add(s.division); });
         });
 
-        // Source 3: Existing ExamSchedule records (historical divisions)
+        // Source 3: Existing ExamSchedule records (historical divisions) for this academic period
         const examFilter = { isActive: true };
         if (department) examFilter.department = department;
         if (semester) examFilter.semester = Number(semester);
+        if (academicYear) examFilter.academicYear = academicYear;
         const examDivisions = await ExamSchedule.distinct('division', examFilter);
         examDivisions.filter(Boolean).forEach(d => divisionSet.add(d));
 
+        // Source 4: Authoritative course allocation divisions for the academic year + department + semester
+        const caFilter = { isActive: true };
+        if (department) caFilter.department = department;
+        if (semester) caFilter.semester = Number(semester);
+        if (academicYear) caFilter.academicYear = academicYear;
+        const caDivisions = await CourseAllocation.distinct('divisions', caFilter);
+        caDivisions.flat().filter(Boolean).forEach(d => divisionSet.add(d));
+
         const divisions = Array.from(divisionSet).filter(Boolean).sort();
         res.json(divisions);
+    } catch (error) {
+        res.status(500).json({ message: error.message });
+    }
+};
+
+// Subjects offered for a class, sourced from the existing course allocation master so that
+// only real subject/division combinations can be selected for an exam.
+const getSubjects = async (req, res) => {
+    try {
+        const { department, semester, division, academicYear, subjectType } = req.query;
+        if (!department || !semester) {
+            return res.status(400).json({ message: 'department and semester are required' });
+        }
+        const filter = {
+            isActive: true,
+            department,
+            semester: Number(semester),
+        };
+        if (academicYear) filter.academicYear = academicYear;
+        if (subjectType) filter.subjectType = subjectType;
+        const allocations = await CourseAllocation.find(filter)
+            .select('subjectName subjectCode credits subjectType divisions')
+            .sort('subjectName')
+            .lean();
+
+        const subjects = allocations
+            .filter(a => !division || a.divisions.length === 0 || a.divisions.includes(division))
+            .map(a => ({
+                subject: a.subjectName,
+                subjectCode: a.subjectCode,
+                credits: a.credits,
+                subjectType: a.subjectType,
+                divisions: a.divisions || [],
+            }));
+
+        res.json(subjects);
+    } catch (error) {
+        res.status(500).json({ message: error.message });
+    }
+};
+
+// Active academic years with their semesters (from the authoritative academic calendar store)
+const getAcademicYears = async (req, res) => {
+    try {
+        const years = await AcademicYear.find({ isActive: true })
+            .select('label status semesters startDate endDate')
+            .sort('-label')
+            .lean();
+        const now = new Date();
+        const enriched = years.map(y => ({
+            _id: y._id,
+            label: y.label,
+            status: y.status,
+            startDate: y.startDate,
+            endDate: y.endDate,
+            semesters: (y.semesters || []).map(s => ({
+                _id: s._id,
+                name: s.name,
+                status: s.status,
+                startDate: s.startDate,
+                endDate: s.endDate,
+            })),
+            isCurrent: y.startDate <= now && y.endDate >= now,
+        }));
+        res.json(enriched);
     } catch (error) {
         res.status(500).json({ message: error.message });
     }
@@ -195,9 +307,47 @@ const getSubjectDetails = async (req, res) => {
     }
 };
 
-function escapeRegex(string) {
-    return string.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
+// Verify a subject/subjectCode selection against the course allocation master for that class,
+// falling back to the Subject master when no allocation row covers the division.
+// Returns { ok, message, subjectCode, credits }.
+const validateExamSubject = async ({ department, semester, division, subject, subjectCode }) => {
+    const sem = Number(semester);
+    const allocations = await CourseAllocation.find({
+        isActive: true, department, semester: sem,
+    }).select('subjectName subjectCode credits divisions').lean();
+
+    const norm = s => (s || '').toString().trim().toLowerCase().replace(/\s+/g, ' ');
+    const base = norm(subject);
+    const eligible = allocations.filter(a =>
+        !division || !Array.isArray(a.divisions) || a.divisions.length === 0 || a.divisions.includes(division)
+    );
+
+    const byName = eligible.find(a => norm(a.subjectName) === base);
+    if (byName) {
+        if (subjectCode && norm(subjectCode) !== norm(byName.subjectCode)) {
+            return { ok: false, message: `Subject code "${subjectCode}" does not match "${byName.subjectName}" (expected "${byName.subjectCode}")` };
+        }
+        return { ok: true, subjectCode: byName.subjectCode, credits: byName.credits };
+    }
+
+    // Fallback authority: Subject master (used when allocations are not yet mirrored for a division)
+    const master = await Subject.findOne({
+        department, semester: sem,
+        subjectName: { $regex: `^${escapeRegex(subject)}$`, $options: 'i' }
+    });
+    if (master) {
+        if (subjectCode && norm(subjectCode) !== norm(master.subjectCode)) {
+            return { ok: false, message: `Subject code "${subjectCode}" does not match "${master.subjectName}" (expected "${master.subjectCode}")` };
+        }
+        return { ok: true, subjectCode: master.subjectCode, credits: master.isLab ? 2 : 4 };
+    }
+
+    const hints = eligible.map(a => a.subjectName).slice(0, 5).join(', ');
+    return {
+        ok: false,
+        message: `"${subject}" is not an allocated subject for ${department} Semester ${sem}${division ? ` / ${division}` : ''}.${hints ? ` Pick from: ${hints}` : ''}`
+    };
+};
 
 // ── CREATE EXAM ──────────────────────────────────────────────────────────
 
@@ -206,6 +356,21 @@ const createExam = async (req, res) => {
         const { academicYear, semester, division, subject, subjectCode, credits, examType, examDate, startTime, endTime, venue, duration, maxMarks, passingMarks, instructions, priority } = req.body;
         // Normalize department to canonical form before any DB operation
         const department = _normDept(req.body.department);
+
+        if (!academicYear || !semester || !division || !subject || !examType || !examDate || !startTime || !endTime) {
+            return res.status(400).json({ message: 'academicYear, semester, division, subject, examType, examDate, startTime and endTime are required' });
+        }
+        const mMax = Number(maxMarks) || 100;
+        const pMax = Number(passingMarks) || 40;
+        if (mMax <= 0) return res.status(400).json({ message: 'maxMarks must be greater than 0' });
+        if (!Number.isFinite(pMax) || pMax <= 0 || pMax > mMax) {
+            return res.status(400).json({ message: `passingMarks must be between 1 and maxMarks (${mMax})` });
+        }
+
+        const vSubject = await validateExamSubject({ department, semester, division, subject, subjectCode });
+        if (!vSubject.ok) return res.status(400).json({ message: vSubject.message });
+        const finalSubjectCode = subjectCode || vSubject.subjectCode || '';
+        const finalCredits = credits || vSubject.credits || null;
 
         const existing = await ExamSchedule.findOne({
             semester, department, division, subject, examType, examDate: new Date(examDate), isActive: true,
@@ -226,16 +391,57 @@ const createExam = async (req, res) => {
 
         if (startTime >= endTime) return res.status(400).json({ message: 'Start time must be before end time' });
 
+        // Room & Venue validation + conflict checking
+        let resolvedRoomId = req.body.room || null;
+        let resolvedVenue = venue || '';
+
+        if (resolvedRoomId) {
+            const Room = require('../models/Room');
+            const roomDoc = await Room.findById(resolvedRoomId).populate('building');
+            if (roomDoc) {
+                if (roomDoc.status !== 'Active') {
+                    return res.status(400).json({ message: `Selected room "${roomDoc.roomNumber}" is currently ${roomDoc.status}` });
+                }
+                resolvedVenue = roomDoc.roomNumber;
+
+                // Check room double booking conflict on the same date and overlapping time
+                const roomConflict = await ExamSchedule.findOne(
+                    buildRoomConflictFilter(roomDoc, new Date(examDate), startTime, endTime)
+                );
+
+                if (roomConflict) {
+                    return res.status(400).json({
+                        message: `Room Conflict: "${roomDoc.roomNumber}" is already booked for ${roomConflict.subject} (${roomConflict.division}) from ${roomConflict.startTime} to ${roomConflict.endTime}`
+                    });
+                }
+
+                // Check room capacity against division student count
+                const divisionSize = await User.countDocuments({
+                    role: 'student',
+                    department,
+                    semester: Number(semester),
+                    division
+                });
+                if (divisionSize > 0 && divisionSize > roomDoc.capacity) {
+                    return res.status(400).json({
+                        message: `Capacity Warning: Division "${division}" has ${divisionSize} students, which exceeds room "${roomDoc.roomNumber}" capacity (${roomDoc.capacity})`
+                    });
+                }
+            }
+        }
+
         const user = await User.findById(req.user._id);
         const isExamOfficer = user.staffPosition === 'Examination Officer';
 
         const exam = await ExamSchedule.create({
             academicYear, semester, department, division, subject,
-            subjectCode: subjectCode || '',
-            credits: credits || null,
+            subjectCode: finalSubjectCode,
+            credits: finalCredits,
             managedBy: isExamOfficer ? req.user._id : undefined,
             examType,
-            examDate: new Date(examDate), startTime, endTime, venue: venue || '',
+            examDate: new Date(examDate), startTime, endTime,
+            venue: resolvedVenue,
+            room: resolvedRoomId,
             duration: duration || calculateDuration(startTime, endTime),
             maxMarks: maxMarks || 100, passingMarks: passingMarks || 40,
             instructions: instructions || '', priority: priority || 'Normal',
@@ -310,11 +516,72 @@ const updateExam = async (req, res) => {
 
         const updates = { ...req.body };
         // Normalize department if it's being updated
-        if (updates.department) {
-            updates.department = _normDept(updates.department);
+        const targetDate = updates.examDate ? new Date(updates.examDate) : exam.examDate;
+        const targetStart = updates.startTime || exam.startTime;
+        const targetEnd = updates.endTime || exam.endTime;
+        const targetDept = updates.department || exam.department;
+        const targetSem = updates.semester || exam.semester;
+        const targetDiv = updates.division || exam.division;
+
+        if (updates.maxMarks !== undefined || updates.passingMarks !== undefined) {
+            const mMax = Number(updates.maxMarks !== undefined ? updates.maxMarks : exam.maxMarks) || 100;
+            const pMax = Number(updates.passingMarks !== undefined ? updates.passingMarks : exam.passingMarks) || 40;
+            if (mMax <= 0) return res.status(400).json({ message: 'maxMarks must be greater than 0' });
+            if (!Number.isFinite(pMax) || pMax <= 0 || pMax > mMax) {
+                return res.status(400).json({ message: `passingMarks must be between 1 and maxMarks (${mMax})` });
+            }
         }
-        if (updates.startTime && updates.endTime && updates.startTime >= updates.endTime) {
-            return res.status(400).json({ message: 'Start time must be before end time' });
+
+        if (updates.subject !== undefined || updates.subjectCode !== undefined) {
+            const vSubject = await validateExamSubject({
+                department: targetDept,
+                semester: Number(targetSem),
+                division: targetDiv,
+                subject: updates.subject !== undefined ? updates.subject : exam.subject,
+                subjectCode: updates.subjectCode !== undefined ? updates.subjectCode : exam.subjectCode,
+            });
+            if (!vSubject.ok) return res.status(400).json({ message: vSubject.message });
+            if (updates.subjectCode === undefined && !exam.subjectCode) updates.subjectCode = vSubject.subjectCode || '';
+            if (updates.credits === undefined && !exam.credits) updates.credits = vSubject.credits || null;
+        }
+
+        if (updates.room !== undefined) {
+            if (updates.room) {
+                const Room = require('../models/Room');
+                const roomDoc = await Room.findById(updates.room).populate('building');
+                if (roomDoc) {
+                    if (roomDoc.status !== 'Active') {
+                        return res.status(400).json({ message: `Selected room "${roomDoc.roomNumber}" is currently ${roomDoc.status}` });
+                    }
+                    updates.venue = roomDoc.roomNumber;
+
+                    // Check room conflict
+                    const roomConflict = await ExamSchedule.findOne(
+                        buildRoomConflictFilter(roomDoc, targetDate, targetStart, targetEnd, exam._id)
+                    );
+
+                    if (roomConflict) {
+                        return res.status(400).json({
+                            message: `Room Conflict: "${roomDoc.roomNumber}" is already booked for ${roomConflict.subject} (${roomConflict.division}) from ${roomConflict.startTime} to ${roomConflict.endTime}`
+                        });
+                    }
+
+                    // Check capacity
+                    const divisionSize = await User.countDocuments({
+                        role: 'student',
+                        department: targetDept,
+                        semester: Number(targetSem),
+                        division: targetDiv
+                    });
+                    if (divisionSize > 0 && divisionSize > roomDoc.capacity) {
+                        return res.status(400).json({
+                            message: `Capacity Warning: Division "${targetDiv}" has ${divisionSize} students, which exceeds room "${roomDoc.roomNumber}" capacity (${roomDoc.capacity})`
+                        });
+                    }
+                }
+            } else {
+                updates.room = null;
+            }
         }
 
         const user = await User.findById(req.user._id);
@@ -507,6 +774,29 @@ const archiveExam = async (req, res) => {
     }
 };
 
+// ── CANCEL EXAM ───────────────────────────────────────────────────────────
+
+const cancelExam = async (req, res) => {
+    try {
+        const exam = await ExamSchedule.findById(req.params.id);
+        if (!exam) return res.status(404).json({ message: 'Exam not found' });
+        if (exam.status === 'archived' || exam.status === 'cancelled') {
+            return res.status(400).json({ message: 'Exam is already archived or cancelled' });
+        }
+        exam.status = 'cancelled';
+        const user = await User.findById(req.user._id);
+        exam.addAudit('Cancelled', req.user._id, user.name, req.body.reason || 'Exam cancelled by Examination Officer');
+        await exam.save();
+        await syncAcademicCalendar(exam, 'unpublish', req.user);
+
+        await notifyExamAction('cancelled', exam, req.user);
+
+        res.json(exam);
+    } catch (error) {
+        res.status(500).json({ message: error.message });
+    }
+};
+
 // ── DUPLICATE EXAM ────────────────────────────────────────────────────────
 
 const duplicateExam = async (req, res) => {
@@ -620,22 +910,25 @@ const getHODStats = async (req, res) => {
 const getFacultyExams = async (req, res) => {
     try {
         const user = await User.findById(req.user._id);
+        if (!user) return res.status(404).json({ message: 'User not found' });
+
         const position = user.facultyPosition;
         const isDean = position === 'Dean';
         const isHOD = position === 'HOD';
 
-        let filter = { isActive: true };
+        let filter = { isActive: { $ne: false } };
+
+        const deptVariants = user.department ? [_normDept(user.department), user.department].filter(Boolean) : [];
 
         if (isDean) {
             // Dean: view all exams across all departments, all statuses
-            // Optionally filter by query params
         } else if (isHOD) {
             // HOD: view all exams for their own department, all statuses
-            if (user.department) filter.department = user.department;
+            if (deptVariants.length > 0) filter.department = { $in: deptVariants };
         } else {
             // Teaching staff: view only published exams matching their assignment
             filter.status = 'published';
-            if (user.department) filter.department = user.department;
+            if (deptVariants.length > 0) filter.department = { $in: deptVariants };
             if (user.assignedSemester) filter.semester = user.assignedSemester;
             if (user.divisions?.length) filter.division = { $in: user.divisions };
             if (user.subjects?.length) filter.subject = { $in: user.subjects };
@@ -740,8 +1033,8 @@ const getStudentDashboardStats = async (req, res) => {
 module.exports = {
     createExam, getExams, getExamById, updateExam, deleteExam,
     sendForApproval, sendToRegistrar, sendToDean,
-    approveExam, rejectExam, publishExam, archiveExam, duplicateExam,
+    approveExam, rejectExam, publishExam, archiveExam, cancelExam, duplicateExam,
     getRegistrarStats, getDeanStats, getHODStats, getOfficerStats,
     getFacultyExams, getStudentExams, getStudentDashboardStats,
-    getDepartments, getDivisions, getSubjectDetails,
+    getDepartments, getDivisions, getSubjectDetails, getSubjects, getAcademicYears,
 };

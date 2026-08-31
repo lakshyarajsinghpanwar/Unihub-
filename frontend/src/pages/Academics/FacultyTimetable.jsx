@@ -100,6 +100,7 @@ const FacultyTimetable = () => {
                                         </div>
                                         <p className="font-black text-gray-900 text-sm">{s.subject?.split(' (cont')[0]}</p>
                                         <p className="text-xs text-gray-500 font-bold mt-1">Div: {s.division} · Sem {s.semester}</p>
+                                        {s.roomName && <p className="text-xs text-indigo-600 font-bold mt-1">Room: {s.roomName}</p>}
                                     </div>
                                 ))}
                             </div>

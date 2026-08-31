@@ -11,10 +11,14 @@ const {
     getNextEnrollmentNumber,
     getNextStaffId,
     getNextNonTeachingStaffId,
-    getNextAdminId
+    getNextAdminId,
+    getStudentsList,
+    getTeachingStaffList,
+    getNonTeachingStaffList
 } = require('../controllers/userController');
 const { protect } = require('../middleware/authMiddleware');
 const { authorize } = require('../middleware/roleMiddleware');
+const { requirePermission } = require('../middleware/permissionMiddleware');
 
 // Protect all routes
 router.use(protect);
@@ -29,6 +33,11 @@ router.get('/next-enrollment-number', authorize('admin'), getNextEnrollmentNumbe
 router.get('/next-staff-id', authorize('admin'), getNextStaffId);
 router.get('/next-non-teaching-staff-id', authorize('admin'), getNextNonTeachingStaffId);
 router.get('/next-admin-id', authorize('admin'), getNextAdminId);
+
+// Department Admin & Academic Admin Scoped Routes
+router.get('/student-records', authorize('admin'), requirePermission('Student Records Management'), getStudentsList);
+router.get('/teaching-staff', authorize('admin'), requirePermission('Teaching Staff Management'), getTeachingStaffList);
+router.get('/non-teaching-staff', authorize('admin'), requirePermission('Non-Teaching Staff Management'), getNonTeachingStaffList);
 
 router.route('/:id')
     .get(authorize('admin', 'staff', 'faculty'), getUserById)

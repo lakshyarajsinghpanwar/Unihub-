@@ -8,7 +8,9 @@ const Submission = require('../models/Submission');
 const AcademicRecord = require('../models/AcademicRecord');
 const User = require('../models/User');
 const Timetable = require('../models/Timetable');
+const Notification = require('../models/Notification');
 const { syncAssignmentToCalendar } = require('../hooks/assignmentCalendarHook');
+const { recomputeScopeResults } = require('./resultsController');
 
 // ─────────────────────────────────────────────
 // @desc    Get all subjects/divisions assigned to logged-in faculty via Timetable
@@ -342,18 +344,83 @@ const upsertMidSemMarks = asyncHandler(async (req, res) => {
         throw new Error('studentId, subject, and division are required');
     }
 
-    const record = await AcademicRecord.findOneAndUpdate(
-        { student: studentId, subject, division },
-        {
-            $set: {
-                midSemMarks: marks,
-                midSemMaxMarks: maxMarks || 25,
-                semester: semester || 1,
-                department: department || req.user.department
-            }
-        },
-        { upsert: true, new: true }
-    );
+    if (marks == null || !Number.isFinite(Number(marks)) || Number(marks) < 0) {
+        res.status(400);
+        throw new Error('marks must be a non-negative number');
+    }
+    const max = Number(maxMarks) || 40;
+    if (Number(marks) > max) {
+        res.status(400);
+        throw new Error(`marks cannot exceed maxMarks (${max})`);
+    }
+
+    // Resolve the existing record first (by semester, then by division) so the
+    // upgrade path never collides with the unique (student, subject, semester) index.
+    let record = null;
+    if (semester) {
+        record = await AcademicRecord.findOne({ student: studentId, subject, semester: Number(semester) });
+    }
+    if (!record) {
+        record = await AcademicRecord.findOne({ student: studentId, subject, division });
+    }
+
+    const markUpdate = {
+        midSemMarks: Number(marks),
+        midSemMaxMarks: max,
+        semester: semester ? Number(semester) : (record ? record.semester : 1),
+        department: department || req.user.department,
+        division,
+    };
+
+    // Correction lifecycle: if the record had a pending correction, this save is a
+    // faculty resubmission — flag it for the Examination Officer to verify.
+    const pendingCorrection = record && ['requested', 'resubmitted'].includes(record.correctionStatus);
+    if (record) {
+        record.set(markUpdate);
+        if (pendingCorrection) {
+            record.correctionStatus = 'resubmitted';
+            record.correctionHistory = record.correctionHistory || [];
+            record.correctionHistory.push({
+                status: 'resubmitted',
+                note: `Faculty resubmitted corrected mid-sem marks (${marks}/${max}) for verification.`,
+                by: req.user._id,
+                at: new Date(),
+            });
+        }
+        await record.save();
+    } else {
+        record = await AcademicRecord.create({
+            student: studentId,
+            subject,
+            ...markUpdate,
+            examMarks: null,
+            examMaxMarks: null,
+        });
+    }
+
+    if (pendingCorrection) {
+        const students = await User.find({ _id: studentId }).select('name');
+        await Notification.create({
+            title: 'Internal Marks Resubmitted',
+            message: `${students[0]?.name || ''} - ${subject} (${division}, Sem ${record.semester}): corrected marks (${marks}/${max}) resubmitted by faculty for your verification.`,
+            targetRole: 'staff',
+            targetPosition: 'Examination Officer',
+            targetDepartment: record.department,
+            createdBy: req.user._id,
+        });
+
+        // Refresh any prepared / under-review sheet for this scope with the corrected data
+        try {
+            await recomputeScopeResults({
+                academicYear: req.body.academicYear || '2026-2027',
+                semester: record.semester,
+                department: record.department,
+                division: record.division,
+                subject: record.subject,
+                subjectCode: req.body.subjectCode || '',
+            });
+        } catch (e) { /* recompute is best-effort */ }
+    }
 
     res.json(record);
 });

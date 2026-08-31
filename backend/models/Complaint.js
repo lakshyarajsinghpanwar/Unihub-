@@ -28,7 +28,7 @@ const complaintSchema = mongoose.Schema({
     recipient: {
         type: String,
         required: [true, 'Please select a recipient'],
-        enum: ['Admin', 'HOD']
+        enum: ['Admin', 'HOD', 'Hostel Warden']
     },
     studentName: {
         type: String,

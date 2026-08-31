@@ -163,18 +163,30 @@ const StudentDashboard = () => {
                 </Link>
 
                 {user?.isHostelite && (
-                    <Link to="/student/hostel-leave" className="bg-white p-6 rounded-xl shadow-md hover:shadow-lg transition-shadow border-l-4 border-cyan-500">
+                    <Link to="/student/hostel" className="bg-white p-6 rounded-xl shadow-md hover:shadow-lg transition-shadow border-l-4 border-cyan-500">
                         <div className="flex items-center space-x-4">
                             <div className="p-3 bg-cyan-100 rounded-full text-cyan-600">
                                 <FaBed size={24} />
                             </div>
                             <div>
-                                <h3 className="text-xl font-semibold">Hostel Leave</h3>
-                                <p className="text-gray-500 text-sm">Apply for leave/outpass</p>
+                                <h3 className="text-xl font-semibold">Hostel</h3>
+                                <p className="text-gray-500 text-sm">Residency, mess &amp; leave</p>
                             </div>
                         </div>
                     </Link>
                 )}
+
+                <Link to="/student/library" className="bg-white p-6 rounded-xl shadow-md hover:shadow-lg transition-shadow border-l-4 border-slate-500">
+                    <div className="flex items-center space-x-4">
+                        <div className="p-3 bg-slate-100 rounded-full text-slate-600">
+                            <FaBookOpen size={24} />
+                        </div>
+                        <div>
+                            <h3 className="text-xl font-semibold">Library</h3>
+                            <p className="text-gray-500 text-sm">Catalog, loans &amp; reservations</p>
+                        </div>
+                    </div>
+                </Link>
 
                 <Link to="/student/complaints" className="bg-white p-6 rounded-xl shadow-md hover:shadow-lg transition-shadow border-l-4 border-red-500">
                     <div className="flex items-center space-x-4">

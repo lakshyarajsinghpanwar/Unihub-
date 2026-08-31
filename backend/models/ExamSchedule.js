@@ -26,6 +26,7 @@ const examScheduleSchema = mongoose.Schema({
     startTime: { type: String, required: true },
     endTime: { type: String, required: true },
     venue: { type: String, default: '' },
+    room: { type: mongoose.Schema.Types.ObjectId, ref: 'Room', default: null },
     duration: { type: Number },
     maxMarks: { type: Number, default: 100 },
     passingMarks: { type: Number, default: 40 },
@@ -34,9 +35,16 @@ const examScheduleSchema = mongoose.Schema({
     priority: { type: String, enum: ['Normal', 'High', 'Urgent'], default: 'Normal' },
     status: {
         type: String,
-        enum: ['draft', 'pending_registrar', 'pending_approval', 'approved', 'rejected', 'published', 'archived'],
+        enum: ['draft', 'pending_registrar', 'pending_approval', 'approved', 'rejected', 'published', 'archived', 'cancelled'],
         default: 'draft'
     },
+    seatingStatus: {
+        type: String,
+        enum: ['open', 'published'],
+        default: 'open',
+    },
+    seatingPublishedAt: { type: Date },
+    seatingPublishedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
     approvalLevel: { type: String, enum: ['university', 'department'], default: 'university' },
     createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
     approvedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },

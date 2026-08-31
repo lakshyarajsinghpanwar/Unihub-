@@ -617,7 +617,9 @@ const getFacultyTimetable = async (req, res) => {
                                 day: dayObj.day,
                                 slotIndex: slotIdx,
                                 subject: slot.subject,
-                                isLab: slot.isLab
+                                isLab: slot.isLab,
+                                room: slot.room || null,
+                                roomName: slot.roomName || ''
                             });
                         }
                     }
@@ -784,6 +786,42 @@ const getHodTimetableHistory = async (req, res) => {
     }
 };
 
+// @desc    Get all timetables for Academic Admin (read-only overview)
+// @route   GET /api/timetable/admin-view
+// @access  Private/Admin (requires 'Timetable Management' permission)
+const getAdminTimetableView = async (req, res) => {
+    try {
+        const { department, status, semester } = req.query;
+        const filter = {};
+        if (department) filter.department = department;
+        if (status) filter.status = status;
+        if (semester) filter.semester = Number(semester);
+
+        const timetables = await Timetable.find(filter)
+            .select('department semester status slotPattern createdBy updatedAt publishedSchedule draftSchedules')
+            .populate('createdBy', 'name email facultyPosition')
+            .sort({ department: 1, semester: 1, updatedAt: -1 });
+
+        // Return summary info plus full data
+        const summary = timetables.map(tt => ({
+            _id: tt._id,
+            department: tt.department,
+            semester: tt.semester,
+            status: tt.status,
+            slotPattern: tt.slotPattern,
+            createdBy: tt.createdBy,
+            updatedAt: tt.updatedAt,
+            divisionsCount: tt.publishedSchedule ? tt.publishedSchedule.length : 0,
+            publishedSchedule: tt.publishedSchedule || []
+        }));
+
+        res.json(summary);
+    } catch (error) {
+        console.error('Admin timetable view error:', error);
+        res.status(500).json({ message: error.message });
+    }
+};
+
 module.exports = {
     getDeptData,
     generateTimetable,
@@ -798,5 +836,6 @@ module.exports = {
     getDeanView,
     getApprovalHistory,
     getHodTimetableHistory,
-    getTimetable
+    getTimetable,
+    getAdminTimetableView
 };

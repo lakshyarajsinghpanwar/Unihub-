@@ -1,9 +1,19 @@
 const mongoose = require('mongoose');
 const Complaint = require('../models/Complaint');
 const User = require('../models/User');
+const HostelAllocation = require('../models/HostelAllocation');
+const HostelWardenAssignment = require('../models/HostelWardenAssignment');
 
 const asyncHandler = fn => (req, res, next) => {
     Promise.resolve(fn(req, res, next)).catch(next);
+};
+
+// Resolve the set of floor _ids this warden is actively assigned to.
+// Returns [] for non-wardens so scoping falls back to the recipient filter.
+const wardenFloorIds = async (req) => {
+    if (!req.user || req.user.role !== 'staff' || req.user.staffPosition !== 'Hostel Warden') return [];
+    const assignments = await HostelWardenAssignment.find({ warden: req.user._id, status: 'Active' }).select('floor').lean();
+    return assignments.map(a => a.floor);
 };
 
 // @desc    Create a new complaint
@@ -35,6 +45,24 @@ const createComplaint = asyncHandler(async (req, res) => {
         }]
     };
 
+    // Auto-assign Hostel-warden complaints to the warden assigned to the student's floor.
+    // A warden may be assigned multiple floors (from HostelWardenAssignment).
+    if (recipient === 'Hostel Warden' && req.user.isHostelite) {
+        const assignment = await HostelAllocation.findOne({ student: req.user.id, isActive: true }).select('floor hostel');
+        let warden = null;
+        if (assignment) {
+            const activeAssignments = await HostelWardenAssignment.find({
+                status: 'Active',
+                hostel: assignment.hostel,
+                floor: assignment.floor
+            }).select('warden').lean();
+            if (activeAssignments.length > 0) {
+                warden = activeAssignments[0];
+            }
+        }
+        if (warden) complaintData.assignedTo = warden.warden;
+    }
+
     if (req.file) {
         complaintData.attachmentUrl = `/uploads/${req.file.filename}`;
         complaintData.attachmentName = req.file.originalname;
@@ -60,6 +88,17 @@ const getComplaints = asyncHandler(async (req, res) => {
     } else if (req.user.role === 'faculty' && req.user.facultyPosition === 'HOD') {
         query.recipient = 'HOD';
         query.department = req.user.department; // Only see their department's complaints
+    } else if (req.user.role === 'staff' && req.user.staffPosition === 'Hostel Warden') {
+        query.recipient = 'Hostel Warden';
+        // Floor-scoping: only students with an active allocation inside this
+        // warden's assigned floors may appear in their queue.
+        const floorIds = await wardenFloorIds(req);
+        query.student = {
+            $in: await HostelAllocation.find({
+                isActive: true,
+                floor: { $in: floorIds }
+            }).distinct('student')
+        };
     } else {
         res.status(403);
         throw new Error('Not authorized to view complaints');
@@ -204,6 +243,24 @@ const updateComplaintStatus = asyncHandler(async (req, res) => {
         throw new Error('Complaint not found');
     }
 
+    // Hostel Warden may only update complaints from students in their assigned floors
+    if (req.user.role === 'staff' && req.user.staffPosition === 'Hostel Warden') {
+        const floorIds = await wardenFloorIds(req);
+        if (!floorIds.length) {
+            res.status(403);
+            throw new Error('No hostel floors assigned to you');
+        }
+        const inScope = await HostelAllocation.exists({
+            student: complaint.student ? complaint.student._id : complaint.student,
+            isActive: true,
+            floor: { $in: floorIds }
+        });
+        if (!inScope) {
+            res.status(403);
+            throw new Error('Access denied: complaint is outside your assigned hostel floors');
+        }
+    }
+
     // Prevent updates to closed complaints
     if (['Resolved', 'Rejected'].includes(complaint.status)) {
         res.status(400);
@@ -222,8 +279,11 @@ const updateComplaintStatus = asyncHandler(async (req, res) => {
             user: req.user.name
         });
     } else if (adminResponse) {
+        const responder = req.user.role === 'admin' ? 'Admin'
+            : req.user.role === 'staff' && req.user.staffPosition === 'Hostel Warden' ? 'Hostel Warden'
+            : 'HOD';
         complaint.timeline.push({
-            action: `Response added by ${req.user.role === 'admin' ? 'Admin' : 'HOD'}`,
+            action: `Response added by ${responder}`,
             time: new Date(),
             user: req.user.name
         });

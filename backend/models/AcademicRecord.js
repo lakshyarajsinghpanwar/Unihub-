@@ -30,11 +30,36 @@ const academicRecordSchema = mongoose.Schema({
         type: Number,
         default: 25
     },
+    examMarks: {
+        type: Number,
+        default: null
+    },
+    examMaxMarks: {
+        type: Number,
+        default: null
+    },
     labManualStatus: {
         type: String,
         enum: ['Checked', 'Unchecked', 'N/A'],
         default: 'Unchecked'
-    }
+    },
+    // Marks-correction lifecycle (Officer requests → Faculty resubmits → Officer verifies)
+    correctionStatus: {
+        type: String,
+        enum: ['none', 'requested', 'resubmitted', 'resolved'],
+        default: 'none'
+    },
+    correctionReason: { type: String },
+    correctionRequestedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+    correctionRequestedAt: { type: Date },
+    correctionResolvedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+    correctionResolvedAt: { type: Date },
+    correctionHistory: [{
+        status: { type: String },
+        note: { type: String },
+        by: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+        at: { type: Date, default: Date.now }
+    }]
 }, {
     timestamps: true
 });

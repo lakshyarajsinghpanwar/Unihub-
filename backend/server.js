@@ -57,6 +57,25 @@ app.use('/api/assignments', require('./routes/assignmentRoutes'));
 app.use('/api/profile-requests', require('./routes/profileRequestRoutes'));
 app.use('/api/calendar', require('./routes/academicCalendarRoutes'));
 app.use('/api/exams', require('./routes/examRoutes'));
+app.use('/api/exam-halls', require('./routes/examHallsRoutes'));
+app.use('/api/results', require('./routes/resultsRoutes'));
+app.use('/api/academic-master', require('./routes/academicMasterRoutes'));
+app.use('/api/system-admin', require('./routes/systemAdminRoutes'));
+app.use('/api/facilities', require('./routes/facilityRoutes'));
+app.use('/api/registrar', require('./routes/registrarRoutes'));
+app.use('/api/registrations', require('./routes/studentRegistrationRoutes'));
+app.use('/api/hostel', require('./routes/hostelRoutes'));
+app.use('/api/hostel-admin', require('./routes/hostelAdminRoutes'));
+app.use('/api/student/hostel', require('./routes/studentHostelRoutes'));
+app.use('/api/leave', require('./routes/leaveRoutes'));
+app.use('/api/admin-officer', require('./routes/adminOfficerRoutes'));
+app.use('/api/student/documents', require('./routes/studentDocumentRoutes'));
+app.use('/api/circulars', require('./routes/circularFeedRoutes'));
+app.use('/api/meetings', require('./routes/meetingParticipantRoutes'));
+app.use('/api/finance', require('./routes/financeRoutes'));
+app.use('/api/transport', require('./routes/transportRoutes'));
+app.use('/api/placement', require('./routes/placementRoutes'));
+app.use('/api/library', require('./routes/libraryRoutes'));
 
 
 // Static folders

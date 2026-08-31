@@ -1,9 +1,13 @@
 const Notification = require('../models/Notification');
-const User = require('../models/User');
 
 /**
- * Sends calendar-related notifications via the existing Notification model.
+ * Sends calendar-related notifications via the scoped Notification model.
  * action: 'published' | 'approved' | 'rejected' | 'submitted' | 'changes_requested'
+ *
+ * Every emitted row uses the scoped targeting shape (targetUser / targetRole /
+ * targetPosition / targetDepartment / targetDivision / hostelOnly) so that
+ * recipients are derived from recipient identity, exactly like the rest of the
+ * notification feed — no legacy per-user bulk rows.
  */
 const sendCalendarNotification = async (action, event, triggeredByUser) => {
     try {
@@ -38,42 +42,38 @@ const sendCalendarNotification = async (action, event, triggeredByUser) => {
         const msgData = messages[action];
         if (!msgData) return;
 
-        // Determine target recipients
-        let targetFilter = {};
-
-        if (action === 'published') {
-            // Notify based on visibility scope
-            if (event.visibilityScope === 'All') {
-                targetFilter = {}; // all users
-            } else if (event.visibilityScope === 'Department') {
-                targetFilter = { department: event.department };
-            } else if (event.visibilityScope === 'Division') {
-                targetFilter = { department: event.department, semester: event.targetSemester, division: event.division };
-            } else if (event.visibilityScope === 'Hostel') {
-                targetFilter = { isHostelite: true };
-            }
-        } else if (action === 'approved' || action === 'rejected' || action === 'changes_requested') {
-            // Notify the creator only
-            targetFilter = { _id: event.creatorId };
-        } else if (action === 'submitted') {
-            // Notify all Deans
-            targetFilter = { facultyPosition: 'Dean' };
-        }
-
-        const targets = await User.find(targetFilter).select('_id').lean();
-
-        if (!targets.length) return;
-
-        const notifications = targets.map(u => ({
-            userId: u._id,
+        const base = {
             title: msgData.title,
             message: msgData.message,
             type: msgData.type,
-            relatedId: event._id,
-            relatedModel: 'AcademicEvent'
-        }));
+            createdBy: triggeredByUser?._id
+        };
 
-        await Notification.insertMany(notifications, { ordered: false });
+        let rows = [];
+
+        if (action === 'published') {
+            // Notify based on visibility scope — collapsed into scope rows
+            if (event.visibilityScope === 'All' || event.eventCategory === 'Finance') {
+                rows.push({ ...base, targetRole: 'all' });
+            } else if (event.visibilityScope === 'Department') {
+                rows.push({ ...base, targetRole: 'student', targetDepartment: event.department });
+                rows.push({ ...base, targetRole: 'faculty', targetDepartment: event.department });
+            } else if (event.visibilityScope === 'Division') {
+                rows.push({ ...base, targetRole: 'student', targetDepartment: event.department, targetDivision: event.division });
+            } else if (event.visibilityScope === 'Hostel') {
+                rows.push({ ...base, targetRole: 'student', hostelOnly: true });
+            } else {
+                // Transport, Placement-Eligible, Subject scope → students
+                rows.push({ ...base, targetRole: 'student' });
+            }
+        } else if (action === 'approved' || action === 'rejected' || action === 'changes_requested') {
+            rows.push({ ...base, targetUser: event.creatorId });
+        } else if (action === 'submitted') {
+            rows.push({ ...base, targetRole: 'faculty', targetPosition: 'Dean' });
+        }
+
+        if (!rows.length) return;
+        await Notification.insertMany(rows, { ordered: false });
     } catch (err) {
         console.error('[CalendarNotificationService]', err.message);
     }

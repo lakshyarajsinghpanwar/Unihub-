@@ -13,7 +13,7 @@ const { protect } = require('../middleware/authMiddleware');
 const { authorize } = require('../middleware/roleMiddleware');
 const { authorizePosition } = require('../middleware/positionMiddleware');
 
-router.post('/', protect, authorize('admin', 'faculty'), authorizePosition('Professor', 'Associate Professor', 'Assistant Professor', 'Lecturer', 'Lab Instructor', 'HOD', 'Dean'), createNotification);
+router.post('/', protect, authorize('admin', 'faculty'), authorizePosition('Professor', 'Associate Professor', 'Assistant Professor', 'Lecturer', 'Teaching Assistant', 'Lab Instructor', 'HOD', 'Dean'), createNotification);
 router.get('/', protect, authorize('admin'), getAllNotifications);
 router.get('/sent', protect, getSentNotifications);
 router.get('/:role', protect, getNotificationsByRole);

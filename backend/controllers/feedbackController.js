@@ -210,8 +210,99 @@ const getFeedbackAnalytics = async (req, res) => {
             .populate('faculty', 'name facultyPosition department')
             .select('-student');
 
-        // This could be further refined based on user's specific analytic needs
         res.json(feedbacks);
+    } catch (error) {
+        res.status(500).json({ message: error.message });
+    }
+};
+
+// @desc    Get aggregated feedback detail for a specific faculty (for HOD/Dean analytics drill-down)
+// @route   GET /api/feedback/analytics/:facultyId
+// @access  Private (HOD, Dean)
+const getFacultyFeedbackDetail = async (req, res) => {
+    try {
+        const { facultyId } = req.params;
+        if (!facultyId || !facultyId.match(/^[0-9a-fA-F]{24}$/)) {
+            return res.status(400).json({ message: 'Invalid faculty ID.' });
+        }
+
+        // Fetch faculty info (exclude sensitive fields)
+        const faculty = await User.findById(facultyId).select('name facultyPosition department specialization email');
+        if (!faculty) {
+            return res.status(404).json({ message: 'Faculty member not found.' });
+        }
+
+        // Department scope: HOD can only view their department's faculty
+        if (req.user.role === 'faculty' && req.user.facultyPosition === 'HOD') {
+            if (faculty.department !== req.user.department) {
+                return res.status(403).json({ message: 'Access restricted to your department only.' });
+            }
+        }
+
+        // Fetch feedback — never populate student field
+        const feedbacks = await Feedback.find({ faculty: facultyId }).select('-student');
+
+        if (feedbacks.length === 0) {
+            return res.json({
+                faculty: { name: faculty.name, position: faculty.facultyPosition, department: faculty.department },
+                totalSubmissions: 0,
+                overallAvg: null,
+                bySubject: []
+            });
+        }
+
+        // Aggregate overall and per-subject
+        const bySubjectMap = {};
+        let overallSum = 0;
+
+        feedbacks.forEach(fb => {
+            overallSum += fb.ratings.overall;
+            const key = `${fb.subject}__${fb.division}`;
+            if (!bySubjectMap[key]) {
+                bySubjectMap[key] = {
+                    subject: fb.subject,
+                    division: fb.division,
+                    count: 0,
+                    sums: { clarity: 0, preparation: 0, participation: 0, support: 0, pace: 0, responsiveness: 0, environment: 0, overall: 0 },
+                    remarks: []
+                };
+            }
+            const agg = bySubjectMap[key];
+            agg.count++;
+            agg.sums.clarity      += fb.ratings.teachingQuality.clarity;
+            agg.sums.preparation  += fb.ratings.teachingQuality.preparation;
+            agg.sums.participation+= fb.ratings.teachingQuality.participation;
+            agg.sums.support      += fb.ratings.subjectUnderstanding.support;
+            agg.sums.pace         += fb.ratings.subjectUnderstanding.pace;
+            agg.sums.responsiveness += fb.ratings.interaction.responsiveness;
+            agg.sums.environment  += fb.ratings.interaction.environment;
+            agg.sums.overall      += fb.ratings.overall;
+            if (fb.remarks) agg.remarks.push({ text: fb.remarks, date: fb.submittedAt || fb.createdAt });
+        });
+
+        const bySubject = Object.values(bySubjectMap).map(agg => ({
+            subject: agg.subject,
+            division: agg.division,
+            totalSubmissions: agg.count,
+            averages: {
+                clarity:       (agg.sums.clarity       / agg.count).toFixed(1),
+                preparation:   (agg.sums.preparation   / agg.count).toFixed(1),
+                participation: (agg.sums.participation / agg.count).toFixed(1),
+                support:       (agg.sums.support       / agg.count).toFixed(1),
+                pace:          (agg.sums.pace          / agg.count).toFixed(1),
+                responsiveness:(agg.sums.responsiveness/ agg.count).toFixed(1),
+                environment:   (agg.sums.environment   / agg.count).toFixed(1),
+                overall:       (agg.sums.overall       / agg.count).toFixed(1)
+            },
+            remarks: agg.remarks
+        }));
+
+        res.json({
+            faculty: { name: faculty.name, position: faculty.facultyPosition, department: faculty.department, specialization: faculty.specialization || '' },
+            totalSubmissions: feedbacks.length,
+            overallAvg: (overallSum / feedbacks.length).toFixed(1),
+            bySubject
+        });
     } catch (error) {
         res.status(500).json({ message: error.message });
     }
@@ -221,5 +312,6 @@ module.exports = {
     getEligibleSubjects,
     submitFeedback,
     getFacultyFeedback,
-    getFeedbackAnalytics
+    getFeedbackAnalytics,
+    getFacultyFeedbackDetail
 };

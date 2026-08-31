@@ -14,11 +14,13 @@ const {
     getDeanView,
     getApprovalHistory,
     getHodTimetableHistory,
-    getTimetable
+    getTimetable,
+    getAdminTimetableView
 } = require('../controllers/timetableController');
 const { protect } = require('../middleware/authMiddleware');
 const { authorize } = require('../middleware/roleMiddleware');
 const { authorizePosition } = require('../middleware/positionMiddleware');
+const { requirePermission } = require('../middleware/permissionMiddleware');
 
 router.use(protect);
 
@@ -43,6 +45,9 @@ router.get('/approval-history', authorize('faculty'), authorizePosition('Dean'),
 router.get('/student-view', authorize('student'), getStudentTimetable);
 
 // ── Faculty personal timetable ────────────────────────────────────────────────
-router.get('/faculty-view', authorize('faculty'), authorizePosition('Professor', 'Associate Professor', 'Assistant Professor', 'Lecturer', 'Teaching Assistant', 'Lab Instructor'), getFacultyTimetable);
+router.get('/faculty-view', authorize('faculty'), authorizePosition('Professor', 'Associate Professor', 'Assistant Professor', 'Lecturer', 'Teaching Assistant', 'Lab Instructor', 'HOD'), getFacultyTimetable);
+
+// ── Academic Admin: read-only overview of all timetables ─────────────────────
+router.get('/admin-view', authorize('admin'), requirePermission('Timetable Management'), getAdminTimetableView);
 
 module.exports = router;

@@ -7,6 +7,8 @@ const slotEntrySchema = new mongoose.Schema({
     teachingStaffName: { type: String, default: '' },
     isLab: { type: Boolean, default: false },
     labSlotLength: { type: Number, default: 1, enum: [1, 2] },
+    room: { type: mongoose.Schema.Types.ObjectId, ref: 'Room', default: null },
+    roomName: { type: String, default: '' },
     isEmpty: { type: Boolean, default: true }
 }, { _id: false });
 

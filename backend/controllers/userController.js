@@ -1,5 +1,7 @@
 const User = require('../models/User');
+const Department = require('../models/Department');
 const { normalizeDepartmentName } = require('../utils/departmentUtils');
+const { getPermissionsForAdminRole } = require('../config/adminPermissions');
 
 // @desc    Get all users
 // @route   GET /api/users
@@ -29,13 +31,17 @@ const deleteUser = async (req, res) => {
     const user = await User.findById(req.params.id);
 
     if (user) {
-        await user.deleteOne();
+        // Department Admin cannot delete users
+        if (req.user?.adminRole === 'Department Admin') {
+            return res.status(403).json({ message: 'Access denied: Department Admins do not have deletion authority.' });
+        }
+        await User.deleteOne({ _id: user._id });
         res.json({ message: 'User removed' });
     } else {
         res.status(404);
         throw new Error('User not found');
     }
-}
+};
 
 // @desc    Update user
 // @route   PUT /api/users/:id
@@ -44,6 +50,37 @@ const updateUser = async (req, res) => {
     const user = await User.findById(req.params.id);
 
     if (user) {
+        // Department Admin scope verification
+        if (req.user?.adminRole === 'Department Admin') {
+            const adminDept = normalizeDepartmentName(req.user.adminDepartment || '');
+            const targetDept = normalizeDepartmentName(user.department || user.staffDepartment || '');
+            if (user.role === 'admin' || !adminDept || targetDept !== adminDept) {
+                return res.status(403).json({ message: 'Access denied: You can only manage staff/students within your assigned department.' });
+            }
+            // Cannot elevate role or change department
+            req.body.role = user.role;
+            if (req.body.department) req.body.department = user.department;
+            if (req.body.staffDepartment) req.body.staffDepartment = user.staffDepartment;
+        }
+
+        // System Admin privilege escalation guard
+        if (req.user?.adminRole === 'System Admin') {
+            const { ADMIN_ROLE_PERMISSIONS } = require('../config/adminPermissions');
+            const systemAdminPerms = ADMIN_ROLE_PERMISSIONS['System Admin'];
+            // Block changing own adminRole to a higher-privilege role
+            if (req.body.adminRole && req.body.adminRole !== 'System Admin') {
+                return res.status(403).json({ message: 'Access denied: System Admin cannot change admin roles.' });
+            }
+            // Block injecting arbitrary permissions
+            if (req.body.permissions) {
+                const requestedPerms = Array.isArray(req.body.permissions) ? req.body.permissions : [];
+                const hasUnauthorized = requestedPerms.some(p => !systemAdminPerms.includes(p));
+                if (hasUnauthorized) {
+                    return res.status(403).json({ message: 'Access denied: System Admin cannot grant permissions outside its role.' });
+                }
+            }
+        }
+
         // Basic Info
         user.name = req.body.name || user.name;
         user.email = req.body.email || user.email;
@@ -92,6 +129,16 @@ const updateUser = async (req, res) => {
             user.staffDepartment = req.body.staffDepartment || user.staffDepartment;
             user.staffType = req.body.staffType || user.staffType;
             user.joiningDate = req.body.joiningDate || user.joiningDate;
+        } else if (user.role === 'admin') {
+            user.adminRole = req.body.adminRole || user.adminRole;
+            user.adminDepartment = req.body.adminDepartment ? normalizeDepartmentName(req.body.adminDepartment) : user.adminDepartment;
+            user.adminEmploymentLevel = req.body.adminEmploymentLevel || user.adminEmploymentLevel;
+            user.adminWorkStatus = req.body.adminWorkStatus || user.adminWorkStatus;
+            user.adminShiftTiming = req.body.adminShiftTiming || user.adminShiftTiming;
+            user.officeLocation = req.body.officeLocation || user.officeLocation;
+            if (user.adminRole) {
+                user.permissions = getPermissionsForAdminRole(user.adminRole);
+            }
         }
 
         const updatedUser = await user.save();
@@ -241,6 +288,21 @@ const SPECIALIZATION_CODES = {
     }
 };
 
+const getDepartmentCodeFromDB = async (deptIdentifier) => {
+    if (!deptIdentifier) return null;
+    const normDept = normalizeDepartmentName(deptIdentifier);
+    const deptDoc = await Department.findOne({
+        $or: [
+            { name: new RegExp(`^${normDept}$`, 'i') },
+            { name: new RegExp(`^${deptIdentifier}$`, 'i') },
+            { shortForm: new RegExp(`^${deptIdentifier}$`, 'i') },
+            { code: String(deptIdentifier) }
+        ]
+    });
+    if (deptDoc && deptDoc.code) return deptDoc.code;
+    return DEPARTMENT_CODES[normDept] || DEPARTMENT_CODES[deptIdentifier] || null;
+};
+
 const getNextEnrollmentNumber = async (req, res) => {
     const rawDept = req.query.department;
     const department = normalizeDepartmentName(rawDept);
@@ -251,7 +313,7 @@ const getNextEnrollmentNumber = async (req, res) => {
         throw new Error('Please provide department and admission year');
     }
 
-    const deptCode = DEPARTMENT_CODES[department];
+    const deptCode = await getDepartmentCodeFromDB(department);
     if (!deptCode) {
         res.status(400);
         throw new Error('Invalid department or department code not found');
@@ -313,7 +375,7 @@ const getNextStaffId = async (req, res) => {
         throw new Error('Please provide department and dob');
     }
 
-    const deptCode = DEPARTMENT_CODES[department];
+    const deptCode = await getDepartmentCodeFromDB(department);
     if (!deptCode) {
         res.status(400);
         throw new Error('Invalid department or department code not found');
@@ -386,7 +448,7 @@ const getNextAdminId = async (req, res) => {
             res.status(400);
             throw new Error('Department is required for Department Admin role');
         }
-        roleOrDeptCode = DEPARTMENT_CODES[adminDepartment];
+        roleOrDeptCode = await getDepartmentCodeFromDB(adminDepartment);
         if (!roleOrDeptCode) {
             res.status(400);
             throw new Error('Invalid department or code not found');
@@ -480,6 +542,144 @@ const getNextNonTeachingStaffId = async (req, res) => {
     res.json({ staffId: newStaffId });
 };
 
+// @desc    Get all students with academic details (scoped for Department Admin)
+// @route   GET /api/users/student-records
+// @access  Private/Admin (requires 'Student Records Management' permission)
+const getStudentsList = async (req, res) => {
+    try {
+        const { department, program, course, semester, year, specialization, search } = req.query;
+
+        const filter = { role: 'student' };
+
+        // Department scoping for Department Admin
+        if (req.user?.adminRole === 'Department Admin') {
+            const adminDept = req.user.adminDepartment;
+            if (adminDept) {
+                const normDept = normalizeDepartmentName(adminDept);
+                filter.department = { $regex: new RegExp(`^${normDept}$`, 'i') };
+            } else {
+                return res.json([]);
+            }
+        } else if (department) {
+            filter.department = { $regex: new RegExp(department, 'i') };
+        }
+
+        if (program) filter.programs = program;
+        if (course) filter.course = course;
+        if (semester) filter.semester = Number(semester);
+        if (year) filter.year = Number(year);
+        if (specialization) filter.studentSpecialization = specialization;
+        if (search) {
+            filter.$or = [
+                { name: { $regex: new RegExp(search, 'i') } },
+                { enrollmentNo: { $regex: new RegExp(search, 'i') } },
+                { email: { $regex: new RegExp(search, 'i') } }
+            ];
+        }
+
+        const students = await User.find(filter)
+            .select(
+                'name enrollmentNo rollNumber email department course programs semester year division ' +
+                'studentSpecialization admissionYear adminWorkStatus isHostelite phoneNumber currentAddress personalEmail gender bloodGroup'
+            )
+            .sort({ department: 1, semester: 1, division: 1, rollNumber: 1 });
+
+        res.json(students);
+    } catch (error) {
+        console.error('Error fetching student records:', error);
+        res.status(500).json({ message: 'Server error while fetching student records' });
+    }
+};
+
+// @desc    Get teaching staff with department scoping
+// @route   GET /api/users/teaching-staff
+// @access  Private/Admin (requires 'Teaching Staff Management' permission)
+const getTeachingStaffList = async (req, res) => {
+    try {
+        const { department, position, search } = req.query;
+        const filter = { role: 'faculty' };
+
+        // Department scoping for Department Admin
+        if (req.user?.adminRole === 'Department Admin') {
+            const adminDept = req.user.adminDepartment;
+            if (adminDept) {
+                const normDept = normalizeDepartmentName(adminDept);
+                filter.department = { $regex: new RegExp(`^${normDept}$`, 'i') };
+            } else {
+                return res.json([]);
+            }
+        } else if (department) {
+            filter.department = { $regex: new RegExp(department, 'i') };
+        }
+
+        if (position) filter.facultyPosition = position;
+        if (search) {
+            filter.$or = [
+                { name: { $regex: new RegExp(search, 'i') } },
+                { staffId: { $regex: new RegExp(search, 'i') } },
+                { email: { $regex: new RegExp(search, 'i') } }
+            ];
+        }
+
+        const faculty = await User.find(filter)
+            .select(
+                'name staffId email personalEmail phoneNumber department course facultyPosition ' +
+                'qualification experience specialization joiningDate subjects divisions ' +
+                'adminWorkStatus officeLocation gender bloodGroup currentAddress permanentAddress'
+            )
+            .sort({ facultyPosition: 1, name: 1 });
+
+        res.json(faculty);
+    } catch (error) {
+        console.error('Error fetching teaching staff:', error);
+        res.status(500).json({ message: 'Server error while fetching teaching staff' });
+    }
+};
+
+// @desc    Get non-teaching staff with department scoping
+// @route   GET /api/users/non-teaching-staff
+// @access  Private/Admin (requires 'Non-Teaching Staff Management' permission)
+const getNonTeachingStaffList = async (req, res) => {
+    try {
+        const { department, position, search } = req.query;
+        const filter = { role: 'staff' };
+
+        // Department scoping for Department Admin
+        if (req.user?.adminRole === 'Department Admin') {
+            const adminDept = req.user.adminDepartment;
+            if (adminDept) {
+                const normDept = normalizeDepartmentName(adminDept);
+                filter.staffDepartment = { $regex: new RegExp(`^${normDept}$`, 'i') };
+            } else {
+                return res.json([]);
+            }
+        } else if (department) {
+            filter.staffDepartment = { $regex: new RegExp(department, 'i') };
+        }
+
+        if (position) filter.staffPosition = position;
+        if (search) {
+            filter.$or = [
+                { name: { $regex: new RegExp(search, 'i') } },
+                { staffId: { $regex: new RegExp(search, 'i') } },
+                { email: { $regex: new RegExp(search, 'i') } }
+            ];
+        }
+
+        const staff = await User.find(filter)
+            .select(
+                'name staffId email personalEmail phoneNumber staffDepartment staffPosition ' +
+                'staffType joiningDate adminWorkStatus officeLocation gender bloodGroup adminShiftTiming currentAddress permanentAddress'
+            )
+            .sort({ staffPosition: 1, name: 1 });
+
+        res.json(staff);
+    } catch (error) {
+        console.error('Error fetching non-teaching staff:', error);
+        res.status(500).json({ message: 'Server error while fetching non-teaching staff' });
+    }
+};
+
 module.exports = {
     getUsers,
     getUserById,
@@ -491,5 +691,8 @@ module.exports = {
     getNextEnrollmentNumber,
     getNextStaffId,
     getNextNonTeachingStaffId,
-    getNextAdminId
+    getNextAdminId,
+    getStudentsList,
+    getTeachingStaffList,
+    getNonTeachingStaffList
 };

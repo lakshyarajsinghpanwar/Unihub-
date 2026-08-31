@@ -35,14 +35,14 @@ export const FACULTY_MASTER_FEATURES = {
 };
 
 export const FACULTY_POSITION_MAP = {
-    "Teaching Assistant": ["MyClasses", "Attendance", "Assignments", "StudentList", "Timetable", "FacultyFeedback", "StudentProgress", "Calendar", "ExamSchedule"],
-    "Lecturer": ["MyClasses", "Attendance", "Broadcast", "StudentList", "Timetable", "Assignments", "FacultyFeedback", "StudentProgress", "Calendar", "ExamSchedule"],
-    "Assistant Professor": ["MyClasses", "Attendance", "Broadcast", "Assignments", "StudentProgress", "StudentList", "Timetable", "FacultyFeedback", "Calendar", "ExamSchedule"],
-    "Associate Professor": ["MyClasses", "Attendance", "Broadcast", "Assignments", "StudentProgress", "Reports", "StudentList", "Timetable", "FacultyFeedback", "Calendar", "ExamSchedule"],
-    "Professor": ["MyClasses", "Attendance", "Broadcast", "Assignments", "Reports", "Research", "Mentorship", "StudentList", "Timetable", "FacultyFeedback", "StudentProgress", "Calendar", "ExamSchedule"],
-    "Lab Instructor": ["MyClasses", "Attendance", "Broadcast", "LabSchedule", "Assignments", "StudentList", "Timetable", "FacultyFeedback", "StudentProgress", "Calendar", "ExamSchedule"],
-    "HOD": ["FacultyList", "TimetableManagement", "Reports", "Workload", "Allocation", "FacultyFeedback", "FeedbackAnalytics", "StudentComplaints", "Calendar", "ExamSchedule"],
-    "Dean": ["DeanApprovals", "Calendar", "DepartmentReports", "UniversityReports", "FacultyPerformance", "Approvals", "FacultyFeedback", "FeedbackAnalytics", "ExamSchedule"]
+    "Professor": ["MyClasses", "Attendance", "Broadcast", "Assignments", "StudentList", "StudentProgress", "Timetable", "FacultyFeedback", "Calendar", "ExamSchedule"],
+    "Associate Professor": ["MyClasses", "Attendance", "Broadcast", "Assignments", "StudentList", "StudentProgress", "Timetable", "FacultyFeedback", "Calendar", "ExamSchedule"],
+    "Assistant Professor": ["MyClasses", "Attendance", "Broadcast", "Assignments", "StudentList", "StudentProgress", "Timetable", "FacultyFeedback", "Calendar", "ExamSchedule"],
+    "Lecturer": ["MyClasses", "Attendance", "Broadcast", "Assignments", "StudentList", "StudentProgress", "Timetable", "FacultyFeedback", "Calendar", "ExamSchedule"],
+    "HOD": ["FacultyList", "Workload", "Allocation", "TimetableManagement", "Reports", "FacultyFeedback", "FeedbackAnalytics", "StudentComplaints", "Calendar", "ExamSchedule", "StudentProgress", "Timetable"],
+    "Dean": ["FacultyList", "Workload", "Allocation", "DeanApprovals", "Reports", "FeedbackAnalytics", "StudentComplaints", "Calendar", "ExamSchedule", "StudentProgress"],
+    "Teaching Assistant": ["MyClasses", "Attendance", "Broadcast", "Assignments", "StudentList", "StudentProgress", "Timetable", "FacultyFeedback", "Calendar", "ExamSchedule"],
+    "Lab Instructor": ["MyClasses", "Attendance", "Broadcast", "Assignments", "StudentList", "Timetable", "ExamSchedule", "StudentProgress", "Calendar"]
 };
 
 export const getFacultyFeatures = (position) => {

@@ -33,6 +33,9 @@ import StudentProgress from './pages/Academics/StudentProgress';
 import AssignmentManagement from './pages/Academics/AssignmentManagement';
 import FacultyList from './pages/Academics/FacultyList';
 import FacultyWorkload from './pages/Academics/FacultyWorkload';
+import StudentList from './pages/Academics/StudentList';
+import CourseAllocation from './pages/Academics/CourseAllocation';
+import AcademicReports from './pages/Academics/AcademicReports';
 
 // Student Pages (timetable)
 import StudentTimetable from './pages/Academics/StudentTimetable';
@@ -41,9 +44,36 @@ import StudentTimetable from './pages/Academics/StudentTimetable';
 import StudentExamSchedule from './pages/Exams/StudentExamSchedule';
 import FacultyExamSchedule from './pages/Exams/FacultyExamSchedule';
 import StaffExamSchedule from './pages/Exams/StaffExamSchedule';
+import ExamTimetable from './pages/Exams/ExamTimetable';
+import ExamHalls from './pages/Exams/ExamHalls';
+import InternalMarks from './pages/Exams/InternalMarks';
+import ResultsManagement from './pages/Exams/ResultsManagement';
+import PublishResults from './pages/Exams/PublishResults';
+import ExamReports from './pages/Exams/ExamReports';
+import StudentResults from './pages/Exams/StudentResults';
+import ExamNotices from './pages/Exams/ExamNotices';
 
 // Staff Pages
 import StaffDashboard from './pages/Dashboard/StaffDashboard';
+
+// Finance Officer Modules
+import StudentFees from './pages/Finance/StudentFees';
+import FeeStructureManagement from './pages/Finance/FeeStructureManagement';
+import FeeTracking from './pages/Finance/FeeTracking';
+import PaymentManagement from './pages/Finance/PaymentManagement';
+import GenerateReceipts from './pages/Finance/GenerateReceipts';
+import FinancialReports from './pages/Finance/FinancialReports';
+import FeeAlerts from './pages/Finance/FeeAlerts';
+import StudentFeesView from './pages/Finance/StudentFeesView';
+
+// Registrar Pages
+import RegistrarStudentRecords from './pages/Registrar/RegistrarStudentRecords';
+import RegistrarApprovals from './pages/Registrar/RegistrarApprovals';
+import RegistrarReports from './pages/Registrar/RegistrarReports';
+import RegistrarStatistics from './pages/Registrar/RegistrarStatistics';
+
+// Student Registration
+import StudentRegistration from './pages/Registrar/StudentRegistration';
 
 // Admin Pages
 import AdminDashboard from './pages/Dashboard/AdminDashboard';
@@ -52,10 +82,85 @@ import UserRegistration from './pages/Admin/UserRegistration';
 import GlobalNotifications from './pages/Admin/GlobalNotifications';
 import ComplaintManagement from './pages/Admin/ComplaintManagement';
 
+// Academic Admin Modules
+import StudentRecords from './pages/Admin/AcademicAdmin/StudentRecords';
+import TimetableView from './pages/Admin/AcademicAdmin/TimetableView';
+import AcademicCalendarAdmin from './pages/Admin/AcademicAdmin/AcademicCalendarAdmin';
+import AcademicStructure from './pages/Admin/AcademicAdmin/AcademicStructure';
+
+// Department Admin Modules
+import TeachingStaff from './pages/Admin/DepartmentAdmin/TeachingStaff';
+import NonTeachingStaff from './pages/Admin/DepartmentAdmin/NonTeachingStaff';
+
+// System Admin Modules
+import SystemConfiguration from './pages/Admin/SystemAdmin/SystemConfiguration';
+import DatabaseManagement from './pages/Admin/SystemAdmin/DatabaseManagement';
+
+// Campus Facilities / Location Master Module
+import CampusFacilities from './pages/Facilities/CampusFacilities';
+
+// Hostel Warden Modules
+import HostelStudents from './pages/Hostel/HostelStudents';
+import StudentDetails from './pages/Hostel/StudentDetails';
+import CheckInOut from './pages/Hostel/CheckInOut';
+import RoomAvailability from './pages/Hostel/RoomAvailability';
+import HostelComplaints from './pages/Hostel/HostelComplaints';
+import HostelAnnouncements from './pages/Hostel/HostelAnnouncements';
+import MessMenu from './pages/Hostel/MessMenu';
+import VisitorLog from './pages/Hostel/VisitorLog';
+import HostelLeaves from './pages/Hostel/HostelLeaves';
+import StudentHostel from './pages/Hostel/StudentHostel';
+
+// Hostel Management (Administrative Officer)
+import HostelInfrastructure from './pages/HostelAdmin/HostelInfrastructure';
+import HostelAllocation from './pages/HostelAdmin/HostelAllocation';
+import HostelMessMenu from './pages/HostelAdmin/HostelMessMenu';
+
+// Administrative Officer Modules
+import AOStaffManagement from './pages/AdmOfficer/StaffManagement';
+import AOLeaveManagement from './pages/AdmOfficer/LeaveManagement';
+import AODocumentVerification from './pages/AdmOfficer/DocumentVerification';
+import AOCircularsNotices from './pages/AdmOfficer/CircularsNotices';
+import AOMeetingSchedule from './pages/AdmOfficer/MeetingSchedule';
+import AOAdminReports from './pages/AdmOfficer/AdminReports';
+
+// Transport Module (Transport Manager + user self request)
+import Vehicles from './pages/Transport/Vehicles';
+import BusRoutes from './pages/Transport/BusRoutes';
+import Drivers from './pages/Transport/Drivers';
+import BusSchedule from './pages/Transport/BusSchedule';
+import BusRegistration from './pages/Transport/BusRegistration';
+import BusMaintenance from './pages/Transport/BusMaintenance';
+import BusNews from './pages/Transport/BusNews';
+import TransportRequest from './pages/Transport/TransportRequest';
+
+// Placement Module (Placement Officer + student self-service + TM approval)
+import PlacementRecruitment from './pages/Placement/Recruitment';
+import PlacementInternships from './pages/Placement/Internships';
+import CompanyVisitScheduling from './pages/Placement/CompanyVisitScheduling';
+import PlacementDriveSchedule from './pages/Placement/PlacementDriveSchedule';
+import PlacementEligibility from './pages/Placement/Eligibility';
+import ResumeDatabase from './pages/Placement/ResumeDatabase';
+import PlacementStatistics from './pages/Placement/PlacementStatistics';
+import PlacementAnnouncements from './pages/Placement/PlacementAnnouncements';
+import PlacementStudent from './pages/Placement/PlacementStudent';
+import CompanyTransport from './pages/Placement/CompanyTransport';
+
 // Smart Academic Calendar System
 import StudentCalendar from './pages/Calendar/StudentCalendar';
 import FacultyCalendarRouter from './pages/Calendar/FacultyCalendarRouter';
 import StaffCalendarRouter from './pages/Calendar/StaffCalendarRouter';
+
+// Library Module (Librarian + Student/Faculty self-service)
+import BookInventory from './pages/Library/BookInventory';
+import IssueBooks from './pages/Library/IssueBooks';
+import BookReturns from './pages/Library/BookReturns';
+import FineManagement from './pages/Library/FineManagement';
+import SearchCatalog from './pages/Library/SearchCatalog';
+import BookReservations from './pages/Library/BookReservations';
+import LibraryMembers from './pages/Library/LibraryMembers';
+import LibraryReports from './pages/Library/LibraryReports';
+import SelfServiceLibrary from './pages/Library/SelfServiceLibrary';
 
 function App() {
   return (
@@ -79,62 +184,100 @@ function App() {
             <Route path="/student/coursework" element={<Layout role="student"><StudentCoursework /></Layout>} />
             <Route path="/student/calendar" element={<Layout role="student"><StudentCalendar /></Layout>} />
             <Route path="/student/exams" element={<Layout role="student"><StudentExamSchedule /></Layout>} />
+            <Route path="/student/results" element={<Layout role="student"><StudentResults /></Layout>} />
+            <Route path="/student/registration" element={<Layout role="student"><StudentRegistration /></Layout>} />
+            <Route path="/student/fees" element={<Layout role="student"><StudentFeesView /></Layout>} />
+            <Route path="/student/transport" element={<Layout role="student"><TransportRequest /></Layout>} />
+            <Route path="/student/placement" element={<Layout role="student"><PlacementStudent /></Layout>} />
+            <Route path="/student/library" element={<Layout role="student"><SelfServiceLibrary /></Layout>} />
+            <Route path="/student/hostel" element={<Layout role="student"><StudentHostel /></Layout>} />
           </Route>
 
           {/* Faculty Routes */}
           <Route element={<ProtectedRoute allowedRoles={['faculty']} />}>
             <Route path="/faculty" element={<Layout role="faculty"><FacultyDashboard /></Layout>} />
-            <Route path="/faculty/classes" element={<Layout role="faculty"><FacultyClasses /></Layout>} />
-            <Route element={<ProtectedRoute allowedPositions={['Professor', 'Associate Professor', 'Assistant Professor', 'Lecturer', 'Lab Instructor', 'Teaching Assistant']} />}>
+            
+            {/* Upload Materials */}
+            <Route element={<ProtectedRoute allowedPositions={['Professor', 'Associate Professor', 'Assistant Professor', 'Lecturer', 'Teaching Assistant', 'Lab Instructor']} />}>
+              <Route path="/faculty/classes" element={<Layout role="faculty"><FacultyClasses /></Layout>} />
+            </Route>
+
+            {/* Attendance Management */}
+            <Route element={<ProtectedRoute allowedPositions={['Professor', 'Associate Professor', 'Assistant Professor', 'Lecturer', 'Teaching Assistant', 'Lab Instructor']} />}>
               <Route path="/faculty/attendance" element={<Layout role="faculty"><FacultyAttendance /></Layout>} />
             </Route>
 
-            {/* Position specific routes */}
-            <Route element={<ProtectedRoute allowedPositions={['Teaching Assistant', 'Lab Instructor', 'Lecturer', 'Assistant Professor', 'Associate Professor', 'Professor', 'HOD', 'Dean']} />}>
-              <Route path="/faculty/progress" element={<Layout role="faculty"><StudentProgress /></Layout>} />
+            {/* Student List */}
+            <Route element={<ProtectedRoute allowedPositions={['Professor', 'Associate Professor', 'Assistant Professor', 'Lecturer', 'Teaching Assistant', 'Lab Instructor']} />}>
+              <Route path="/faculty/students" element={<Layout role="faculty"><StudentList /></Layout>} />
             </Route>
 
-            <Route element={<ProtectedRoute allowedPositions={['Associate Professor', 'Professor', 'HOD', 'Dean']} />}>
-              <Route path="/faculty/reports" element={<Layout role="faculty"><FacultyModulePlaceholder /></Layout>} />
+            {/* Assignment Management */}
+            <Route element={<ProtectedRoute allowedPositions={['Professor', 'Associate Professor', 'Assistant Professor', 'Lecturer', 'Teaching Assistant', 'Lab Instructor']} />}>
+              <Route path="/faculty/assignments" element={<Layout role="faculty"><AssignmentManagement /></Layout>} />
             </Route>
 
-            <Route element={<ProtectedRoute allowedPositions={['Lab Instructor', 'Lecturer', 'Assistant Professor', 'Associate Professor', 'Professor', 'HOD', 'Dean']} />}>
+            {/* Broadcast Notifications */}
+            <Route element={<ProtectedRoute allowedPositions={['Professor', 'Associate Professor', 'Assistant Professor', 'Lecturer', 'Teaching Assistant', 'Lab Instructor', 'HOD', 'Dean']} />}>
               <Route path="/faculty/announcements" element={<Layout role="faculty"><FacultyAnnouncements /></Layout>} />
             </Route>
 
-            {/* Placeholder routes for new features */}
-            <Route path="/faculty/exams" element={<Layout role="faculty"><FacultyExamSchedule /></Layout>} />
-            <Route path="/faculty/exam-schedule" element={<Layout role="faculty"><FacultyExamSchedule /></Layout>} />
-            <Route path="/faculty/lab-schedule" element={<Layout role="faculty"><FacultyModulePlaceholder /></Layout>} />
-            <Route element={<ProtectedRoute allowedPositions={['Professor', 'Associate Professor', 'Assistant Professor', 'Lecturer', 'Lab Instructor', 'Teaching Assistant']} />}>
-              <Route path="/faculty/assignments" element={<Layout role="faculty"><AssignmentManagement /></Layout>} />
+            {/* Student Progress */}
+            <Route element={<ProtectedRoute allowedPositions={['Professor', 'Associate Professor', 'Assistant Professor', 'Lecturer', 'Teaching Assistant', 'Lab Instructor', 'HOD', 'Dean']} />}>
+              <Route path="/faculty/progress" element={<Layout role="faculty"><StudentProgress /></Layout>} />
             </Route>
-            <Route path="/faculty/research" element={<Layout role="faculty"><FacultyModulePlaceholder /></Layout>} />
-            <Route path="/faculty/mentorship" element={<Layout role="faculty"><FacultyModulePlaceholder /></Layout>} />
-            {/* HOD-only routes */}
+
+            {/* Personal Timetable */}
+            <Route element={<ProtectedRoute allowedPositions={['Professor', 'Associate Professor', 'Assistant Professor', 'Lecturer', 'Teaching Assistant', 'Lab Instructor', 'HOD']} />}>
+              <Route path="/faculty/my-timetable" element={<Layout role="faculty"><FacultyTimetable /></Layout>} />
+            </Route>
+
+            {/* Exam Schedule */}
+            <Route element={<ProtectedRoute allowedPositions={['Professor', 'Associate Professor', 'Assistant Professor', 'Lecturer', 'Teaching Assistant', 'Lab Instructor', 'HOD', 'Dean']} />}>
+              <Route path="/faculty/exams" element={<Layout role="faculty"><FacultyExamSchedule /></Layout>} />
+              <Route path="/faculty/exam-schedule" element={<Layout role="faculty"><FacultyExamSchedule /></Layout>} />
+            </Route>
+
+            {/* Academic Calendar */}
+            <Route path="/faculty/calendar" element={<Layout role="faculty"><FacultyCalendarRouter /></Layout>} />
+
+            {/* Library self-service */}
+            <Route path="/faculty/library" element={<Layout role="faculty"><SelfServiceLibrary /></Layout>} />
+
+            {/* Faculty Feedback */}
+            <Route element={<ProtectedRoute allowedPositions={['Professor', 'Associate Professor', 'Assistant Professor', 'Lecturer', 'Teaching Assistant', 'HOD', 'Dean']} />}>
+              <Route path="/faculty/feedback" element={<Layout role="faculty"><FacultyFeedbackView /></Layout>} />
+            </Route>
+
+            {/* HOD & Dean Shared Management Routes */}
+            <Route element={<ProtectedRoute allowedPositions={['HOD', 'Dean']} />}>
+              <Route path="/faculty/faculty-list" element={<Layout role="faculty"><FacultyList /></Layout>} />
+              <Route path="/faculty/workload" element={<Layout role="faculty"><FacultyWorkload /></Layout>} />
+              <Route path="/faculty/allocation" element={<Layout role="faculty"><CourseAllocation /></Layout>} />
+              <Route path="/faculty/reports" element={<Layout role="faculty"><AcademicReports /></Layout>} />
+              <Route path="/faculty/feedback-analytics" element={<Layout role="faculty"><FeedbackAnalytics /></Layout>} />
+              <Route path="/faculty/complaints" element={<Layout role="faculty"><ComplaintManagement /></Layout>} />
+            </Route>
+
+            {/* HOD-only Routes */}
             <Route element={<ProtectedRoute allowedPositions={['HOD']} />}>
               <Route path="/faculty/dept-timetable" element={<Layout role="faculty"><DeptTimetable /></Layout>} />
               <Route path="/faculty/timetable-management" element={<Layout role="faculty"><TimetableGenerator /></Layout>} />
-              <Route path="/faculty/faculty-list" element={<Layout role="faculty"><FacultyList /></Layout>} />
-              <Route path="/faculty/workload" element={<Layout role="faculty"><FacultyWorkload /></Layout>} />
-              <Route path="/faculty/complaints" element={<Layout role="faculty"><ComplaintManagement /></Layout>} />
             </Route>
-            {/* Dean-only routes */}
+
+            {/* Dean-only Routes */}
             <Route element={<ProtectedRoute allowedPositions={['Dean']} />}>
               <Route path="/faculty/dean-approvals" element={<Layout role="faculty"><DeanApproval /></Layout>} />
             </Route>
-            {/* Faculty personal timetable */}
-            <Route element={<ProtectedRoute allowedPositions={['Professor', 'Associate Professor', 'Assistant Professor', 'Lecturer', 'Teaching Assistant', 'Lab Instructor']} />}>
-              <Route path="/faculty/my-timetable" element={<Layout role="faculty"><FacultyTimetable /></Layout>} />
-            </Route>
-            <Route path="/faculty/allocation" element={<Layout role="faculty"><FacultyModulePlaceholder /></Layout>} />
-            <Route path="/faculty/calendar" element={<Layout role="faculty"><FacultyCalendarRouter /></Layout>} />
+
+            {/* Remaining Placeholders */}
+            <Route path="/faculty/lab-schedule" element={<Layout role="faculty"><FacultyModulePlaceholder /></Layout>} />
+            <Route path="/faculty/research" element={<Layout role="faculty"><FacultyModulePlaceholder /></Layout>} />
+            <Route path="/faculty/mentorship" element={<Layout role="faculty"><FacultyModulePlaceholder /></Layout>} />
             <Route path="/faculty/dept-reports" element={<Layout role="faculty"><FacultyModulePlaceholder /></Layout>} />
             <Route path="/faculty/uni-stats" element={<Layout role="faculty"><FacultyModulePlaceholder /></Layout>} />
             <Route path="/faculty/faculty-performance" element={<Layout role="faculty"><FacultyModulePlaceholder /></Layout>} />
             <Route path="/faculty/approvals" element={<Layout role="faculty"><FacultyModulePlaceholder /></Layout>} />
-            <Route path="/faculty/feedback" element={<Layout role="faculty"><FacultyFeedbackView /></Layout>} />
-            <Route path="/faculty/feedback-analytics" element={<Layout role="faculty"><FeedbackAnalytics /></Layout>} />
           </Route>
 
           {/* Staff Routes */}
@@ -142,18 +285,157 @@ function App() {
             <Route path="/staff" element={<Layout role="staff"><StaffDashboard /></Layout>} />
             <Route path="/staff/calendar" element={<Layout role="staff"><StaffCalendarRouter /></Layout>} />
             <Route path="/staff/exam-schedule" element={<Layout role="staff"><StaffExamSchedule /></Layout>} />
+            <Route path="/staff/facilities" element={<Layout role="staff"><CampusFacilities /></Layout>} />
             <Route path="/staff/hostel" element={<Layout role="staff"><StaffDashboard /></Layout>} /> {/* Placeholder */}
             <Route path="/staff/mess" element={<Layout role="staff"><StaffDashboard /></Layout>} /> {/* Placeholder */}
             <Route path="/staff/maintenance" element={<Layout role="staff"><StaffDashboard /></Layout>} /> {/* Placeholder */}
+
+            {/* Hostel Warden modules */}
+            <Route element={<ProtectedRoute allowedPositions={['Hostel Warden']} />}>
+              <Route path="/staff/hostel-students" element={<Layout role="staff"><HostelStudents /></Layout>} />
+              <Route path="/staff/hostel-students/:id" element={<Layout role="staff"><StudentDetails /></Layout>} />
+              <Route path="/staff/hostel-status" element={<Layout role="staff"><CheckInOut /></Layout>} />
+              <Route path="/staff/hostel-avail" element={<Layout role="staff"><RoomAvailability /></Layout>} />
+              <Route path="/staff/hostel-complaints" element={<Layout role="staff"><HostelComplaints /></Layout>} />
+              <Route path="/staff/hostel-news" element={<Layout role="staff"><HostelAnnouncements /></Layout>} />
+              <Route path="/staff/mess-menu" element={<Layout role="staff"><MessMenu /></Layout>} />
+              <Route path="/staff/visitors" element={<Layout role="staff"><VisitorLog /></Layout>} />
+              <Route path="/staff/hostel-leaves" element={<Layout role="staff"><HostelLeaves /></Layout>} />
+            </Route>
+
+            {/* Hostel Management (Administrative Officer) */}
+            <Route element={<ProtectedRoute allowedPositions={['Administrative Officer']} />}>
+              <Route path="/staff/hostel-infrastructure" element={<Layout role="staff"><HostelInfrastructure /></Layout>} />
+              <Route path="/staff/hostel-allocation" element={<Layout role="staff"><HostelAllocation /></Layout>} />
+              <Route path="/staff/hostel-mess-admin" element={<Layout role="staff"><HostelMessMenu /></Layout>} />
+              <Route path="/staff/staff-mgmt" element={<Layout role="staff"><AOStaffManagement /></Layout>} />
+              <Route path="/staff/leave" element={<Layout role="staff"><AOLeaveManagement /></Layout>} />
+              <Route path="/staff/verification" element={<Layout role="staff"><AODocumentVerification /></Layout>} />
+              <Route path="/staff/notices" element={<Layout role="staff"><AOCircularsNotices /></Layout>} />
+              <Route path="/staff/meetings" element={<Layout role="staff"><AOMeetingSchedule /></Layout>} />
+              <Route path="/staff/admin-reports" element={<Layout role="staff"><AOAdminReports /></Layout>} />
+            </Route>
+
+            {/* Registrar-specific modules */}
+            <Route element={<ProtectedRoute allowedPositions={['Registrar']} />}>
+              <Route path="/staff/students" element={<Layout role="staff"><RegistrarStudentRecords /></Layout>} />
+              <Route path="/staff/approvals" element={<Layout role="staff"><RegistrarApprovals /></Layout>} />
+              <Route path="/staff/reports" element={<Layout role="staff"><RegistrarReports /></Layout>} />
+              <Route path="/staff/statistics" element={<Layout role="staff"><RegistrarStatistics /></Layout>} />
+            </Route>
+
+            {/* Examination Officer modules */}
+            <Route element={<ProtectedRoute allowedPositions={['Examination Officer']} />}>
+              <Route path="/staff/exam-timetable" element={<Layout role="staff"><ExamTimetable /></Layout>} />
+              <Route path="/staff/exam-halls" element={<Layout role="staff"><ExamHalls /></Layout>} />
+              <Route path="/staff/internal-marks" element={<Layout role="staff"><InternalMarks /></Layout>} />
+              <Route path="/staff/results" element={<Layout role="staff"><ResultsManagement /></Layout>} />
+              <Route path="/staff/publish" element={<Layout role="staff"><PublishResults /></Layout>} />
+              <Route path="/staff/exam-reports" element={<Layout role="staff"><ExamReports /></Layout>} />
+              <Route path="/staff/exam-notices" element={<Layout role="staff"><ExamNotices /></Layout>} />
+            </Route>
+
+            {/* Finance Officer modules */}
+            <Route element={<ProtectedRoute allowedPositions={['Finance Officer']} />}>
+              <Route path="/staff/fees" element={<Layout role="staff"><StudentFees /></Layout>} />
+              <Route path="/staff/fee-structures" element={<Layout role="staff"><FeeStructureManagement /></Layout>} />
+              <Route path="/staff/fee-tracking" element={<Layout role="staff"><FeeTracking /></Layout>} />
+              <Route path="/staff/payments" element={<Layout role="staff"><PaymentManagement /></Layout>} />
+              <Route path="/staff/receipts" element={<Layout role="staff"><GenerateReceipts /></Layout>} />
+              <Route path="/staff/finance-reports" element={<Layout role="staff"><FinancialReports /></Layout>} />
+              <Route path="/staff/fee-alerts" element={<Layout role="staff"><FeeAlerts /></Layout>} />
+            </Route>
+
+            {/* Transport Manager modules */}
+            <Route element={<ProtectedRoute allowedPositions={['Transport Manager']} />}>
+              <Route path="/staff/vehicles" element={<Layout role="staff"><Vehicles /></Layout>} />
+              <Route path="/staff/bus-routes" element={<Layout role="staff"><BusRoutes /></Layout>} />
+              <Route path="/staff/drivers" element={<Layout role="staff"><Drivers /></Layout>} />
+              <Route path="/staff/bus-schedule" element={<Layout role="staff"><BusSchedule /></Layout>} />
+              <Route path="/staff/bus-reg" element={<Layout role="staff"><BusRegistration /></Layout>} />
+              <Route path="/staff/bus-maintenance" element={<Layout role="staff"><BusMaintenance /></Layout>} />
+              <Route path="/staff/bus-news" element={<Layout role="staff"><BusNews /></Layout>} />
+              <Route path="/staff/company-transport" element={<Layout role="staff"><CompanyTransport /></Layout>} />
+            </Route>
+
+            {/* Placement Officer modules */}
+            <Route element={<ProtectedRoute allowedPositions={['Placement Officer']} />}>
+              <Route path="/staff/recruitment" element={<Layout role="staff"><PlacementRecruitment /></Layout>} />
+              <Route path="/staff/internships" element={<Layout role="staff"><PlacementInternships /></Layout>} />
+              <Route path="/staff/company-comms" element={<Layout role="staff"><CompanyVisitScheduling /></Layout>} />
+              <Route path="/staff/placement-schedule" element={<Layout role="staff"><PlacementDriveSchedule /></Layout>} />
+              <Route path="/staff/eligibility" element={<Layout role="staff"><PlacementEligibility /></Layout>} />
+              <Route path="/staff/resumes" element={<Layout role="staff"><ResumeDatabase /></Layout>} />
+              <Route path="/staff/placement-stats" element={<Layout role="staff"><PlacementStatistics /></Layout>} />
+              <Route path="/staff/placement-news" element={<Layout role="staff"><PlacementAnnouncements /></Layout>} />
+            </Route>
+
+            {/* Transport self request — available to all staff */}
+            <Route path="/staff/transport-request" element={<Layout role="staff"><TransportRequest /></Layout>} />
+
+            {/* Librarian modules */}
+            <Route element={<ProtectedRoute allowedPositions={['Librarian']} />}>
+              <Route path="/staff/library-inventory" element={<Layout role="staff"><BookInventory /></Layout>} />
+              <Route path="/staff/library-issue" element={<Layout role="staff"><IssueBooks /></Layout>} />
+              <Route path="/staff/library-returns" element={<Layout role="staff"><BookReturns /></Layout>} />
+              <Route path="/staff/library-fines" element={<Layout role="staff"><FineManagement /></Layout>} />
+              <Route path="/staff/library-catalog" element={<Layout role="staff"><SearchCatalog /></Layout>} />
+              <Route path="/staff/library-reservations" element={<Layout role="staff"><BookReservations /></Layout>} />
+              <Route path="/staff/library-members" element={<Layout role="staff"><LibraryMembers /></Layout>} />
+              <Route path="/staff/library-reports" element={<Layout role="staff"><LibraryReports /></Layout>} />
+            </Route>
           </Route>
 
           {/* Admin Routes */}
           <Route element={<ProtectedRoute allowedRoles={['admin']} />}>
             <Route path="/admin" element={<Layout role="admin"><AdminDashboard /></Layout>} />
-            <Route path="/admin/users" element={<Layout role="admin"><UserManagement /></Layout>} />
             <Route path="/admin/complaints" element={<Layout role="admin"><ComplaintManagement /></Layout>} />
-            <Route path="/admin/register" element={<Layout role="admin"><UserRegistration /></Layout>} />
-            <Route path="/admin/notifications" element={<Layout role="admin"><GlobalNotifications /></Layout>} />
+            <Route path="/admin/facilities" element={<Layout role="admin"><CampusFacilities /></Layout>} />
+
+            {/* Academic Admin Dedicated Modules */}
+            <Route element={<ProtectedRoute allowedRoles={['admin']} allowedPermissions={['Student Records Management']} />}>
+              <Route path="/admin/student-records" element={<Layout role="admin"><StudentRecords /></Layout>} />
+            </Route>
+
+            <Route element={<ProtectedRoute allowedRoles={['admin']} allowedPermissions={['Timetable Management']} />}>
+              <Route path="/admin/timetable" element={<Layout role="admin"><TimetableView /></Layout>} />
+            </Route>
+
+            <Route element={<ProtectedRoute allowedRoles={['admin']} allowedPermissions={['Academic Calendar Management']} />}>
+              <Route path="/admin/academic-calendar" element={<Layout role="admin"><AcademicCalendarAdmin /></Layout>} />
+            </Route>
+
+            <Route element={<ProtectedRoute allowedRoles={['admin']} allowedPermissions={['Subject Master Management']} />}>
+              <Route path="/admin/subject-master" element={<Layout role="admin"><AcademicStructure /></Layout>} />
+            </Route>
+
+            {/* Department Admin Dedicated Modules */}
+            <Route element={<ProtectedRoute allowedRoles={['admin']} allowedPermissions={['Teaching Staff Management']} />}>
+              <Route path="/admin/teaching-staff" element={<Layout role="admin"><TeachingStaff /></Layout>} />
+            </Route>
+
+            <Route element={<ProtectedRoute allowedRoles={['admin']} allowedPermissions={['Non-Teaching Staff Management']} />}>
+              <Route path="/admin/non-teaching-staff" element={<Layout role="admin"><NonTeachingStaff /></Layout>} />
+            </Route>
+
+            {/* System / User Management Modules */}
+            <Route element={<ProtectedRoute allowedRoles={['admin']} allowedPermissions={['User Management Access']} />}>
+              <Route path="/admin/users" element={<Layout role="admin"><UserManagement /></Layout>} />
+            </Route>
+
+            <Route element={<ProtectedRoute allowedRoles={['admin']} allowedPermissions={['User Management Access', 'Teaching Staff Management', 'Non-Teaching Staff Management']} />}>
+              <Route path="/admin/register" element={<Layout role="admin"><UserRegistration /></Layout>} />
+              <Route path="/admin/register-user" element={<Layout role="admin"><UserRegistration /></Layout>} />
+            </Route>
+
+            <Route element={<ProtectedRoute allowedRoles={['admin']} allowedPermissions={['System Configuration Access']} />}>
+              <Route path="/admin/notifications" element={<Layout role="admin"><GlobalNotifications /></Layout>} />
+              <Route path="/admin/system-configuration" element={<Layout role="admin"><SystemConfiguration /></Layout>} />
+            </Route>
+
+            <Route element={<ProtectedRoute allowedRoles={['admin']} allowedPermissions={['Database Management Access']} />}>
+              <Route path="/admin/database-management" element={<Layout role="admin"><DatabaseManagement /></Layout>} />
+            </Route>
           </Route>
 
           <Route path="*" element={<Navigate to="/login" replace />} />

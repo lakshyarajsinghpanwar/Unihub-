@@ -20,6 +20,7 @@ const CATEGORY_COLORS = {
     Hostel: { bg: '#ec4899', light: '#fce7f3', text: '#9d174d', label: 'Hostel' },
     Transport: { bg: '#6366f1', light: '#ede9fe', text: '#4338ca', label: 'Transport' },
     Library: { bg: '#0891b2', light: '#cffafe', text: '#155e75', label: 'Library' },
+    Finance: { bg: '#0d9488', light: '#ccfbf1', text: '#134e4a', label: 'Finance' },
     Other: { bg: '#6b7280', light: '#f3f4f6', text: '#374151', label: 'Other' },
 };
 

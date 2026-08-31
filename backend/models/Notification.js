@@ -14,16 +14,40 @@ const notificationSchema = mongoose.Schema({
         enum: ['all', 'student', 'faculty', 'staff'],
         default: 'all'
     },
+    // Specific staff position (e.g. 'Examination Officer', 'Finance Officer',
+    // 'Hostel Warden') or faculty position (e.g. 'Dean', 'HOD') for scoped
+    // targeting. When absent, the notification is a role-wide broadcast.
+    targetPosition: {
+        type: String
+    },
     targetDepartment: {
         type: String
     },
     targetDivision: {
         type: String
     },
+    // Transport-specific targeting: restrict a broadcast to users holding an
+    // active registration on the referenced TransportRoute (ObjectId string).
+    targetRoute: {
+        type: String
+    },
+    // Optional source label so modules (e.g. Transport announcements) can be
+    // listed/filtered independently of the generic notification feed.
+    source: {
+        type: String
+    },
     hostelOnly: {
         type: Boolean,
         default: false
     },
+    hostel: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'Hostel'
+    },
+    floorIds: [{
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'HostelFloor'
+    }],
     createdBy: {
         type: mongoose.Schema.Types.ObjectId,
         ref: 'User'

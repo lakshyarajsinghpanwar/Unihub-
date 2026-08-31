@@ -64,6 +64,7 @@ const academicEventSchema = new mongoose.Schema({
             'Hostel',        // Hostel Warden — auto-publish
             'Transport',     // Transport Manager — auto-publish
             'Library',       // Librarian — auto-publish
+            'Finance',       // Finance Officer — auto-publish
             'Holiday',       // Special holiday marker
             'Other'
         ],

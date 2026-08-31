@@ -11,7 +11,7 @@ const API = 'http://localhost:5001/api/calendar';
 const CATEGORY_COLORS = {
     University: '#2563eb', Department: '#1e3a8a', Examination: '#dc2626',
     Faculty: '#10b981', Placement: '#f97316', Holiday: '#eab308',
-    Hostel: '#ec4899', Transport: '#6366f1', Library: '#0891b2', Other: '#6b7280'
+    Hostel: '#ec4899', Transport: '#6366f1', Library: '#0891b2', Finance: '#0d9488', Other: '#6b7280'
 };
 
 /* Event types per staff position */
@@ -45,6 +45,11 @@ const POSITION_CONFIG = {
         color: '#2563eb', bg: '#dbeafe', category: 'University', label: 'Registrar',
         eventTypes: ['Semester Start', 'Semester End', 'Course Registration', 'Orientation', 'Academic Calendar Release', 'University Holiday', 'Convocation', 'Annual Day', 'Cultural Festival', 'Sports Week', 'Vacation', 'Graduation Ceremony', 'Other'],
         autoPublish: false
+    },
+    'Finance Officer': {
+        color: '#0d9488', bg: '#ccfbf1', category: 'Finance', label: 'Finance Officer',
+        eventTypes: ['Semester Fee Payment Deadline', 'Instalment Payment Deadline', 'Late Fee Starts', 'Fee Verification Mop-up', 'Scholarship Disbursement', 'Refund Portal Opens', 'Fee Waiver Application Window', 'Financial Aid Deadline', 'Bank Clearance Window', 'Other'],
+        autoPublish: true
     }
 };
 

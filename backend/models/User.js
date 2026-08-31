@@ -142,6 +142,16 @@ const userSchema = mongoose.Schema({
     bedNumber: {
         type: String
     },
+    hostelStatus: {
+        type: String,
+        enum: ['Allocated', 'CheckedIn', 'Out', ''],
+        default: ''
+    },
+    studentStatus: {
+        type: String,
+        enum: ['Active', 'Inactive', 'Graduated', 'Suspended', 'Withdrawn'],
+        default: 'Active'
+    },
 
     // Faculty specific fields
     divisions: [{

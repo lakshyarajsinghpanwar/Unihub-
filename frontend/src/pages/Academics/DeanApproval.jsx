@@ -156,9 +156,11 @@ const DeanApproval = () => {
             {loading ? (
                 <div className="flex items-center justify-center py-20"><FaSync className="animate-spin text-purple-400 text-3xl" /></div>
             ) : pending.length === 0 && !selectedTT ? (
-                <div className="bg-white rounded-[32px] shadow-xl border border-gray-100 p-16 text-center mb-8">
-                    <FaCheckCircle size={40} className="text-green-300 mx-auto mb-4" />
-                    <h3 className="text-xl font-black text-gray-300">No Pending Approvals</h3>
+                <div className="bg-white rounded-[32px] shadow-xl border border-gray-100 p-16 mb-8">
+                    <div className="flex flex-col items-center justify-center text-center gap-4">
+                        <FaCheckCircle size={40} className="text-green-300" />
+                        <h3 className="text-xl font-black text-gray-300">All caught up! No pending semester calendars.</h3>
+                    </div>
                 </div>
             ) : pending.length > 0 ? (
                 <div className="space-y-4 mb-8">

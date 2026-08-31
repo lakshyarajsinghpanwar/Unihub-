@@ -13,7 +13,7 @@ const API = 'http://localhost:5001/api/calendar';
 const CATEGORY_COLORS = {
     University: '#2563eb', Department: '#1e3a8a', Examination: '#dc2626',
     Faculty: '#10b981', Placement: '#f97316', Holiday: '#eab308',
-    Hostel: '#ec4899', Transport: '#6366f1', Library: '#0891b2', Other: '#6b7280'
+    Hostel: '#ec4899', Transport: '#6366f1', Library: '#0891b2', Finance: '#0d9488', Other: '#6b7280'
 };
 
 export default function DeanCalendar() {

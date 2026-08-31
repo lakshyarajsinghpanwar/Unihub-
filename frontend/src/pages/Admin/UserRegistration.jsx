@@ -3,8 +3,9 @@ import axios from 'axios';
 import { toast, ToastContainer } from 'react-toastify';
 import 'react-toastify/dist/ReactToastify.css';
 import { useNavigate } from 'react-router-dom';
-import { FaEye, FaEyeSlash } from 'react-icons/fa';
+import { FaEye, FaEyeSlash, FaShieldAlt, FaCheck, FaLock } from 'react-icons/fa';
 import { STAFF_POSITION_CODES } from '../../constants/staffPositionCodes';
+import { ALL_ADMIN_PERMISSIONS, ADMIN_ROLE_PERMISSIONS, getPermissionsForAdminRole } from '../../constants/adminPermissions';
 import {
     PROGRAM_OPTIONS,
     YEAR_SEMESTER_MAP,
@@ -33,6 +34,8 @@ const STAFF_DEPARTMENT_MAP = {
 const UserRegistration = () => {
     const navigate = useNavigate();
     const [availableSubjects, setAvailableSubjects] = useState([]);
+    const [dbHierarchy, setDbHierarchy] = useState([]);
+    const [dbDepartments, setDbDepartments] = useState([]);
     const [formData, setFormData] = useState({
         // Basic Info
         name: '',
@@ -200,6 +203,32 @@ const UserRegistration = () => {
         }));
     };
 
+    // Fetch Dynamic Academic Master Hierarchy and Departments from Database on mount
+    useEffect(() => {
+        const fetchMasterData = async () => {
+            try {
+                const token = localStorage.getItem('token');
+                const [hierRes, deptRes] = await Promise.all([
+                    axios.get('http://localhost:5001/api/academic-master/hierarchy', {
+                        headers: { Authorization: `Bearer ${token}` }
+                    }),
+                    axios.get('http://localhost:5001/api/academic-master/departments', {
+                        headers: { Authorization: `Bearer ${token}` }
+                    })
+                ]);
+                if (Array.isArray(hierRes.data) && hierRes.data.length > 0) {
+                    setDbHierarchy(hierRes.data);
+                }
+                if (Array.isArray(deptRes.data) && deptRes.data.length > 0) {
+                    setDbDepartments(deptRes.data);
+                }
+            } catch (err) {
+                console.warn('Using fallback master data constants:', err.message);
+            }
+        };
+        fetchMasterData();
+    }, []);
+
     // Automated Roll Number and Division Generation
     useEffect(() => {
         const fetchNextRollNumber = async () => {
@@ -312,14 +341,14 @@ const UserRegistration = () => {
         }
     }, [formData.programs, formData.course, formData.department, formData.specialization, formData.assignedYear, formData.assignedSemester]);
 
-    // Fetch subjects from Subject Master when all academic fields are selected
+    // Fetch subjects from DB Curriculum / Subject Master when all academic fields are selected
     useEffect(() => {
         const fetchSubjects = async () => {
             const { role, programs, course, department, specialization, assignedYear, assignedSemester } = formData;
             if (role === 'faculty' && programs && course && department && specialization && assignedYear && assignedSemester) {
                 try {
                     const token = localStorage.getItem('token');
-                    const { data } = await axios.get(`http://localhost:5001/api/subjects`, {
+                    const { data } = await axios.get(`http://localhost:5001/api/academic-master/curriculum/subjects`, {
                         params: {
                             program: programs,
                             course,
@@ -406,47 +435,30 @@ const UserRegistration = () => {
         fetchAdminId();
     }, [formData.role, formData.dob, formData.adminRole, formData.adminDepartment]);
 
-    // Auto-assign permissions based on Admin Role
+    // Auto-assign permissions strictly based on Admin Role
     useEffect(() => {
-        if (formData.role === 'admin' && formData.adminRole) {
-            let assignedPermissions = [];
-            switch (formData.adminRole) {
-                case 'Super Admin':
-                    assignedPermissions = [
-                        'User Management Access', 'Student Records Management', 
-                        'Teaching Staff Management', 'Non-Teaching Staff Management', 
-                        'Timetable Management', 'Academic Calendar Management', 
-                        'Subject Master Management', 'System Configuration Access', 
-                        'Database Management Access'
-                    ];
-                    break;
-                case 'Academic Admin':
-                    assignedPermissions = [
-                        'Timetable Management', 'Academic Calendar Management', 
-                        'Subject Master Management', 'Student Records Management'
-                    ];
-                    break;
-                case 'System Admin':
-                    assignedPermissions = [
-                        'System Configuration Access', 'Database Management Access', 'User Management Access'
-                    ];
-                    break;
-                case 'Department Admin':
-                    assignedPermissions = [
-                        'Teaching Staff Management', 'Non-Teaching Staff Management', 'Student Records Management'
-                    ];
-                    break;
-                default:
-                    assignedPermissions = [];
-            }
-            // Only update if it significantly changes to prevent infinite loops from manual tweaks, 
-            // actually just directly set it when role changes
+        if (formData.role === 'admin') {
+            const assignedPermissions = getPermissionsForAdminRole(formData.adminRole);
             setFormData(prev => ({ ...prev, permissions: assignedPermissions }));
         }
     }, [formData.adminRole, formData.role]);
 
+    // Clear adminDepartment when switching away from Department Admin
+    useEffect(() => {
+        if (formData.adminRole !== 'Department Admin') {
+            setFormData(prev => ({ ...prev, adminDepartment: '' }));
+        }
+    }, [formData.adminRole]);
+
     const handleSubmit = async (e) => {
         e.preventDefault();
+
+        // Front-end validation: Department is required for Department Admin
+        if (formData.role === 'admin' && formData.adminRole === 'Department Admin' && !formData.adminDepartment) {
+            toast.error('Please select a department for Department Admin role.');
+            return;
+        }
+
         setLoading(true);
 
         try {
@@ -869,7 +881,7 @@ const UserRegistration = () => {
                                         <select required className="mt-1 w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-primary focus:border-primary bg-white"
                                             value={formData.programs} onChange={(e) => setFormData({ ...formData, programs: e.target.value, course: '', department: '', studentSpecialization: '', year: '', semester: '', division: '', rollNumber: '' })}>
                                             <option value="">Select Program</option>
-                                            {PROGRAM_OPTIONS.map(p => <option key={p} value={p}>{p}</option>)}
+                                            {(dbHierarchy.length > 0 ? dbHierarchy.map(p => p.name) : PROGRAM_OPTIONS).map(p => <option key={p} value={p}>{p}</option>)}
                                         </select>
                                     </div>
                                     <div>
@@ -879,16 +891,27 @@ const UserRegistration = () => {
                                             value={formData.course} 
                                             onChange={(e) => {
                                                 const selectedCourse = e.target.value;
-                                                const courseDepartments = getDepartmentsForCourse(selectedCourse);
+                                                let courseDepartments = [];
+                                                if (dbHierarchy.length > 0) {
+                                                    const progObj = dbHierarchy.find(p => p.name === formData.programs);
+                                                    const courseObj = progObj?.courses.find(c => c.name === selectedCourse);
+                                                    courseDepartments = courseObj?.departments.map(d => d.name) || [];
+                                                }
+                                                if (courseDepartments.length === 0) {
+                                                    courseDepartments = getDepartmentsForCourse(selectedCourse);
+                                                }
                                                 const autoDepartment = courseDepartments.length === 1 ? courseDepartments[0] : '';
                                                 setFormData({ ...formData, course: selectedCourse, department: autoDepartment, studentSpecialization: autoDepartment ? 'Core' : '', year: '', semester: '', division: '', rollNumber: '' });
                                             }}
                                             disabled={!formData.programs}
                                         >
                                             <option value="">Select Course</option>
-                                            {formData.programs && (PROGRAM_COURSE_MAP[formData.programs] || []).map(c => (
-                                                <option key={c} value={c}>{c}</option>
-                                            ))}
+                                            {(() => {
+                                                if (!formData.programs) return null;
+                                                const progObj = dbHierarchy.find(p => p.name === formData.programs);
+                                                const courseList = progObj ? progObj.courses.map(c => c.name) : (PROGRAM_COURSE_MAP[formData.programs] || []);
+                                                return courseList.map(c => <option key={c} value={c}>{c}</option>);
+                                            })()}
                                         </select>
                                     </div>
                                     <div>
@@ -900,27 +923,46 @@ const UserRegistration = () => {
                                             disabled={!formData.course}
                                         >
                                             <option value="">Select Department</option>
-                                            {formData.course && (COURSE_DEPARTMENT_MAP[formData.course] || []).map(d => (
-                                                <option key={d} value={d}>{d}</option>
-                                            ))}
+                                            {(() => {
+                                                if (!formData.course) return null;
+                                                let deptList = [];
+                                                const progObj = dbHierarchy.find(p => p.name === formData.programs);
+                                                const courseObj = progObj?.courses.find(c => c.name === formData.course);
+                                                if (courseObj && courseObj.departments?.length > 0) {
+                                                    deptList = courseObj.departments.map(d => d.name);
+                                                } else {
+                                                    deptList = COURSE_DEPARTMENT_MAP[formData.course] || [];
+                                                }
+                                                return deptList.map(d => <option key={d} value={d}>{d}</option>);
+                                            })()}
                                         </select>
                                     </div>
-                                    {getSpecializationsForDepartment(formData.department).length > 0 && (
                                     <div>
                                         <label className="block text-sm font-medium text-gray-700">Specialization *</label>
                                         <select required
                                             className={`mt-1 w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-primary focus:border-primary bg-white ${!formData.department ? 'bg-gray-100 cursor-not-allowed' : ''}`}
-                                            value={formData.studentSpecialization} 
+                                            value={formData.studentSpecialization || 'Core'} 
                                             onChange={(e) => setFormData({ ...formData, studentSpecialization: e.target.value, year: '', semester: '', division: '', rollNumber: '' })}
                                             disabled={!formData.department}
                                         >
                                             <option value="Core">Core</option>
-                                            {formData.department && (DEPARTMENT_SPECIALIZATION_MAP[formData.department] || []).map(spec => (
-                                                <option key={spec} value={spec}>{spec}</option>
-                                            ))}
+                                            {(() => {
+                                                if (!formData.department) return null;
+                                                let specList = [];
+                                                const progObj = dbHierarchy.find(p => p.name === formData.programs);
+                                                const courseObj = progObj?.courses.find(c => c.name === formData.course);
+                                                const deptObj = courseObj?.departments.find(d => d.name === formData.department);
+                                                if (deptObj && deptObj.specializations?.length > 0) {
+                                                    specList = deptObj.specializations.filter(s => s !== 'Core');
+                                                } else {
+                                                    specList = getSpecializationsForDepartment(formData.department);
+                                                }
+                                                return specList.map(spec => (
+                                                    <option key={spec} value={spec}>{spec}</option>
+                                                ));
+                                            })()}
                                         </select>
                                     </div>
-                                    )}
                                     <div>
                                         <label className="block text-sm font-medium text-gray-700">Academic Year *</label>
                                         <select required
@@ -1673,14 +1715,45 @@ const UserRegistration = () => {
                                         <option value="Department Admin">Department Admin</option>
                                     </select>
                                 </div>
-                                {(formData.adminRole === 'Department Admin' || formData.adminRole === 'Super Admin' || formData.adminDepartment) && (
+                                {formData.adminRole === 'Department Admin' && (
                                     <div>
-                                        <label className="block text-sm font-medium text-gray-700">Department</label>
-                                        <select className="mt-1 w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-primary focus:border-primary bg-white"
-                                            value={formData.adminDepartment} onChange={(e) => setFormData({ ...formData, adminDepartment: e.target.value })}>
+                                        <label className="block text-sm font-medium text-gray-700">
+                                            Department <span className="text-red-500">*</span>
+                                        </label>
+                                        <select
+                                            required
+                                            className="mt-1 w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-primary focus:border-primary bg-white"
+                                            value={formData.adminDepartment}
+                                            onChange={(e) => setFormData({ ...formData, adminDepartment: e.target.value })}
+                                        >
                                             <option value="">Select Department</option>
-                                            {['CSE', 'IT', 'AI & DS', 'ECE', 'Mechanical', 'Civil', 'Electrical', 'Management', 'Law', 'Design'].map(dept => <option key={dept} value={dept}>{dept}</option>)}
+                                            {dbDepartments.length > 0
+                                                ? dbDepartments
+                                                    .filter((d, idx, arr) => arr.findIndex(x => x.name === d.name) === idx)
+                                                    .sort((a, b) => a.name.localeCompare(b.name))
+                                                    .map(dept => (
+                                                        <option key={dept._id || dept.name} value={dept.name}>
+                                                            {dept.name}{dept.shortForm && dept.shortForm !== dept.name ? ` (${dept.shortForm})` : ''}
+                                                        </option>
+                                                    ))
+                                                : [
+                                                    'Computer Science & Engineering',
+                                                    'Information Technology',
+                                                    'Artificial Intelligence & Data Science',
+                                                    'Electronics & Communication Engineering',
+                                                    'Mechanical Engineering',
+                                                    'Civil Engineering',
+                                                    'Electrical Engineering',
+                                                    'Business Administration',
+                                                    'Computer Applications'
+                                                ].map(dept => (
+                                                    <option key={dept} value={dept}>{dept}</option>
+                                                ))
+                                            }
                                         </select>
+                                        {!formData.adminDepartment && (
+                                            <p className="mt-1 text-xs text-red-500">Department is required for Department Admin</p>
+                                        )}
                                     </div>
                                 )}
                                 <div>
@@ -1722,36 +1795,54 @@ const UserRegistration = () => {
 
                             <h2 className="text-xl font-bold mt-8 mb-4 text-primary border-b-2 border-primary pb-2">SECTION 4 — Admin Privileges / System Permissions</h2>
                             <div className="md:col-span-2">
-                                <label className="block text-sm font-medium text-gray-700 mb-3">Permissions (Select Multiple)</label>
+                                <label className="block text-sm font-medium text-gray-700 mb-3">Permissions</label>
+                                {formData.adminRole === 'Academic Admin' ? (
+                                    <div className="mb-3 p-3 bg-blue-50 border border-blue-200 rounded-lg text-xs font-semibold text-blue-900 flex items-center gap-2">
+                                        <FaShieldAlt className="text-blue-600 flex-shrink-0" />
+                                        <span>Academic Admin permissions are strictly restricted to the 4 authorized academic modules.</span>
+                                    </div>
+                                ) : formData.adminRole ? (
+                                    <div className="mb-3 p-3 bg-indigo-50 border border-indigo-200 rounded-lg text-xs font-semibold text-indigo-900 flex items-center gap-2">
+                                        <FaLock className="text-indigo-600 flex-shrink-0" />
+                                        <span>Permissions are automatically assigned based on the selected Admin Role.</span>
+                                    </div>
+                                ) : (
+                                    <div className="mb-3 p-3 bg-amber-50 border border-amber-200 rounded-lg text-xs font-semibold text-amber-900 flex items-center gap-2">
+                                        <FaLock className="text-amber-600 flex-shrink-0" />
+                                        <span>Please select an Admin Role in Section 3 to view assigned permissions.</span>
+                                    </div>
+                                )}
                                 <div className="p-4 border border-gray-300 rounded-lg bg-gray-50 max-h-60 overflow-y-auto">
                                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                                        {[
-                                            'User Management Access',
-                                            'Student Records Management',
-                                            'Teaching Staff Management',
-                                            'Non-Teaching Staff Management',
-                                            'Timetable Management',
-                                            'Academic Calendar Management',
-                                            'Subject Master Management',
-                                            'System Configuration Access',
-                                            'Database Management Access'
-                                        ].map(permission => (
-                                            <div key={permission} onClick={() => {
-                                                    const current = formData.permissions || [];
-                                                    const updated = current.includes(permission) 
-                                                        ? current.filter(p => p !== permission) 
-                                                        : [...current, permission];
-                                                    setFormData({ ...formData, permissions: updated });
-                                                }}
-                                                className={`cursor-pointer px-4 py-3 rounded-lg text-sm font-medium transition-all ${formData.permissions?.includes(permission) ? 'bg-green-500 text-white shadow-md ring-2 ring-green-300' : 'bg-white text-gray-700 hover:bg-gray-50 border border-gray-200 shadow-sm'}`}>
-                                                <div className="flex justify-between items-center">
-                                                    <span>{permission}</span>
+                                        {ALL_ADMIN_PERMISSIONS.map(permission => {
+                                            const isSelected = formData.permissions?.includes(permission);
+
+                                            return (
+                                                <div key={permission}
+                                                    onClick={() => {
+                                                        toast.info(`Permissions are automatically assigned based on the selected Admin Role (${formData.adminRole || 'None'})`);
+                                                    }}
+                                                    className={`px-4 py-3 rounded-lg text-sm font-medium transition-all flex justify-between items-center ${
+                                                        isSelected 
+                                                            ? 'bg-emerald-600 text-white shadow-sm ring-2 ring-emerald-300 cursor-default opacity-95' 
+                                                            : 'bg-gray-100 text-gray-400 border border-gray-200 cursor-not-allowed opacity-50'
+                                                    }`}>
+                                                    <span className="truncate">{permission}</span>
+                                                    {isSelected ? (
+                                                        <FaCheck className="text-white text-xs ml-2 flex-shrink-0" />
+                                                    ) : (
+                                                        <FaLock className="text-gray-400 text-xs ml-2 flex-shrink-0" />
+                                                    )}
                                                 </div>
-                                            </div>
-                                        ))}
+                                            );
+                                        })}
                                     </div>
                                 </div>
-                                {formData.permissions?.length > 0 && <p className="mt-2 text-sm text-gray-600">Selected: <span className="font-semibold">{formData.permissions.length}</span> privileges</p>}
+                                {formData.permissions?.length > 0 && (
+                                    <p className="mt-2 text-sm text-gray-600">
+                                        Assigned Privileges: <span className="font-semibold text-emerald-700">{formData.permissions.length} of {ALL_ADMIN_PERMISSIONS.length}</span>
+                                    </p>
+                                )}
                             </div>
                         </div>
                     )}

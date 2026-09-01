@@ -764,9 +764,13 @@ const getRegistrations = asyncHandler(async (req, res) => {
 
 // @desc    Create a transport registration request
 // @route   POST /api/transport/registrations
-// Requires protect + role only (student/staff/admin may request).
+// Requires protect + role (student/faculty/staff except Transport Manager).
 const createRegistration = asyncHandler(async (req, res) => {
     const { userId, route, stop, vehicle, pickupTime, academicYear } = req.body;
+
+    if (req.user?.staffPosition === 'Transport Manager') {
+        return badRequest(res, 'Transport Managers manage transport operations and cannot submit personal transport requests through this endpoint.');
+    }
 
     if (!route) badRequest(res, 'Please select a route');
     const routeDoc = await ensureRouteExists(route);
@@ -803,6 +807,19 @@ const createRegistration = asyncHandler(async (req, res) => {
             status: 'Pending',
             requestedBy: req.user._id
         });
+
+        // Notify the Transport Manager about the new registration request
+        const routeName = routeDoc.routeName || 'the requested route';
+        const requesterInfo = `${user.name} (${user.role.toUpperCase()}${user.staffPosition ? ' · ' + user.staffPosition : ''})`;
+        await Notification.create({
+            title: 'New Transport Request',
+            message: `${requesterInfo} has requested transport on route "${routeName}" at stop "${stop}".`,
+            targetRole: 'staff',
+            targetPosition: 'Transport Manager',
+            source: 'transport',
+            createdBy: req.user._id
+        });
+
         res.status(201).json(registration);
     } catch (err) {
         if (isDuplicateKeyError(err)) {
@@ -812,7 +829,7 @@ const createRegistration = asyncHandler(async (req, res) => {
     }
 });
 
-// @desc    Review (approve/reject/cancel/activate) a registration
+// @desc    Review (approve/reject/cancel/activate/schedule) a registration
 // @route   PATCH /api/transport/registrations/:id
 const updateRegistration = asyncHandler(async (req, res) => {
     const registration = await TransportRegistration.findById(req.params.id);
@@ -848,22 +865,25 @@ const updateRegistration = asyncHandler(async (req, res) => {
     // Notify the registered user through the existing notification system
     if (status && ['Approved', 'Active', 'Rejected', 'Cancelled'].includes(status)) {
         const user = await User.findById(registration.user).lean();
-        const title = status === 'Rejected'
-            ? 'Transport registration rejected'
-            : status === 'Cancelled'
-                ? 'Transport registration cancelled'
-                : 'Transport registration approved';
-        const message = status === 'Rejected' || status === 'Cancelled'
-            ? `Your transport registration request has been marked as ${status.toLowerCase()}.${reviewNote ? ' Reason: ' + reviewNote : ''}`
-            : `Your transport registration has been approved. Please contact the Transport Department for details.`;
+        if (user) {
+            const title = status === 'Rejected'
+                ? 'Transport Registration Rejected'
+                : status === 'Cancelled'
+                    ? 'Transport Registration Cancelled'
+                    : 'Transport Registration Approved';
+            const message = status === 'Rejected' || status === 'Cancelled'
+                ? `Your transport registration request has been marked as ${status.toLowerCase()}.${reviewNote ? ' Reason: ' + reviewNote : ''}`
+                : `Your transport registration has been approved. Please check your assigned route and timing under Request Transport.`;
 
-        await Notification.create({
-            title,
-            message,
-            targetRole: user.role,
-            targetUser: user._id,
-            createdBy: req.user._id
-        });
+            await Notification.create({
+                title,
+                message,
+                targetRole: user.role,
+                targetUser: user._id,
+                source: 'transport',
+                createdBy: req.user._id
+            });
+        }
     }
 
     const populated = await TransportRegistration.findById(registration._id)

@@ -49,6 +49,8 @@ const UserRegistration = () => {
         gender: '',
         bloodGroup: '',
         maritalStatus: '',
+        idType: 'Aadhaar Card',
+        idNumber: '',
         nationalId: '',
 
         // Address
@@ -62,12 +64,36 @@ const UserRegistration = () => {
         enrollmentNo: '',
         rollNumber: '',
         admissionYear: '',
+        admissionType: 'Regular',
         department: '',
         course: '',
         semester: '',
         year: '',
         division: '',
         studentSpecialization: '',
+
+        // Student Academic History (10th / 12th / Diploma / UG)
+        tenthSchoolName: '',
+        tenthBoard: '',
+        tenthPassingYear: '',
+        tenthPercentage: '',
+        tenthScoreType: 'Percentage',
+        twelfthSchoolName: '',
+        twelfthBoard: '',
+        twelfthPassingYear: '',
+        twelfthPercentage: '',
+        twelfthScoreType: 'Percentage',
+        diplomaCollegeName: '',
+        diplomaUniversity: '',
+        diplomaPassingYear: '',
+        diplomaPercentage: '',
+        diplomaBranch: '',
+        ugCollegeName: '',
+        ugUniversity: '',
+        ugPassingYear: '',
+        ugPercentage: '',
+        ugDegree: '',
+
         fatherName: '',
         motherName: '',
         parentPhoneNumber: '',
@@ -179,11 +205,25 @@ const UserRegistration = () => {
     });
     const [loading, setLoading] = useState(false);
     const [showPassword, setShowPassword] = useState(false);
+    const [hostelTree, setHostelTree] = useState([]);
+
+    const currentYear = new Date().getFullYear();
+    const YEAR_OPTIONS = Array.from({ length: 45 }, (_, i) => currentYear - i);
 
     const facultyPositions = ['Professor', 'Associate Professor', 'Assistant Professor', 'Lecturer', 'HOD', 'Dean', 'Teaching Assistant', 'Lab Instructor'];
     const staffPositions = ['Registrar', 'Administrative Officer', 'Examination Officer', 'Librarian', 'IT Administrator', 'Hostel Warden', 'Finance Officer', 'Placement Officer', 'Transport Manager', 'Security Officer'];
     const bloodGroups = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'];
     const staffTypes = ['Administrative', 'Technical', 'Support', 'Maintenance', 'Security', 'Other'];
+
+    // Auto-derive staff department from position mapping
+    useEffect(() => {
+        if (formData.role === 'staff' && formData.staffPosition) {
+            const mapped = STAFF_DEPARTMENT_MAP[formData.staffPosition] || [];
+            if (mapped.length > 0 && (!formData.staffDepartment || !mapped.includes(formData.staffDepartment))) {
+                setFormData(prev => ({ ...prev, staffDepartment: mapped[0] }));
+            }
+        }
+    }, [formData.staffPosition, formData.role]);
 
     const toggleDivision = (division) => {
         setFormData(prev => ({
@@ -203,24 +243,30 @@ const UserRegistration = () => {
         }));
     };
 
-    // Fetch Dynamic Academic Master Hierarchy and Departments from Database on mount
+    // Fetch Dynamic Academic Master Hierarchy, Departments, and Hostel Tree from Database on mount
     useEffect(() => {
         const fetchMasterData = async () => {
             try {
                 const token = localStorage.getItem('token');
-                const [hierRes, deptRes] = await Promise.all([
+                const [hierRes, deptRes, hostelRes] = await Promise.allSettled([
                     axios.get('http://localhost:5001/api/academic-master/hierarchy', {
                         headers: { Authorization: `Bearer ${token}` }
                     }),
                     axios.get('http://localhost:5001/api/academic-master/departments', {
                         headers: { Authorization: `Bearer ${token}` }
+                    }),
+                    axios.get('http://localhost:5001/api/hostel-admin/availability', {
+                        headers: { Authorization: `Bearer ${token}` }
                     })
                 ]);
-                if (Array.isArray(hierRes.data) && hierRes.data.length > 0) {
-                    setDbHierarchy(hierRes.data);
+                if (hierRes.status === 'fulfilled' && Array.isArray(hierRes.value?.data)) {
+                    setDbHierarchy(hierRes.value.data);
                 }
-                if (Array.isArray(deptRes.data) && deptRes.data.length > 0) {
-                    setDbDepartments(deptRes.data);
+                if (deptRes.status === 'fulfilled' && Array.isArray(deptRes.value?.data)) {
+                    setDbDepartments(deptRes.value.data);
+                }
+                if (hostelRes.status === 'fulfilled' && Array.isArray(hostelRes.value?.data)) {
+                    setHostelTree(hostelRes.value.data);
                 }
             } catch (err) {
                 console.warn('Using fallback master data constants:', err.message);
@@ -387,7 +433,7 @@ const UserRegistration = () => {
                         params: { dob: formData.dob, staffPosition: formData.staffPosition },
                         headers: { Authorization: `Bearer ${token}` }
                     });
-                    const generatedEmail = `${data.staffId}@university.edu`;
+                    const generatedEmail = data.email || `${data.staffId.toLowerCase()}@university.edu`;
                     setFormData(prev => ({ ...prev, staffId: data.staffId, email: generatedEmail }));
                 } catch (error) {
                     console.error('Error fetching non-teaching staff ID:', error);
@@ -467,6 +513,89 @@ const UserRegistration = () => {
 
             // Clean up data based on role
             if (formData.role === 'student') {
+                const currentYr = new Date().getFullYear();
+                // Validate 10th
+                if (formData.tenthPassingYear && (Number(formData.tenthPassingYear) > currentYr || Number(formData.tenthPassingYear) < 1980)) {
+                    toast.error(`10th Completion Year must be a valid year up to ${currentYr}`);
+                    setLoading(false);
+                    return;
+                }
+                if (formData.tenthPercentage && (Number(formData.tenthPercentage) < 0 || Number(formData.tenthPercentage) > 100)) {
+                    toast.error('10th Percentage / CGPA must be between 0 and 100');
+                    setLoading(false);
+                    return;
+                }
+                // Validate 12th if regular UG
+                if (formData.admissionType === 'Regular' && formData.programs === 'UG') {
+                    if (formData.twelfthPassingYear && formData.tenthPassingYear && Number(formData.twelfthPassingYear) < Number(formData.tenthPassingYear) + 2) {
+                        toast.error('12th Completion Year must be at least 2 years after 10th Completion Year');
+                        setLoading(false);
+                        return;
+                    }
+                    if (formData.twelfthPercentage && (Number(formData.twelfthPercentage) < 0 || Number(formData.twelfthPercentage) > 100)) {
+                        toast.error('12th Percentage / CGPA must be between 0 and 100');
+                        setLoading(false);
+                        return;
+                    }
+                }
+
+                dataToSend.academicHistory = {
+                    tenth: {
+                        schoolName: formData.tenthSchoolName,
+                        board: formData.tenthBoard,
+                        passingYear: formData.tenthPassingYear ? Number(formData.tenthPassingYear) : undefined,
+                        percentage: formData.tenthPercentage ? Number(formData.tenthPercentage) : undefined,
+                        scoreType: formData.tenthScoreType || 'Percentage',
+                        scoreValue: formData.tenthPercentage ? Number(formData.tenthPercentage) : undefined,
+                        qualificationType: '10th / Secondary'
+                    },
+                    twelfth: {
+                        schoolName: formData.twelfthSchoolName,
+                        board: formData.twelfthBoard,
+                        passingYear: formData.twelfthPassingYear ? Number(formData.twelfthPassingYear) : undefined,
+                        percentage: formData.twelfthPercentage ? Number(formData.twelfthPercentage) : undefined,
+                        scoreType: formData.twelfthScoreType || 'Percentage',
+                        scoreValue: formData.twelfthPercentage ? Number(formData.twelfthPercentage) : undefined,
+                        qualificationType: '12th / Higher Secondary'
+                    },
+                    diploma: {
+                        collegeName: formData.diplomaCollegeName,
+                        universityBoard: formData.diplomaUniversity,
+                        passingYear: formData.diplomaPassingYear ? Number(formData.diplomaPassingYear) : undefined,
+                        percentage: formData.diplomaPercentage ? Number(formData.diplomaPercentage) : undefined,
+                        branch: formData.diplomaBranch
+                    },
+                    undergraduate: {
+                        collegeName: formData.ugCollegeName,
+                        university: formData.ugUniversity,
+                        passingYear: formData.ugPassingYear ? Number(formData.ugPassingYear) : undefined,
+                        percentage: formData.ugPercentage ? Number(formData.ugPercentage) : undefined,
+                        degree: formData.ugDegree
+                    }
+                };
+
+                // Delete temporary flat form fields
+                delete dataToSend.tenthSchoolName;
+                delete dataToSend.tenthBoard;
+                delete dataToSend.tenthPassingYear;
+                delete dataToSend.tenthPercentage;
+                delete dataToSend.tenthScoreType;
+                delete dataToSend.twelfthSchoolName;
+                delete dataToSend.twelfthBoard;
+                delete dataToSend.twelfthPassingYear;
+                delete dataToSend.twelfthPercentage;
+                delete dataToSend.twelfthScoreType;
+                delete dataToSend.diplomaCollegeName;
+                delete dataToSend.diplomaUniversity;
+                delete dataToSend.diplomaPassingYear;
+                delete dataToSend.diplomaPercentage;
+                delete dataToSend.diplomaBranch;
+                delete dataToSend.ugCollegeName;
+                delete dataToSend.ugUniversity;
+                delete dataToSend.ugPassingYear;
+                delete dataToSend.ugPercentage;
+                delete dataToSend.ugDegree;
+
                 delete dataToSend.divisions;
                 delete dataToSend.facultyPosition;
                 delete dataToSend.subjects;
@@ -502,6 +631,7 @@ const UserRegistration = () => {
                 delete dataToSend.enrollmentNo;
                 delete dataToSend.rollNumber;
                 delete dataToSend.admissionYear;
+                delete dataToSend.admissionType;
                 delete dataToSend.studentSpecialization;
                 delete dataToSend.semester;
                 delete dataToSend.year;
@@ -509,8 +639,11 @@ const UserRegistration = () => {
                 delete dataToSend.fatherName;
                 delete dataToSend.motherName;
                 delete dataToSend.parentPhoneNumber;
+                delete dataToSend.parentAlternatePhone;
+                delete dataToSend.parentEmail;
                 delete dataToSend.isHostelite;
                 delete dataToSend.hostelBlock;
+                delete dataToSend.hostelFloor;
                 delete dataToSend.roomNumber;
                 delete dataToSend.bedNumber;
                 delete dataToSend.hostelName;
@@ -522,19 +655,37 @@ const UserRegistration = () => {
                 delete dataToSend.officeLocation;
                 delete dataToSend.adminLevel;
                 delete dataToSend.permissions;
+                delete dataToSend.academicHistory;
+                [
+                    'tenthSchoolName', 'tenthBoard', 'tenthPassingYear', 'tenthPercentage', 'tenthScoreType',
+                    'twelfthSchoolName', 'twelfthBoard', 'twelfthPassingYear', 'twelfthPercentage', 'twelfthScoreType',
+                    'diplomaCollegeName', 'diplomaUniversity', 'diplomaPassingYear', 'diplomaPercentage', 'diplomaBranch',
+                    'ugCollegeName', 'ugUniversity', 'ugPassingYear', 'ugPercentage', 'ugDegree'
+                ].forEach(k => delete dataToSend[k]);
             } else if (formData.role === 'staff') {
                 delete dataToSend.enrollmentNo;
                 delete dataToSend.rollNumber;
                 delete dataToSend.admissionYear;
+                delete dataToSend.admissionType;
                 delete dataToSend.studentSpecialization;
                 delete dataToSend.course;
+                delete dataToSend.programs;
                 delete dataToSend.semester;
                 delete dataToSend.year;
                 delete dataToSend.division;
                 delete dataToSend.fatherName;
                 delete dataToSend.motherName;
                 delete dataToSend.parentPhoneNumber;
+                delete dataToSend.parentAlternatePhone;
+                delete dataToSend.parentEmail;
                 delete dataToSend.isHostelite;
+                delete dataToSend.academicHistory;
+                [
+                    'tenthSchoolName', 'tenthBoard', 'tenthPassingYear', 'tenthPercentage', 'tenthScoreType',
+                    'twelfthSchoolName', 'twelfthBoard', 'twelfthPassingYear', 'twelfthPercentage', 'twelfthScoreType',
+                    'diplomaCollegeName', 'diplomaUniversity', 'diplomaPassingYear', 'diplomaPercentage', 'diplomaBranch',
+                    'ugCollegeName', 'ugUniversity', 'ugPassingYear', 'ugPercentage', 'ugDegree'
+                ].forEach(k => delete dataToSend[k]);
                 const isWarden = formData.staffPosition === 'Hostel Warden';
                 if (!isWarden) {
                     delete dataToSend.hostelBlock;
@@ -752,9 +903,25 @@ const UserRegistration = () => {
                                 </select>
                             </div>
                             <div>
-                                <label className="block text-sm font-medium text-gray-700">National ID / Aadhaar / ABC ID *</label>
+                                <label className="block text-sm font-medium text-gray-700">Identification Type *</label>
+                                <select required className="mt-1 w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-primary focus:border-primary bg-white"
+                                    value={formData.idType} onChange={(e) => setFormData({ ...formData, idType: e.target.value })}>
+                                    <option value="Aadhaar Card">Aadhaar Card</option>
+                                    <option value="PAN Card">PAN Card</option>
+                                    <option value="Passport">Passport</option>
+                                    <option value="Voter ID">Voter ID</option>
+                                    <option value="Driving License">Driving License</option>
+                                    <option value="ABC ID">ABC ID (Academic Bank of Credits)</option>
+                                    <option value="National ID">National ID</option>
+                                    <option value="Other">Other Official ID</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label className="block text-sm font-medium text-gray-700">{formData.idType || 'Identification'} Number *</label>
                                 <input type="text" required className="mt-1 w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-primary focus:border-primary"
-                                    value={formData.nationalId} onChange={(e) => setFormData({ ...formData, nationalId: e.target.value })} />
+                                    value={formData.idNumber || formData.nationalId} 
+                                    placeholder={formData.idType === 'Aadhaar Card' ? 'e.g. 1234-5678-9012' : formData.idType === 'PAN Card' ? 'e.g. ABCDE1234F' : 'Enter ID number'}
+                                    onChange={(e) => setFormData({ ...formData, idNumber: e.target.value, nationalId: e.target.value })} />
                             </div>
                             <div>
                                 <label className="block text-sm font-medium text-gray-700">Password (Auto-generated)</label>
@@ -1007,8 +1174,247 @@ const UserRegistration = () => {
                                             <option value="9:30 AM – 4:20 PM">9:30 AM – 4:20 PM</option>
                                         </select>
                                     </div>
+                                    <div>
+                                        <label className="block text-sm font-medium text-gray-700">Admission Pathway / Entry Type *</label>
+                                        <select required className="mt-1 w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-primary focus:border-primary bg-white"
+                                            value={formData.admissionType}
+                                            onChange={(e) => setFormData({ ...formData, admissionType: e.target.value })}>
+                                            <option value="Regular">Regular Admission (10th + 12th)</option>
+                                            <option value="Lateral Entry">Lateral Entry (Direct 2nd Year via Diploma)</option>
+                                            <option value="Diploma Entry">Diploma Entry (Post 10th)</option>
+                                            <option value="Transfer">Transfer Student</option>
+                                            <option value="International">International Student</option>
+                                        </select>
+                                    </div>
                                 </div>
-            </div>
+
+                                {/* ── Academic History Sub-Cards ────────────────────────── */}
+                                <div className="mt-6 space-y-6">
+                                    {/* 10th / Secondary Education Card */}
+                                    <div className="bg-emerald-50/60 border border-emerald-200 rounded-2xl p-5 space-y-4">
+                                        <div className="flex items-center justify-between">
+                                            <h3 className="font-bold text-emerald-900 text-base flex items-center gap-2">
+                                                <span>🏫</span> 10th / Secondary Education Details <span className="text-rose-500 text-xs">* Required</span>
+                                            </h3>
+                                            <span className="text-xs font-semibold bg-emerald-100 text-emerald-800 px-2.5 py-0.5 rounded-full">Mandatory</span>
+                                        </div>
+                                        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+                                            <div className="lg:col-span-2">
+                                                <label className="block text-xs font-bold uppercase text-gray-600 mb-1">10th School / Institute Name *</label>
+                                                <input type="text" required={formData.role === 'student'} className="w-full px-3.5 py-2 border border-gray-300 rounded-lg bg-white text-sm"
+                                                    placeholder="e.g. St. Xavier High School"
+                                                    value={formData.tenthSchoolName} onChange={(e) => setFormData({ ...formData, tenthSchoolName: e.target.value })} />
+                                            </div>
+                                            <div>
+                                                <label className="block text-xs font-bold uppercase text-gray-600 mb-1">10th Board *</label>
+                                                <select required={formData.role === 'student'} className="w-full px-3.5 py-2 border border-gray-300 rounded-lg bg-white text-sm"
+                                                    value={formData.tenthBoard} onChange={(e) => setFormData({ ...formData, tenthBoard: e.target.value })}>
+                                                    <option value="">Select Board</option>
+                                                    <option value="CBSE">CBSE (Central Board)</option>
+                                                    <option value="ICSE">ICSE / CISCE</option>
+                                                    <option value="State Board">State Board</option>
+                                                    <option value="IB">International Baccalaureate (IB)</option>
+                                                    <option value="Cambridge">Cambridge / IGCSE</option>
+                                                    <option value="NIOS">National Open School (NIOS)</option>
+                                                    <option value="Other">Other Recognized Board</option>
+                                                </select>
+                                            </div>
+                                            <div>
+                                                <label className="block text-xs font-bold uppercase text-gray-600 mb-1">Completion Year *</label>
+                                                <select required={formData.role === 'student'}
+                                                    className="w-full px-3.5 py-2 border border-gray-300 rounded-lg bg-white text-sm focus:ring-primary focus:border-primary"
+                                                    value={formData.tenthPassingYear} onChange={(e) => setFormData({ ...formData, tenthPassingYear: e.target.value })}>
+                                                    <option value="">Select Year</option>
+                                                    {YEAR_OPTIONS.map(yr => (
+                                                        <option key={yr} value={yr}>{yr}</option>
+                                                    ))}
+                                                </select>
+                                            </div>
+                                            <div>
+                                                <label className="block text-xs font-bold uppercase text-gray-600 mb-1">Score Type</label>
+                                                <select className="w-full px-3.5 py-2 border border-gray-300 rounded-lg bg-white text-sm"
+                                                    value={formData.tenthScoreType} onChange={(e) => setFormData({ ...formData, tenthScoreType: e.target.value })}>
+                                                    <option value="Percentage">Percentage (%)</option>
+                                                    <option value="CGPA">CGPA (out of 10)</option>
+                                                </select>
+                                            </div>
+                                            <div>
+                                                <label className="block text-xs font-bold uppercase text-gray-600 mb-1">
+                                                    10th {formData.tenthScoreType === 'CGPA' ? 'CGPA' : 'Percentage (%)'} *
+                                                </label>
+                                                <input type="number" step="0.01" min="0" max={formData.tenthScoreType === 'CGPA' ? 10 : 100}
+                                                    required={formData.role === 'student'}
+                                                    className="w-full px-3.5 py-2 border border-gray-300 rounded-lg bg-white text-sm"
+                                                    placeholder={formData.tenthScoreType === 'CGPA' ? 'e.g. 9.4' : 'e.g. 88.5'}
+                                                    value={formData.tenthPercentage} onChange={(e) => setFormData({ ...formData, tenthPercentage: e.target.value })} />
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    {/* 12th / Higher Secondary Education Card (Conditional) */}
+                                    {formData.admissionType !== 'Diploma Entry' && (
+                                        <div className="bg-blue-50/60 border border-blue-200 rounded-2xl p-5 space-y-4">
+                                            <div className="flex items-center justify-between">
+                                                <h3 className="font-bold text-blue-900 text-base flex items-center gap-2">
+                                                    <span>🎓</span> 12th / Higher Secondary (10+2) Details {formData.admissionType === 'Regular' && <span className="text-rose-500 text-xs">* Required</span>}
+                                                </h3>
+                                                <span className="text-xs font-semibold bg-blue-100 text-blue-800 px-2.5 py-0.5 rounded-full">
+                                                    {formData.admissionType === 'Regular' ? 'Mandatory for Regular UG' : 'Optional / Lateral'}
+                                                </span>
+                                            </div>
+                                            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+                                                <div className="lg:col-span-2">
+                                                    <label className="block text-xs font-bold uppercase text-gray-600 mb-1">12th School / Junior College Name {formData.admissionType === 'Regular' && '*'}</label>
+                                                    <input type="text" required={formData.role === 'student' && formData.admissionType === 'Regular' && formData.programs === 'UG'}
+                                                        className="w-full px-3.5 py-2 border border-gray-300 rounded-lg bg-white text-sm"
+                                                        placeholder="e.g. Delhi Public School"
+                                                        value={formData.twelfthSchoolName} onChange={(e) => setFormData({ ...formData, twelfthSchoolName: e.target.value })} />
+                                                </div>
+                                                <div>
+                                                    <label className="block text-xs font-bold uppercase text-gray-600 mb-1">12th Board {formData.admissionType === 'Regular' && '*'}</label>
+                                                    <select required={formData.role === 'student' && formData.admissionType === 'Regular' && formData.programs === 'UG'}
+                                                        className="w-full px-3.5 py-2 border border-gray-300 rounded-lg bg-white text-sm"
+                                                        value={formData.twelfthBoard} onChange={(e) => setFormData({ ...formData, twelfthBoard: e.target.value })}>
+                                                        <option value="">Select Board</option>
+                                                        <option value="CBSE">CBSE (Central Board)</option>
+                                                        <option value="ICSE">ISC / CISCE</option>
+                                                        <option value="State Board">State Board</option>
+                                                        <option value="IB">International Baccalaureate (IB)</option>
+                                                        <option value="Cambridge">Cambridge A-Levels</option>
+                                                        <option value="NIOS">National Open School (NIOS)</option>
+                                                        <option value="Other">Other Recognized Board</option>
+                                                    </select>
+                                                </div>
+                                                <div>
+                                                    <label className="block text-xs font-bold uppercase text-gray-600 mb-1">Completion Year {formData.admissionType === 'Regular' && '*'}</label>
+                                                    <select required={formData.role === 'student' && formData.admissionType === 'Regular' && formData.programs === 'UG'}
+                                                        className="w-full px-3.5 py-2 border border-gray-300 rounded-lg bg-white text-sm focus:ring-primary focus:border-primary"
+                                                        value={formData.twelfthPassingYear} onChange={(e) => setFormData({ ...formData, twelfthPassingYear: e.target.value })}>
+                                                        <option value="">Select Year</option>
+                                                        {YEAR_OPTIONS.map(yr => (
+                                                            <option key={yr} value={yr}>{yr}</option>
+                                                        ))}
+                                                    </select>
+                                                </div>
+                                                <div>
+                                                    <label className="block text-xs font-bold uppercase text-gray-600 mb-1">Score Type</label>
+                                                    <select className="w-full px-3.5 py-2 border border-gray-300 rounded-lg bg-white text-sm"
+                                                        value={formData.twelfthScoreType} onChange={(e) => setFormData({ ...formData, twelfthScoreType: e.target.value })}>
+                                                        <option value="Percentage">Percentage (%)</option>
+                                                        <option value="CGPA">CGPA (out of 10)</option>
+                                                    </select>
+                                                </div>
+                                                <div>
+                                                    <label className="block text-xs font-bold uppercase text-gray-600 mb-1">
+                                                        12th {formData.twelfthScoreType === 'CGPA' ? 'CGPA' : 'Percentage (%)'} {formData.admissionType === 'Regular' && '*'}
+                                                    </label>
+                                                    <input type="number" step="0.01" min="0" max={formData.twelfthScoreType === 'CGPA' ? 10 : 100}
+                                                        required={formData.role === 'student' && formData.admissionType === 'Regular' && formData.programs === 'UG'}
+                                                        className="w-full px-3.5 py-2 border border-gray-300 rounded-lg bg-white text-sm"
+                                                        placeholder={formData.twelfthScoreType === 'CGPA' ? 'e.g. 8.8' : 'e.g. 84.0'}
+                                                        value={formData.twelfthPercentage} onChange={(e) => setFormData({ ...formData, twelfthPercentage: e.target.value })} />
+                                                </div>
+                                            </div>
+                                        </div>
+                                    )}
+
+                                    {/* Diploma / Technical Education Card (For Lateral / Diploma Entries) */}
+                                    {(formData.admissionType === 'Lateral Entry' || formData.admissionType === 'Diploma Entry' || formData.programs === 'Diploma') && (
+                                        <div className="bg-amber-50/60 border border-amber-200 rounded-2xl p-5 space-y-4">
+                                            <div className="flex items-center justify-between">
+                                                <h3 className="font-bold text-amber-900 text-base flex items-center gap-2">
+                                                    <span>📜</span> Prior Diploma / Polytechnic Details <span className="text-rose-500 text-xs">* Required for Lateral Entry</span>
+                                                </h3>
+                                                <span className="text-xs font-semibold bg-amber-100 text-amber-800 px-2.5 py-0.5 rounded-full">Lateral / Diploma</span>
+                                            </div>
+                                            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+                                                <div className="lg:col-span-2">
+                                                    <label className="block text-xs font-bold uppercase text-gray-600 mb-1">Polytechnic / College Name *</label>
+                                                    <input type="text" className="w-full px-3.5 py-2 border border-gray-300 rounded-lg bg-white text-sm"
+                                                        placeholder="e.g. Government Polytechnic"
+                                                        value={formData.diplomaCollegeName} onChange={(e) => setFormData({ ...formData, diplomaCollegeName: e.target.value })} />
+                                                </div>
+                                                <div>
+                                                    <label className="block text-xs font-bold uppercase text-gray-600 mb-1">University / Board *</label>
+                                                    <input type="text" className="w-full px-3.5 py-2 border border-gray-300 rounded-lg bg-white text-sm"
+                                                        placeholder="e.g. State Board of Technical Education"
+                                                        value={formData.diplomaUniversity} onChange={(e) => setFormData({ ...formData, diplomaUniversity: e.target.value })} />
+                                                </div>
+                                                <div>
+                                                    <label className="block text-xs font-bold uppercase text-gray-600 mb-1">Completion Year *</label>
+                                                    <select className="w-full px-3.5 py-2 border border-gray-300 rounded-lg bg-white text-sm focus:ring-primary focus:border-primary"
+                                                        value={formData.diplomaPassingYear} onChange={(e) => setFormData({ ...formData, diplomaPassingYear: e.target.value })}>
+                                                        <option value="">Select Year</option>
+                                                        {YEAR_OPTIONS.map(yr => (
+                                                            <option key={yr} value={yr}>{yr}</option>
+                                                        ))}
+                                                    </select>
+                                                </div>
+                                                <div>
+                                                    <label className="block text-xs font-bold uppercase text-gray-600 mb-1">Branch / Stream *</label>
+                                                    <input type="text" className="w-full px-3.5 py-2 border border-gray-300 rounded-lg bg-white text-sm"
+                                                        placeholder="e.g. Computer Engineering"
+                                                        value={formData.diplomaBranch} onChange={(e) => setFormData({ ...formData, diplomaBranch: e.target.value })} />
+                                                </div>
+                                                <div>
+                                                    <label className="block text-xs font-bold uppercase text-gray-600 mb-1">Diploma Percentage (%) *</label>
+                                                    <input type="number" step="0.01" min="0" max="100" className="w-full px-3.5 py-2 border border-gray-300 rounded-lg bg-white text-sm"
+                                                        placeholder="e.g. 82.5"
+                                                        value={formData.diplomaPercentage} onChange={(e) => setFormData({ ...formData, diplomaPercentage: e.target.value })} />
+                                                </div>
+                                            </div>
+                                        </div>
+                                    )}
+
+                                    {/* Postgraduate / Prior Degree Card (For PG / Doctoral Programs) */}
+                                    {(formData.programs === 'PG' || formData.programs === 'Doctoral Programs') && (
+                                        <div className="bg-purple-50/60 border border-purple-200 rounded-2xl p-5 space-y-4">
+                                            <div className="flex items-center justify-between">
+                                                <h3 className="font-bold text-purple-900 text-base flex items-center gap-2">
+                                                    <span>🏛️</span> Prior Bachelor Degree Details <span className="text-rose-500 text-xs">* Required for PG</span>
+                                                </h3>
+                                                <span className="text-xs font-semibold bg-purple-100 text-purple-800 px-2.5 py-0.5 rounded-full">PG / Ph.D</span>
+                                            </div>
+                                            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+                                                <div className="lg:col-span-2">
+                                                    <label className="block text-xs font-bold uppercase text-gray-600 mb-1">Undergraduate College Name *</label>
+                                                    <input type="text" className="w-full px-3.5 py-2 border border-gray-300 rounded-lg bg-white text-sm"
+                                                        placeholder="e.g. National Institute of Technology"
+                                                        value={formData.ugCollegeName} onChange={(e) => setFormData({ ...formData, ugCollegeName: e.target.value })} />
+                                                </div>
+                                                <div>
+                                                    <label className="block text-xs font-bold uppercase text-gray-600 mb-1">Degree Conferred *</label>
+                                                    <input type="text" className="w-full px-3.5 py-2 border border-gray-300 rounded-lg bg-white text-sm"
+                                                        placeholder="e.g. B.Tech / B.Sc / BCA"
+                                                        value={formData.ugDegree} onChange={(e) => setFormData({ ...formData, ugDegree: e.target.value })} />
+                                                </div>
+                                                <div>
+                                                    <label className="block text-xs font-bold uppercase text-gray-600 mb-1">University Name *</label>
+                                                    <input type="text" className="w-full px-3.5 py-2 border border-gray-300 rounded-lg bg-white text-sm"
+                                                        placeholder="e.g. Mumbai University"
+                                                        value={formData.ugUniversity} onChange={(e) => setFormData({ ...formData, ugUniversity: e.target.value })} />
+                                                </div>
+                                                <div>
+                                                    <label className="block text-xs font-bold uppercase text-gray-600 mb-1">Graduation Year *</label>
+                                                    <select className="w-full px-3.5 py-2 border border-gray-300 rounded-lg bg-white text-sm focus:ring-primary focus:border-primary"
+                                                        value={formData.ugPassingYear} onChange={(e) => setFormData({ ...formData, ugPassingYear: e.target.value })}>
+                                                        <option value="">Select Year</option>
+                                                        {YEAR_OPTIONS.map(yr => (
+                                                            <option key={yr} value={yr}>{yr}</option>
+                                                        ))}
+                                                    </select>
+                                                </div>
+                                                <div>
+                                                    <label className="block text-xs font-bold uppercase text-gray-600 mb-1">Degree Percentage / CGPA *</label>
+                                                    <input type="number" step="0.01" min="0" max="100" className="w-full px-3.5 py-2 border border-gray-300 rounded-lg bg-white text-sm"
+                                                        placeholder="e.g. 78.5"
+                                                        value={formData.ugPercentage} onChange={(e) => setFormData({ ...formData, ugPercentage: e.target.value })} />
+                                                </div>
+                                            </div>
+                                        </div>
+                                    )}
+                                </div>
+                            </div>
 
                             <div>
                                 <h2 className="text-xl font-bold mb-4 text-primary border-b-2 border-primary pb-2">SECTION 4 — Parent / Guardian Information</h2>
@@ -1042,41 +1448,202 @@ const UserRegistration = () => {
                             </div>
 
                             <div>
-                                <h2 className="text-xl font-bold mb-4 text-primary border-b-2 border-primary pb-2">SECTION 5 — Hostel Information</h2>
-                                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                                    <div className="flex items-center">
-                                        <input type="checkbox" className="w-4 h-4 text-primary border-gray-300 rounded focus:ring-primary"
-                                            checked={formData.isHostelite} onChange={(e) => setFormData({ ...formData, isHostelite: e.target.checked })} id="isHostelite" />
-                                        <label htmlFor="isHostelite" className="ml-2 text-sm font-medium text-gray-700 cursor-pointer">Is Hostelite?</label>
+                                <div className="flex items-center justify-between border-b-2 border-primary pb-2 mb-4">
+                                    <h2 className="text-xl font-bold text-primary">SECTION 5 — Hostel Information</h2>
+                                    <span className="text-xs font-semibold bg-blue-100 text-blue-800 px-3 py-1 rounded-full">
+                                        {formData.isHostelite ? '🏠 Resident Student' : '🚶 Day Scholar'}
+                                    </span>
+                                </div>
+
+                                <div className="bg-slate-50 border border-slate-200 rounded-2xl p-5 space-y-5">
+                                    <div className="flex items-center justify-between bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
+                                        <div>
+                                            <label htmlFor="isHostelite" className="font-bold text-gray-800 text-sm cursor-pointer">
+                                                Hostel Accommodation Needed?
+                                            </label>
+                                            <p className="text-xs text-gray-500 mt-0.5">
+                                                Toggle to assign official campus hostel, block, room, and bed allocation.
+                                            </p>
+                                        </div>
+                                        <div className="flex items-center gap-3">
+                                            <input type="checkbox"
+                                                id="isHostelite"
+                                                className="w-5 h-5 text-primary border-gray-300 rounded focus:ring-primary cursor-pointer"
+                                                checked={formData.isHostelite}
+                                                onChange={(e) => {
+                                                    const checked = e.target.checked;
+                                                    setFormData(prev => ({
+                                                        ...prev,
+                                                        isHostelite: checked,
+                                                        hostelName: checked ? prev.hostelName : '',
+                                                        hostelBlock: checked ? prev.hostelBlock : '',
+                                                        hostelFloor: checked ? prev.hostelFloor : '',
+                                                        roomNumber: checked ? prev.roomNumber : '',
+                                                        bedNumber: checked ? prev.bedNumber : ''
+                                                    }));
+                                                }}
+                                            />
+                                            <span className="text-sm font-semibold text-gray-700">{formData.isHostelite ? 'Yes' : 'No'}</span>
+                                        </div>
                                     </div>
-                                    {formData.isHostelite && (
-                                        <>
-                                            <div>
-                                                <label className="block text-sm font-medium text-gray-700">Hostel Name</label>
-                                                <input type="text" className="mt-1 w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-primary focus:border-primary"
-                                                    value={formData.hostelName} onChange={(e) => setFormData({ ...formData, hostelName: e.target.value })} />
+
+                                    {!formData.isHostelite ? (
+                                        <div className="p-4 bg-gray-100 border border-dashed border-gray-300 rounded-xl text-center text-sm text-gray-500">
+                                            🚶 Student is designated as <strong>Day Scholar</strong>. Hostel room allocation and residential services are disabled.
+                                        </div>
+                                    ) : (
+                                        <div className="space-y-4">
+                                            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4">
+                                                {/* Hostel Name */}
+                                                <div>
+                                                    <label className="block text-xs font-bold uppercase text-gray-600 mb-1">Hostel Name *</label>
+                                                    <select required={formData.isHostelite}
+                                                        className="w-full px-3.5 py-2 border border-gray-300 rounded-lg bg-white text-sm focus:ring-primary focus:border-primary"
+                                                        value={formData.hostelName}
+                                                        onChange={(e) => setFormData(prev => ({
+                                                            ...prev,
+                                                            hostelName: e.target.value,
+                                                            hostelBlock: '',
+                                                            hostelFloor: '',
+                                                            roomNumber: '',
+                                                            bedNumber: ''
+                                                        }))}>
+                                                        <option value="">Select Hostel</option>
+                                                        {hostelTree.map(h => (
+                                                            <option key={h._id} value={h.name}>{h.name} ({h.gender})</option>
+                                                        ))}
+                                                        {hostelTree.length === 0 && [
+                                                            'Sardar Bhawan', 'Tagore Bhawan', 'Kalam Bhawan', 'Gargi Bhawan', 'Sarojini Bhawan'
+                                                        ].map(h => <option key={h} value={h}>{h}</option>)}
+                                                    </select>
+                                                </div>
+
+                                                {/* Hostel Block */}
+                                                <div>
+                                                    <label className="block text-xs font-bold uppercase text-gray-600 mb-1">Hostel Block *</label>
+                                                    <select required={formData.isHostelite}
+                                                        className="w-full px-3.5 py-2 border border-gray-300 rounded-lg bg-white text-sm focus:ring-primary focus:border-primary"
+                                                        value={formData.hostelBlock}
+                                                        disabled={!formData.hostelName}
+                                                        onChange={(e) => setFormData(prev => ({
+                                                            ...prev,
+                                                            hostelBlock: e.target.value,
+                                                            hostelFloor: '',
+                                                            roomNumber: '',
+                                                            bedNumber: ''
+                                                        }))}>
+                                                        <option value="">Select Block</option>
+                                                        {(() => {
+                                                            const selectedHostel = hostelTree.find(h => h.name === formData.hostelName);
+                                                            if (selectedHostel?.blocks?.length > 0) {
+                                                                return selectedHostel.blocks.map(b => (
+                                                                    <option key={b._id} value={b.name}>{b.name}</option>
+                                                                ));
+                                                            }
+                                                            return ['Block A', 'Block B', 'Block C'].map(b => <option key={b} value={b}>{b}</option>);
+                                                        })()}
+                                                    </select>
+                                                </div>
+
+                                                {/* Floor Number */}
+                                                <div>
+                                                    <label className="block text-xs font-bold uppercase text-gray-600 mb-1">Floor *</label>
+                                                    <select required={formData.isHostelite}
+                                                        className="w-full px-3.5 py-2 border border-gray-300 rounded-lg bg-white text-sm focus:ring-primary focus:border-primary"
+                                                        value={formData.hostelFloor}
+                                                        disabled={!formData.hostelBlock}
+                                                        onChange={(e) => setFormData(prev => ({
+                                                            ...prev,
+                                                            hostelFloor: e.target.value,
+                                                            roomNumber: '',
+                                                            bedNumber: ''
+                                                        }))}>
+                                                        <option value="">Select Floor</option>
+                                                        {(() => {
+                                                            const selectedHostel = hostelTree.find(h => h.name === formData.hostelName);
+                                                            const selectedBlock = selectedHostel?.blocks?.find(b => b.name === formData.hostelBlock);
+                                                            if (selectedBlock?.floors?.length > 0) {
+                                                                return selectedBlock.floors.map(f => (
+                                                                    <option key={f._id} value={f.floorNumber}>{f.floorName || `Floor ${f.floorNumber}`}</option>
+                                                                ));
+                                                            }
+                                                            return [1, 2, 3, 4, 5, 6].map(fl => <option key={fl} value={fl}>Floor {fl}</option>);
+                                                        })()}
+                                                    </select>
+                                                </div>
+
+                                                {/* Room Number */}
+                                                <div>
+                                                    <label className="block text-xs font-bold uppercase text-gray-600 mb-1">Room Number *</label>
+                                                    <select required={formData.isHostelite}
+                                                        className="w-full px-3.5 py-2 border border-gray-300 rounded-lg bg-white text-sm focus:ring-primary focus:border-primary"
+                                                        value={formData.roomNumber}
+                                                        disabled={!formData.hostelFloor}
+                                                        onChange={(e) => setFormData(prev => ({
+                                                            ...prev,
+                                                            roomNumber: e.target.value,
+                                                            bedNumber: ''
+                                                        }))}>
+                                                        <option value="">Select Room</option>
+                                                        {(() => {
+                                                            const selectedHostel = hostelTree.find(h => h.name === formData.hostelName);
+                                                            const selectedBlock = selectedHostel?.blocks?.find(b => b.name === formData.hostelBlock);
+                                                            const selectedFloor = selectedBlock?.floors?.find(f => String(f.floorNumber) === String(formData.hostelFloor));
+                                                            if (selectedFloor?.rooms?.length > 0) {
+                                                                return selectedFloor.rooms.map(r => (
+                                                                    <option key={r._id} value={r.roomNumber}>
+                                                                        Room {r.roomNumber} ({r.available > 0 ? `${r.available} bed avail` : 'Full'})
+                                                                    </option>
+                                                                ));
+                                                            }
+                                                            return ['101', '102', '201', '202', '301', '302', '616'].map(rm => <option key={rm} value={rm}>Room {rm}</option>);
+                                                        })()}
+                                                    </select>
+                                                </div>
+
+                                                {/* Bed Number */}
+                                                <div>
+                                                    <label className="block text-xs font-bold uppercase text-gray-600 mb-1">Bed Number *</label>
+                                                    <select required={formData.isHostelite}
+                                                        className="w-full px-3.5 py-2 border border-gray-300 rounded-lg bg-white text-sm focus:ring-primary focus:border-primary"
+                                                        value={formData.bedNumber}
+                                                        disabled={!formData.roomNumber}
+                                                        onChange={(e) => setFormData(prev => ({ ...prev, bedNumber: e.target.value }))}>
+                                                        <option value="">Select Bed</option>
+                                                        {(() => {
+                                                            const selectedHostel = hostelTree.find(h => h.name === formData.hostelName);
+                                                            const selectedBlock = selectedHostel?.blocks?.find(b => b.name === formData.hostelBlock);
+                                                            const selectedFloor = selectedBlock?.floors?.find(f => String(f.floorNumber) === String(formData.hostelFloor));
+                                                            const selectedRoom = selectedFloor?.rooms?.find(r => String(r.roomNumber) === String(formData.roomNumber));
+                                                            if (selectedRoom?.beds?.length > 0) {
+                                                                return selectedRoom.beds.map(bd => (
+                                                                    <option key={bd._id} value={bd.bedNumber} disabled={bd.status === 'Occupied'}>
+                                                                        Bed {bd.bedNumber} {bd.status === 'Occupied' ? '(Occupied)' : '(Available)'}
+                                                                    </option>
+                                                                ));
+                                                            }
+                                                            return ['Bed 1', 'Bed 2', 'Bed 3', 'Bed 4'].map(b => <option key={b} value={b}>{b}</option>);
+                                                        })()}
+                                                    </select>
+                                                </div>
                                             </div>
-                                            <div>
-                                                <label className="block text-sm font-medium text-gray-700">Hostel Block</label>
-                                                <input type="text" className="mt-1 w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-primary focus:border-primary"
-                                                    value={formData.hostelBlock} onChange={(e) => setFormData({ ...formData, hostelBlock: e.target.value })} />
+
+                                            {/* Real-time Hostel Fee & Billing Status Card (Read-only from Finance) */}
+                                            <div className="mt-4 p-4 rounded-xl border border-blue-200 bg-white/80 flex items-start gap-3 shadow-xs">
+                                                <span className="text-2xl mt-0.5">💳</span>
+                                                <div className="flex-1">
+                                                    <div className="flex items-center justify-between">
+                                                        <h4 className="text-sm font-bold text-gray-800">Hostel Fee & Payment Status</h4>
+                                                        <span className="text-xs font-semibold bg-amber-100 text-amber-800 border border-amber-200 px-2.5 py-0.5 rounded-full">
+                                                            Hostel fee account not generated
+                                                        </span>
+                                                    </div>
+                                                    <p className="text-xs text-gray-500 mt-1">
+                                                        Official institutional billing and hostel fee receipts are managed through the <strong>Finance Department</strong>. An authoritative fee account will be provisioned automatically once candidate admission and warden room allocation are finalized.
+                                                    </p>
+                                                </div>
                                             </div>
-                                            <div>
-                                                <label className="block text-sm font-medium text-gray-700">Floor Number</label>
-                                                <input type="text" className="mt-1 w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-primary focus:border-primary"
-                                                    value={formData.hostelFloor} onChange={(e) => setFormData({ ...formData, hostelFloor: e.target.value })} />
-                                            </div>
-                                            <div>
-                                                <label className="block text-sm font-medium text-gray-700">Room Number</label>
-                                                <input type="text" className="mt-1 w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-primary focus:border-primary"
-                                                    value={formData.roomNumber} onChange={(e) => setFormData({ ...formData, roomNumber: e.target.value })} />
-                                            </div>
-                                            <div>
-                                                <label className="block text-sm font-medium text-gray-700">Bed Number</label>
-                                                <input type="text" className="mt-1 w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-primary focus:border-primary"
-                                                    value={formData.bedNumber} onChange={(e) => setFormData({ ...formData, bedNumber: e.target.value })} />
-                                            </div>
-                                        </>
+                                        </div>
                                     )}
                                 </div>
                             </div>

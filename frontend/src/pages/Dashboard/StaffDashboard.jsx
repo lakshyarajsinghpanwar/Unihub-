@@ -1,6 +1,10 @@
 import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
-import { FaBed, FaUtensils, FaTools, FaBell, FaExclamationCircle } from 'react-icons/fa';
+import {
+    FaBed, FaUtensils, FaTools, FaBell, FaExclamationCircle,
+    FaShieldAlt, FaUserFriends, FaExchangeAlt, FaBroadcastTower,
+    FaHardHat, FaBoxOpen
+} from 'react-icons/fa';
 import axios from 'axios';
 import useAuth from '../../hooks/useAuth';
 import { STAFF_FEATURES } from '../../constants/staffPositionFeatures';
@@ -8,25 +12,103 @@ import { STAFF_FEATURES } from '../../constants/staffPositionFeatures';
 const StaffDashboard = () => {
     const { user } = useAuth();
     const [notifications, setNotifications] = useState([]);
+    const [securityStats, setSecurityStats] = useState(null);
 
     const positionFeatures = STAFF_FEATURES[user?.staffPosition] || [];
+    const isSecurityOfficer = user?.staffPosition === 'Security Officer';
 
     useEffect(() => {
+        const token = localStorage.getItem('token');
+        const config = { headers: { Authorization: `Bearer ${token}` } };
+
         const fetchNotifications = async () => {
             try {
-                const res = await axios.get('http://localhost:5001/api/notifications/staff');
+                const res = await axios.get('http://localhost:5001/api/notifications/staff', config);
                 setNotifications(res.data);
             } catch (error) {
                 console.error('Failed to fetch notifications', error);
             }
         };
 
+        const fetchSecurityStats = async () => {
+            if (!isSecurityOfficer) return;
+            try {
+                const res = await axios.get('http://localhost:5001/api/security/stats', config);
+                setSecurityStats(res.data);
+            } catch (error) {
+                console.error('Failed to fetch security stats', error);
+            }
+        };
+
         fetchNotifications();
-    }, []);
+        fetchSecurityStats();
+    }, [isSecurityOfficer]);
 
     return (
-        <div>
-            <h1 className="text-3xl font-bold mb-8">{user?.staffPosition || 'Staff'} Dashboard</h1>
+        <div className="space-y-8">
+            <div>
+                <h1 className="text-3xl font-bold text-gray-900">{user?.staffPosition || 'Staff'} Dashboard</h1>
+                <p className="text-gray-500 text-sm mt-1">Welcome back, {user?.name || 'Staff Member'}. Here is your operational overview.</p>
+            </div>
+
+            {/* Security Officer Operational KPI Cards */}
+            {isSecurityOfficer && securityStats && (
+                <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">
+                    <Link to="/staff/incidents" className="bg-white p-4 rounded-xl shadow-sm border border-gray-100 hover:shadow-md transition-all">
+                        <div className="flex items-center justify-between">
+                            <span className="text-xs font-semibold text-gray-500 uppercase">Open Incidents</span>
+                            <span className="p-2 bg-red-50 text-red-600 rounded-lg text-sm"><FaShieldAlt /></span>
+                        </div>
+                        <div className="text-2xl font-bold text-gray-900 mt-2">{securityStats.openIncidents || 0}</div>
+                        <div className="text-[10px] text-red-600 font-medium mt-1">Require action</div>
+                    </Link>
+
+                    <Link to="/staff/visitor-mgmt" className="bg-white p-4 rounded-xl shadow-sm border border-gray-100 hover:shadow-md transition-all">
+                        <div className="flex items-center justify-between">
+                            <span className="text-xs font-semibold text-gray-500 uppercase">Active Visitors</span>
+                            <span className="p-2 bg-blue-50 text-blue-600 rounded-lg text-sm"><FaUserFriends /></span>
+                        </div>
+                        <div className="text-2xl font-bold text-gray-900 mt-2">{securityStats.activeVisitors || 0}</div>
+                        <div className="text-[10px] text-blue-600 font-medium mt-1">On campus now</div>
+                    </Link>
+
+                    <Link to="/staff/gate-logs" className="bg-white p-4 rounded-xl shadow-sm border border-gray-100 hover:shadow-md transition-all">
+                        <div className="flex items-center justify-between">
+                            <span className="text-xs font-semibold text-gray-500 uppercase">Today's Gate Traffic</span>
+                            <span className="p-2 bg-indigo-50 text-indigo-600 rounded-lg text-sm"><FaExchangeAlt /></span>
+                        </div>
+                        <div className="text-2xl font-bold text-gray-900 mt-2">{securityStats.todayGateActivity || 0}</div>
+                        <div className="text-[10px] text-indigo-600 font-medium mt-1">{securityStats.todayGateEntries || 0} In / {securityStats.todayGateExits || 0} Out</div>
+                    </Link>
+
+                    <Link to="/staff/alerts" className="bg-white p-4 rounded-xl shadow-sm border border-gray-100 hover:shadow-md transition-all">
+                        <div className="flex items-center justify-between">
+                            <span className="text-xs font-semibold text-gray-500 uppercase">Active Alerts</span>
+                            <span className="p-2 bg-amber-50 text-amber-600 rounded-lg text-sm"><FaBroadcastTower /></span>
+                        </div>
+                        <div className="text-2xl font-bold text-gray-900 mt-2">{securityStats.activeAlerts || 0}</div>
+                        <div className="text-[10px] text-amber-600 font-medium mt-1">Broadcasted</div>
+                    </Link>
+
+                    <Link to="/staff/safety-reports" className="bg-white p-4 rounded-xl shadow-sm border border-gray-100 hover:shadow-md transition-all">
+                        <div className="flex items-center justify-between">
+                            <span className="text-xs font-semibold text-gray-500 uppercase">Open Hazards</span>
+                            <span className="p-2 bg-yellow-50 text-yellow-600 rounded-lg text-sm"><FaHardHat /></span>
+                        </div>
+                        <div className="text-2xl font-bold text-gray-900 mt-2">{securityStats.openSafetyReports || 0}</div>
+                        <div className="text-[10px] text-yellow-600 font-medium mt-1">Pending inspection</div>
+                    </Link>
+
+                    <Link to="/staff/lost-found" className="bg-white p-4 rounded-xl shadow-sm border border-gray-100 hover:shadow-md transition-all">
+                        <div className="flex items-center justify-between">
+                            <span className="text-xs font-semibold text-gray-500 uppercase">Held In Custody</span>
+                            <span className="p-2 bg-teal-50 text-teal-600 rounded-lg text-sm"><FaBoxOpen /></span>
+                        </div>
+                        <div className="text-2xl font-bold text-gray-900 mt-2">{securityStats.pendingLostFound || 0}</div>
+                        <div className="text-[10px] text-teal-600 font-medium mt-1">Lost & Found items</div>
+                    </Link>
+                </div>
+            )}
 
             {positionFeatures.length > 0 ? (
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">

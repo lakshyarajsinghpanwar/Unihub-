@@ -14,15 +14,15 @@ const TransportRegistration = require('../models/TransportRegistration');
 // behaviour of receiving every position-less role-wide broadcast.
 const STAFF_POSITION_CATEGORIES = {
     'Placement Officer': ['placement'],
-    'Transport Manager': ['transport', 'placement', 'general'],
-    'Hostel Warden': ['hostel', 'general'],
-    'Finance Officer': ['finance', 'general'],
-    'Librarian': ['library', 'general'],
-    'Examination Officer': ['exam', 'general'],
-    'Registrar': ['registrar', 'general'],
-    'Administrative Officer': ['adminofficer', 'hostel', 'finance', 'general'],
-    'Security Officer': ['security', 'general'],
-    'IT Administrator': ['it', 'general']
+    'Transport Manager': ['transport', 'placement'],
+    'Hostel Warden': ['hostel'],
+    'Finance Officer': ['finance'],
+    'Librarian': ['library'],
+    'Examination Officer': ['exam'],
+    'Registrar': ['registrar'],
+    'Administrative Officer': ['adminofficer', 'hostel', 'finance'],
+    'Security Officer': ['security'],
+    'IT Administrator': ['it']
 };
 
 // Build the Mongo conditions that match the position-less role-broadcast
@@ -95,8 +95,24 @@ const getNotificationsByRole = async (req, res) => {
     // 1. Individual notifications
     ors.push({ targetUser: user._id });
 
-    // 2. Global university announcements — intentionally visible to everyone
-    ors.push({ targetRole: 'all', hostelOnly: { $ne: true }, targetUser: { $exists: false } });
+    // 2. Global university announcements — visible to staff only if truly global or matching staff category
+    const staffPolicy = user.role === 'staff' && user.staffPosition
+        ? STAFF_POSITION_CATEGORIES[user.staffPosition]
+        : null;
+
+    if (user.role === 'staff' && staffPolicy) {
+        ors.push({
+            targetRole: 'all',
+            hostelOnly: { $ne: true },
+            targetUser: { $exists: false },
+            $or: [
+                { source: { $exists: false } },
+                { source: { $in: ['general', 'admin', 'announcement', 'calendar', ...staffPolicy] } }
+            ]
+        });
+    } else {
+        ors.push({ targetRole: 'all', hostelOnly: { $ne: true }, targetUser: { $exists: false } });
+    }
 
     // 3. Role/broadcast notifications scoped by position, department and division.
     //    Staff positions are position-scoped: a position-less role-wide broadcast
@@ -104,9 +120,6 @@ const getNotificationsByRole = async (req, res) => {
     //    to a staff circle if that circle owns the module the notification came
     //    from. Assignments explicitly targeting the user's exact position (or
     //    faculty position) are always delivered.
-    const staffPolicy = user.role === 'staff' && user.staffPosition
-        ? STAFF_POSITION_CATEGORIES[user.staffPosition]
-        : null;
     const scopeClauses = [{
         $or: [
             // Position-less role-wide broadcasts, category-restricted for

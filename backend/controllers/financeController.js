@@ -4,6 +4,11 @@ const StudentFee = require('../models/StudentFee');
 const FeeTransaction = require('../models/FeeTransaction');
 const FeeAlert = require('../models/FeeAlert');
 const Notification = require('../models/Notification');
+const Program = require('../models/Program');
+const Course = require('../models/Course');
+const Department = require('../models/Department');
+const Specialization = require('../models/Specialization');
+const AcademicYear = require('../models/AcademicYear');
 const { gateway } = require('../services/paymentGateway');
 
 // Default due window used when a fee account is auto-generated.
@@ -17,32 +22,74 @@ const deriveAcademicYear = (d = new Date()) => {
 
 // Lazily provision the student's fee account for the CURRENT session
 // (their enrolled semester within the derived academic year), derived from the
-// active fee structure for their course/department/semester. This is the
-// "next semester" auto-billing: when a student progresses to Sem N the account
-// appears automatically as soon as a structure for Sem N exists.
+// active fee structure for their program/course/department/specialization/semester.
+// This ensures student fees are resolved using their complete academic profile.
 const ensureCurrentSessionFee = async (student) => {
     const academicYear = deriveAcademicYear();
     const semester = Number(student.semester) || 1;
-    const existing = await StudentFee.findOne({ student: student._id, academicYear, semester });
-    if (existing) return existing;
+    const program = student.programs || student.program || 'UG';
+    const course = student.course;
+    const department = student.department;
+    const specialization = student.studentSpecialization || student.specialization || 'Core';
 
-    const structures = await FeeStructure.find({
+    const existing = await StudentFee.findOne({ student: student._id, academicYear, semester });
+    if (existing) {
+        if (!existing.specialization || existing.specialization !== specialization) {
+            existing.specialization = specialization;
+            if (program && !existing.program) existing.program = program;
+            await existing.save();
+        }
+        return existing;
+    }
+
+    // 1. Try finding exact fee structure matching complete academic scope
+    let structures = await FeeStructure.find({
         academicYear,
         semester,
-        department: student.department,
-        course: student.course,
+        department,
+        course,
+        program,
+        specialization,
         isActive: true
     });
+
+    // 2. Fallback to 'Core' specialization if specific specialization does not have separate fee structure
+    if (structures.length === 0 && specialization !== 'Core') {
+        structures = await FeeStructure.find({
+            academicYear,
+            semester,
+            department,
+            course,
+            program,
+            specialization: 'Core',
+            isActive: true
+        });
+    }
+
+    // 3. Fallback without program constraint if legacy record exists
+    if (structures.length === 0) {
+        structures = await FeeStructure.find({
+            academicYear,
+            semester,
+            department,
+            course,
+            isActive: true
+        });
+    }
+
     if (structures.length === 0) return null;
 
-    const program = structures.find(s => s.program)?.program || student.programs;
+    const resolvedProgram = structures.find(s => s.program)?.program || program;
+    const resolvedSpecialization = structures.find(s => s.specialization)?.specialization || specialization;
+
     return StudentFee.create({
         student: student._id,
         academicYear,
         semester,
-        department: student.department,
-        course: student.course,
-        program,
+        department,
+        course,
+        program: resolvedProgram,
+        specialization: resolvedSpecialization,
         division: student.division,
         components: structures.map(s => ({ name: s.name, amount: s.amount, paidAmount: 0 })),
         totalFees: structures.reduce((sum, s) => sum + s.amount, 0),
@@ -102,35 +149,101 @@ const badRequest = (res, message) => {
 
 // @desc   Get fee structure library (for the Student Fees / billing workflow)
 const getFeeStructures = async (req, res) => {
-    const { department, course, semester, academicYear, active } = req.query;
+    const { program, department, course, specialization, semester, academicYear, active, search } = req.query;
     const filter = {};
+    if (program) filter.program = program;
     if (department) filter.department = department;
     if (course) filter.course = course;
+    if (specialization) filter.specialization = specialization;
     if (semester) filter.semester = Number(semester);
     if (academicYear) filter.academicYear = academicYear;
-    if (active !== undefined) filter.isActive = active === 'true';
-    const structures = await FeeStructure.find(filter).sort({ semester: 1, name: 1 });
+    if (active !== undefined && active !== '') filter.isActive = active === 'true';
+    if (search) {
+        filter.$or = [
+            { name: new RegExp(search, 'i') },
+            { department: new RegExp(search, 'i') },
+            { course: new RegExp(search, 'i') },
+            { program: new RegExp(search, 'i') },
+            { specialization: new RegExp(search, 'i') }
+        ];
+    }
+    const structures = await FeeStructure.find(filter).sort({ program: 1, course: 1, department: 1, semester: 1, name: 1 });
     res.json(structures);
 };
 
-const createFeeStructure = async (req, res) => {
-    const { department, course, program, semester, academicYear, name, amount } = req.body;
-    if (!department || !course || !semester || !academicYear || !name || amount === undefined || amount === null) {
-        badRequest(res, 'Department, course, semester, academic year, component name and amount are required');
+const validateAcademicCombination = async (res, { program, course, department, specialization, semester }) => {
+    if (!program || !course || !department || !semester) {
+        badRequest(res, 'Program, course, department, and semester are required');
     }
+
+    const programDoc = await Program.findOne({ name: program.trim(), isActive: true });
+    if (!programDoc) {
+        badRequest(res, `Program "${program}" does not exist or is inactive in academic master data`);
+    }
+
+    const courseDoc = await Course.findOne({ name: course.trim(), program: program.trim(), isActive: true });
+    if (!courseDoc) {
+        badRequest(res, `Course "${course}" is not configured for program "${program}" in academic master data`);
+    }
+
+    const deptDoc = await Department.findOne({ name: department.trim(), isActive: true });
+    if (!deptDoc) {
+        badRequest(res, `Department "${department}" does not exist or is inactive in academic master data`);
+    }
+
+    const specName = (specialization || 'Core').trim();
+    if (specName !== 'Core') {
+        const specDoc = await Specialization.findOne({ name: specName, department: department.trim(), isActive: true });
+        if (!specDoc) {
+            badRequest(res, `Specialization "${specName}" is not configured for department "${department}" in academic master data`);
+        }
+    }
+
+    const semNum = Number(semester);
+    const maxSem = courseDoc?.totalSemesters || 12;
+    if (isNaN(semNum) || semNum < 1 || semNum > maxSem) {
+        badRequest(res, `Semester must be between 1 and ${maxSem} for ${course}`);
+    }
+
+    return { program: program.trim(), course: course.trim(), department: department.trim(), specialization: specName, semester: semNum };
+};
+
+const createFeeStructure = async (req, res) => {
+    const { department, course, program, specialization, semester, academicYear, name, amount } = req.body;
+    if (!name || !name.trim()) badRequest(res, 'Fee component name is required');
+    if (amount === undefined || amount === null || isNaN(Number(amount))) badRequest(res, 'Valid amount is required');
     if (Number(amount) < 0) badRequest(res, 'Amount cannot be negative');
-    const existing = await FeeStructure.findOne({ department, course, semester, academicYear, name });
-    if (existing) badRequest(res, `Fee component "${name}" already exists for this class and academic year`);
+    if (!academicYear || !academicYear.trim()) badRequest(res, 'Academic year is required');
+
+    const validated = await validateAcademicCombination(res, { program, course, department, specialization, semester });
+
+    const existing = await FeeStructure.findOne({
+        program: validated.program,
+        course: validated.course,
+        department: validated.department,
+        specialization: validated.specialization,
+        semester: validated.semester,
+        academicYear: academicYear.trim(),
+        name: name.trim()
+    });
+
+    if (existing) {
+        badRequest(res, 'Fee structure already exists for this academic combination.');
+    }
+
     const structure = await FeeStructure.create({
-        department,
-        course,
-        program,
-        semester: Number(semester),
-        academicYear,
-        name,
+        program: validated.program,
+        course: validated.course,
+        department: validated.department,
+        specialization: validated.specialization,
+        semester: validated.semester,
+        academicYear: academicYear.trim(),
+        name: name.trim(),
         amount: Number(amount),
+        isActive: true,
         createdBy: req.user._id
     });
+
     res.status(201).json(structure);
 };
 
@@ -146,40 +259,50 @@ const deactivateFeeStructure = async (req, res) => {
 const updateFeeStructure = async (req, res) => {
     const structure = await FeeStructure.findById(req.params.id);
     if (!structure) notFound(res, 'Fee structure not found');
-    const { name, amount, department, course, program, semester, academicYear, isActive } = req.body;
+    const { name, amount, department, course, program, specialization, semester, academicYear, isActive } = req.body;
 
-    const next = {
-        name: name || structure.name,
-        department: department || structure.department,
-        course: course || structure.course,
-        program: program || structure.program,
-        semester: semester !== undefined && semester !== null && semester !== '' ? Number(semester) : structure.semester,
-        academicYear: academicYear || structure.academicYear
-    };
-    if (amount !== undefined && amount !== null) {
+    const targetProgram = program || structure.program || 'UG';
+    const targetCourse = course || structure.course;
+    const targetDept = department || structure.department;
+    const targetSpec = specialization !== undefined ? specialization : (structure.specialization || 'Core');
+    const targetSem = semester !== undefined && semester !== null && semester !== '' ? Number(semester) : structure.semester;
+    const targetYear = academicYear || structure.academicYear;
+    const targetName = name ? name.trim() : structure.name;
+
+    const validated = await validateAcademicCombination(res, {
+        program: targetProgram,
+        course: targetCourse,
+        department: targetDept,
+        specialization: targetSpec,
+        semester: targetSem
+    });
+
+    let nextAmount = structure.amount;
+    if (amount !== undefined && amount !== null && !isNaN(Number(amount))) {
         if (Number(amount) < 0) badRequest(res, 'Amount cannot be negative');
-        next.amount = Number(amount);
-    } else {
-        next.amount = structure.amount;
+        nextAmount = Number(amount);
     }
 
     const clash = await FeeStructure.findOne({
-        department: next.department,
-        course: next.course,
-        semester: next.semester,
-        academicYear: next.academicYear,
-        name: next.name,
+        program: validated.program,
+        course: validated.course,
+        department: validated.department,
+        specialization: validated.specialization,
+        semester: validated.semester,
+        academicYear: targetYear.trim(),
+        name: targetName,
         _id: { $ne: structure._id }
     });
-    if (clash) badRequest(res, `Fee component "${next.name}" already exists for this class and academic year`);
+    if (clash) badRequest(res, 'Fee structure already exists for this academic combination.');
 
-    structure.name = next.name;
-    structure.department = next.department;
-    structure.course = next.course;
-    structure.program = next.program;
-    structure.semester = next.semester;
-    structure.academicYear = next.academicYear;
-    structure.amount = next.amount;
+    structure.name = targetName;
+    structure.program = validated.program;
+    structure.course = validated.course;
+    structure.department = validated.department;
+    structure.specialization = validated.specialization;
+    structure.semester = validated.semester;
+    structure.academicYear = targetYear.trim();
+    structure.amount = nextAmount;
     if (isActive !== undefined) structure.isActive = !!isActive;
     structure.updatedBy = req.user._id;
     await structure.save();
@@ -190,8 +313,10 @@ const activateFeeStructure = async (req, res) => {
     const structure = await FeeStructure.findById(req.params.id);
     if (!structure) notFound(res, 'Fee structure not found');
     const conflict = await FeeStructure.findOne({
+        program: structure.program,
         department: structure.department,
         course: structure.course,
+        specialization: structure.specialization || 'Core',
         semester: structure.semester,
         academicYear: structure.academicYear,
         name: structure.name,
@@ -207,13 +332,17 @@ const activateFeeStructure = async (req, res) => {
 
 // @desc   Roll a whole academic year's active structures forward to a new year
 const duplicateFeeStructures = async (req, res) => {
-    const { sourceAcademicYear, targetAcademicYear, semester, department } = req.body;
+    const { sourceAcademicYear, targetAcademicYear, semester, department, program, course, specialization } = req.body;
     if (!sourceAcademicYear || !targetAcademicYear) badRequest(res, 'Source and target academic years are required');
     if (sourceAcademicYear === targetAcademicYear) badRequest(res, 'Source and target academic years must differ');
 
     const sourceFilter = { academicYear: sourceAcademicYear, isActive: true };
     if (semester !== undefined && semester !== '') sourceFilter.semester = Number(semester);
     if (department) sourceFilter.department = department;
+    if (program) sourceFilter.program = program;
+    if (course) sourceFilter.course = course;
+    if (specialization) sourceFilter.specialization = specialization;
+
     const sources = await FeeStructure.find(sourceFilter);
     if (sources.length === 0) badRequest(res, 'No active fee structures found for the source academic year');
 
@@ -221,18 +350,20 @@ const duplicateFeeStructures = async (req, res) => {
     let skipped = 0;
     for (const s of sources) {
         const existing = await FeeStructure.findOne({
-            department: s.department,
+            program: s.program || 'UG',
             course: s.course,
-            program: s.program,
+            department: s.department,
+            specialization: s.specialization || 'Core',
             semester: s.semester,
             academicYear: targetAcademicYear,
             name: s.name
         });
         if (existing) { skipped += 1; continue; }
         await FeeStructure.create({
-            department: s.department,
+            program: s.program || 'UG',
             course: s.course,
-            program: s.program,
+            department: s.department,
+            specialization: s.specialization || 'Core',
             semester: s.semester,
             academicYear: targetAcademicYear,
             name: s.name,
@@ -251,26 +382,34 @@ const duplicateFeeStructures = async (req, res) => {
 
 // @desc   Generate (bill) student fee accounts from active fee structures
 const generateStudentFees = async (req, res) => {
-    const { academicYear, semester, department, division, dueDate } = req.body;
+    const { academicYear, semester, department, division, course, program, specialization, dueDate } = req.body;
     if (!academicYear || !semester) badRequest(res, 'Academic year and semester are required');
 
     const structFilter = { academicYear, semester: Number(semester), isActive: true };
     if (department) structFilter.department = department;
+    if (course) structFilter.course = course;
+    if (program) structFilter.program = program;
+    if (specialization) structFilter.specialization = specialization;
+
     const structures = await FeeStructure.find(structFilter);
     if (structures.length === 0) {
-        badRequest(res, 'No active fee structures found for the selected class and academic year');
+        badRequest(res, 'No active fee structures found for the selected academic scope');
     }
 
     const studentFilter = { role: 'student', semester: Number(semester) };
     if (department) studentFilter.department = department;
+    if (course) studentFilter.course = course;
     if (division !== undefined && division !== '') studentFilter.division = division;
-    const students = await User.find(studentFilter).select('_id enrollmentNo department course programs semester division rollNumber admissionYear');
+
+    const students = await User.find(studentFilter).select('_id name enrollmentNo department course programs semester division rollNumber studentSpecialization admissionYear');
     if (students.length === 0) badRequest(res, 'No students found for the selected scope');
 
-    const byCourse = {};
+    // Group active structures by exact scope: program|course|department|specialization
+    const byScope = {};
     structures.forEach(s => {
-        if (!byCourse[s.course]) byCourse[s.course] = { program: s.program, components: [] };
-        byCourse[s.course].components.push({ name: s.name, amount: s.amount });
+        const key = `${s.program || 'UG'}|${s.course}|${s.department}|${s.specialization || 'Core'}`;
+        if (!byScope[key]) byScope[key] = { program: s.program || 'UG', course: s.course, department: s.department, specialization: s.specialization || 'Core', components: [] };
+        byScope[key].components.push({ name: s.name, amount: s.amount });
     });
 
     let created = 0;
@@ -278,8 +417,24 @@ const generateStudentFees = async (req, res) => {
     const genDueDate = dueDate ? new Date(dueDate) : new Date(Date.now() + 30 * 86400000);
 
     for (const student of students) {
-        const scope = byCourse[student.course];
-        if (!scope) continue;
+        const studentProg = student.programs || 'UG';
+        const studentCourse = student.course;
+        const studentDept = student.department;
+        const studentSpec = student.studentSpecialization || 'Core';
+
+        // Match exact scope first, then fallback to Core specialization
+        let scope = byScope[`${studentProg}|${studentCourse}|${studentDept}|${studentSpec}`];
+        if (!scope && studentSpec !== 'Core') {
+            scope = byScope[`${studentProg}|${studentCourse}|${studentDept}|Core`];
+        }
+        // General course fallback if needed
+        if (!scope) {
+            const fallbackKey = Object.keys(byScope).find(k => k.startsWith(`${studentProg}|${studentCourse}|`));
+            if (fallbackKey) scope = byScope[fallbackKey];
+        }
+
+        if (!scope || scope.components.length === 0) continue;
+
         const totalFees = scope.components.reduce((sum, c) => sum + c.amount, 0);
         const components = scope.components.map(c => ({ name: c.name, amount: c.amount, paidAmount: 0 }));
 
@@ -287,9 +442,10 @@ const generateStudentFees = async (req, res) => {
         if (fee) {
             fee.components = components;
             fee.totalFees = totalFees;
-            fee.department = student.department;
-            fee.course = student.course;
-            fee.program = student.program || scope.program;
+            fee.department = studentDept;
+            fee.course = studentCourse;
+            fee.program = studentProg;
+            fee.specialization = studentSpec;
             fee.division = student.division;
             fee.dueDate = fee.dueDate || genDueDate;
             fee.updatedBy = req.user._id;
@@ -302,9 +458,10 @@ const generateStudentFees = async (req, res) => {
                 student: student._id,
                 academicYear,
                 semester: Number(semester),
-                department: student.department,
-                course: student.course,
-                program: student.program || scope.program,
+                department: studentDept,
+                course: studentCourse,
+                program: studentProg,
+                specialization: studentSpec,
                 division: student.division,
                 components,
                 totalFees,
@@ -323,13 +480,14 @@ const generateStudentFees = async (req, res) => {
 // @desc   Officer list of student fee records (with filters + search)
 const listStudentFees = async (req, res) => {
     const {
-        search, department, course, program, academicYear, semester, division, status, waived
+        search, department, course, program, specialization, academicYear, semester, division, status, waived
     } = req.query;
 
     const match = {};
     if (department) match.department = department;
     if (course) match.course = course;
     if (program) match.program = program;
+    if (specialization) match.specialization = specialization;
     if (academicYear) match.academicYear = academicYear;
     if (semester) match.semester = Number(semester);
     if (division) match.division = division;
@@ -366,13 +524,15 @@ const listStudentFees = async (req, res) => {
                 enrollmentNo: fee.student.enrollmentNo,
                 email: fee.student.email,
                 division: fee.student.division,
-                rollNumber: fee.student.rollNumber
+                rollNumber: fee.student.rollNumber,
+                studentSpecialization: fee.student.studentSpecialization || 'Core'
             },
             academicYear: fee.academicYear,
             semester: fee.semester,
             department: fee.department,
             course: fee.course,
             program: fee.program,
+            specialization: fee.specialization || fee.student.studentSpecialization || 'Core',
             division: fee.division,
             components: fee.components,
             totalFees: fee.totalFees,
@@ -1010,6 +1170,8 @@ const getMyFees = async (req, res) => {
             semester: fee.semester,
             department: fee.department,
             course: fee.course,
+            program: fee.program || req.user.programs || 'UG',
+            specialization: fee.specialization || req.user.studentSpecialization || 'Core',
             division: fee.division,
             components: fee.components,
             totalFees: fee.totalFees,
@@ -1035,53 +1197,147 @@ const getMyFees = async (req, res) => {
 };
 
 const getOptions = async (req, res) => {
-    // Every option key is always returned as an array so the UI never has to
-    // defensively unwrap an undefined value. Values remain 100% data-driven.
-    const fees = await StudentFee.find({}).lean();
-    const structures = await FeeStructure.find({}).lean();
-    const students = await User.find({ role: 'student' }).select('department course programs semester').lean();
+    try {
+        const [programsDb, coursesDb, deptsDb, specsDb, yearsDb] = await Promise.all([
+            Program.find({ isActive: true }).sort({ name: 1 }).lean(),
+            Course.find({ isActive: true }).sort({ name: 1 }).lean(),
+            Department.find({ isActive: true }).sort({ name: 1 }).lean(),
+            Specialization.find({ isActive: true }).sort({ name: 1 }).lean(),
+            AcademicYear.find({ isActive: true }).sort({ label: -1 }).lean()
+        ]);
 
-    const academicYears = [];
-    const semesters = [];
-    const departments = [];
-    const courses = [];
-    const programs = [];
+        const hierarchy = programsDb.map(p => {
+            const pCourses = coursesDb.filter(c => c.program === p.name);
+            return {
+                name: p.name,
+                code: p.code,
+                courses: pCourses.map(c => {
+                    let cDepts = deptsDb.filter(d => d.courses && d.courses.includes(c.name));
+                    if (cDepts.length === 0) cDepts = deptsDb;
+                    return {
+                        name: c.name,
+                        code: c.code,
+                        durationYears: c.durationYears || 4,
+                        totalSemesters: c.totalSemesters || 8,
+                        departments: cDepts.map(d => {
+                            const dSpecs = specsDb.filter(s => s.department === d.name);
+                            const specNames = dSpecs.map(s => s.name);
+                            if (!specNames.includes('Core')) {
+                                specNames.unshift('Core');
+                            }
+                            return {
+                                name: d.name,
+                                code: d.code,
+                                shortForm: d.shortForm,
+                                specializations: specNames
+                            };
+                        })
+                    };
+                })
+            };
+        });
 
-    const pushUnique = (arr, v) => {
-        if (v !== undefined && v !== null && v !== '' && !arr.includes(v)) arr.push(v);
-    };
+        const academicYears = yearsDb.map(y => y.label);
+        if (!academicYears.includes('2026-2027')) academicYears.unshift('2026-2027');
+        if (!academicYears.includes('2027-2028')) academicYears.push('2027-2028');
 
-    fees.forEach(f => {
-        pushUnique(academicYears, f.academicYear);
-        pushUnique(semesters, f.semester);
-        pushUnique(departments, f.department);
-        pushUnique(courses, f.course);
-        pushUnique(programs, f.program);
-    });
-    structures.forEach(s => {
-        pushUnique(academicYears, s.academicYear);
-        pushUnique(semesters, s.semester);
-        pushUnique(departments, s.department);
-        pushUnique(courses, s.course);
-        pushUnique(programs, s.program);
-    });
-    students.forEach(s => {
-        pushUnique(departments, s.department);
-        pushUnique(courses, s.course);
-        pushUnique(semesters, s.semester);
-        pushUnique(programs, s.programs);
-    });
+        const programs = [...new Set(programsDb.map(p => p.name))];
+        const courses = [...new Set(coursesDb.map(c => c.name))];
+        const departments = [...new Set(deptsDb.map(d => d.name))];
+        const specializations = ['Core', ...new Set(specsDb.map(s => s.name).filter(s => s !== 'Core'))];
+        const semesters = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
 
-    semesters.sort((a, b) => a - b);
+        res.json({
+            academicYears,
+            semesters,
+            departments,
+            courses,
+            programs,
+            specializations,
+            hierarchy,
+            statuses: ['Pending', 'Partially Paid', 'Paid', 'Overdue', 'Waived']
+        });
+    } catch (err) {
+        console.error('Error fetching finance options:', err);
+        res.status(500).json({ message: 'Server error while fetching finance options' });
+    }
+};
 
-    res.json({
-        academicYears,
-        semesters,
-        departments,
-        courses,
-        programs,
-        statuses: ['Pending', 'Partially Paid', 'Paid', 'Overdue', 'Waived']
-    });
+// @desc    Get authoritative hostel fee status for a student from real Finance records
+// @route   GET /api/finance/student-hostel-fee/:studentId
+// @access  Private (Staff/Admin/Student)
+const getHostelFeeStatus = async (req, res) => {
+    try {
+        const { studentId } = req.params;
+        const studentFees = await StudentFee.find({ student: studentId }).sort({ createdAt: -1 });
+
+        if (!studentFees || studentFees.length === 0) {
+            return res.json({
+                hasAccount: false,
+                displayStatus: 'Hostel fee account not generated',
+                status: 'Not Generated',
+                totalFees: 0,
+                paidAmount: 0,
+                outstanding: 0,
+                dueDate: null
+            });
+        }
+
+        // Look for any component matching 'Hostel' across recorded sessions
+        let hostelComponent = null;
+        let parentFee = null;
+
+        for (const fee of studentFees) {
+            const comp = (fee.components || []).find(c => /hostel/i.test(c.name));
+            if (comp) {
+                hostelComponent = comp;
+                parentFee = fee;
+                break;
+            }
+        }
+
+        if (!hostelComponent) {
+            return res.json({
+                hasAccount: false,
+                displayStatus: 'Hostel fee account not generated',
+                status: 'Not Generated',
+                totalFees: 0,
+                paidAmount: 0,
+                outstanding: 0,
+                dueDate: null
+            });
+        }
+
+        const total = hostelComponent.amount || 0;
+        const paid = hostelComponent.paidAmount || 0;
+        const outstanding = Math.max(0, total - paid);
+
+        let status = 'Pending';
+        if (parentFee.waived) {
+            status = 'Waived';
+        } else if (paid >= total && total > 0) {
+            status = 'Paid';
+        } else if (paid > 0 && paid < total) {
+            status = 'Partially Paid';
+        } else if (parentFee.dueDate && new Date() > new Date(parentFee.dueDate) && outstanding > 0) {
+            status = 'Overdue';
+        }
+
+        return res.json({
+            hasAccount: true,
+            displayStatus: status,
+            status,
+            totalFees: total,
+            paidAmount: paid,
+            outstanding,
+            dueDate: parentFee.dueDate || null,
+            academicYear: parentFee.academicYear,
+            semester: parentFee.semester
+        });
+    } catch (err) {
+        console.error('Error fetching hostel fee status:', err);
+        res.status(500).json({ message: 'Failed to retrieve hostel fee status' });
+    }
 };
 
 module.exports = {
@@ -1107,5 +1363,6 @@ module.exports = {
     sendFeeAlerts,
     listFeeAlerts,
     getMyFees,
-    getOptions
+    getOptions,
+    getHostelFeeStatus
 };

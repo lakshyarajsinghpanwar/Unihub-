@@ -55,6 +55,29 @@ const userSchema = mongoose.Schema({
         type: String
     },
 
+    // ── Identification & Personal Records ─────────────────────────────────────
+    idType: {
+        type: String,
+        enum: ['Aadhaar Card', 'PAN Card', 'Passport', 'Voter ID', 'Driving License', 'ABC ID', 'National ID', 'Other'],
+        default: 'Aadhaar Card'
+    },
+    idNumber: {
+        type: String
+    },
+    nationalId: {
+        type: String // Preserved for backward compatibility
+    },
+    alternatePhone: {
+        type: String
+    },
+
+    // ── Verification & Account Status ──────────────────────────────────────────
+    verificationStatus: {
+        type: String,
+        enum: ['UNVERIFIED', 'UNDER_REVIEW', 'VERIFIED', 'REJECTED', 'OVERDUE', 'RESTRICTED'],
+        default: 'UNVERIFIED'
+    },
+
     // ── Shared fields for Teaching & Non-Teaching Staff ──────────────────────
     staffId: {
         type: String,
@@ -64,18 +87,52 @@ const userSchema = mongoose.Schema({
         type: String,
         enum: ['Single', 'Married', 'Divorced', 'Widowed']
     },
-    nationalId: {
-        type: String
-    },
-    alternatePhone: {
-        type: String
-    },
 
     // Student specific fields
     enrollmentNo: {
         type: String,
         unique: true,
         sparse: true
+    },
+    admissionType: {
+        type: String,
+        enum: ['Regular', 'Lateral Entry', 'Diploma Entry', 'Transfer', 'International'],
+        default: 'Regular'
+    },
+    academicHistory: {
+        tenth: {
+            schoolName: { type: String },
+            board: { type: String },
+            passingYear: { type: Number },
+            percentage: { type: Number },
+            scoreType: { type: String, enum: ['Percentage', 'CGPA', 'Grade'], default: 'Percentage' },
+            scoreValue: { type: Number },
+            qualificationType: { type: String, default: '10th / Secondary' }
+        },
+        twelfth: {
+            schoolName: { type: String },
+            board: { type: String },
+            passingYear: { type: Number },
+            percentage: { type: Number },
+            scoreType: { type: String, enum: ['Percentage', 'CGPA', 'Grade'], default: 'Percentage' },
+            scoreValue: { type: Number },
+            qualificationType: { type: String, default: '12th / Higher Secondary' }
+        },
+        diploma: {
+            collegeName: { type: String },
+            universityBoard: { type: String },
+            passingYear: { type: Number },
+            percentage: { type: Number },
+            branch: { type: String }
+        },
+        undergraduate: {
+            collegeName: { type: String },
+            university: { type: String },
+            passingYear: { type: Number },
+            percentage: { type: Number },
+            degree: { type: String },
+            specialization: { type: String }
+        }
     },
     department: {
         type: String

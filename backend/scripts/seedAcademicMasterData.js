@@ -13,13 +13,14 @@ const { normalizeDepartmentName } = require('../utils/departmentUtils');
 
 // Canonical Department Codes matching User ID generation rules
 const CANONICAL_DEPARTMENT_CODES = {
-    'Computer Science & Engineering': '105',
-    'Information Technology': '106',
-    'Artificial Intelligence & Data Science': '107',
-    'Electronics & Communication Engineering': '108',
-    'Mechanical Engineering': '109',
-    'Civil Engineering': '110',
-    'Electrical Engineering': '111',
+    // B.Tech (700s — non-conflicting range)
+    'Computer Science & Engineering': '705',
+    'Information Technology': '706',
+    'Artificial Intelligence & Data Science': '707',
+    'Electronics & Communication Engineering': '708',
+    'Mechanical Engineering': '709',
+    'Civil Engineering': '710',
+    'Electrical Engineering': '711',
     'Computer Applications': '205',
     'Business Administration': '305',
     'Marketing': '306',

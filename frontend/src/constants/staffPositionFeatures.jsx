@@ -10,6 +10,7 @@ import {
 export const STAFF_FEATURES = {
     'Registrar': [
         { name: 'Student Records', path: '/staff/students', icon: <FaUserGraduate /> },
+        { name: 'Document Verification', path: '/staff/document-verification', icon: <FaFileAlt /> },
         { name: 'Approve Registrations', path: '/staff/approvals', icon: <FaClipboardCheck /> },
         { name: 'Academic Calendar', path: '/staff/calendar', icon: <FaCalendarAlt /> },
         { name: 'Exam Schedule', path: '/staff/exam-schedule', icon: <FaClipboardCheck /> },
@@ -106,5 +107,8 @@ export const STAFF_FEATURES = {
         { name: 'Security Alerts', path: '/staff/alerts', icon: <FaShieldAlt /> },
         { name: 'Lost & Found', path: '/staff/lost-found', icon: <FaBoxOpen /> },
         { name: 'Safety Reports', path: '/staff/safety-reports', icon: <FaChartBar /> },
+        { name: 'Campus Map', path: '/staff/map', icon: <FaMapMarkedAlt /> },
+        { name: 'Academic Calendar', path: '/staff/calendar', icon: <FaCalendarAlt /> },
+        { name: 'Request Transport', path: '/staff/transport-request', icon: <FaBus /> },
     ],
 };

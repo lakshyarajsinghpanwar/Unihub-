@@ -167,19 +167,21 @@ const StudentFeesView = () => {
                     <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4 border-b bg-gray-50">
                         <div>
                             <h3 className="font-bold text-gray-800">{f.academicYear} · Semester {f.semester}</h3>
-                            <p className="text-xs text-gray-500">{f.department} ({f.course}) {f.division && `· Division ${f.division}`}</p>
+                            <p className="text-xs text-gray-500">
+                                {f.program || 'UG'} · {f.course} · {f.department} · <span className="font-semibold text-indigo-700">{f.specialization || 'Core'}</span> {f.division && `· Division ${f.division}`}
+                            </p>
                         </div>
                         <div className="flex items-center gap-2">
                             <StatusPill status={f.status} />
                             {f.dueAmount > 0 && !f.waived && (
-                                <button onClick={() => openPay(f)} className="px-3 py-1.5 text-xs font-bold text-white bg-sky-600 hover:bg-sky-700 rounded-lg">
-                                    Pay Now
+                                <button onClick={() => openPay(f)} className="px-4 py-1.5 text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg shadow-sm">
+                                    Pay Fees
                                 </button>
                             )}
                             {f.dueAmount === 0 && f.status === 'Paid' && (
                                 <>
                                     <span className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-emerald-700 bg-emerald-100 rounded-lg">
-                                        <FaCheckCircle /> Fees Fully Paid
+                                        <FaCheckCircle /> Paid in Full
                                     </span>
                                     <button onClick={() => openLatestReceipt(f)} className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-indigo-600 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 rounded-lg">
                                         <FaPrint /> View Receipt

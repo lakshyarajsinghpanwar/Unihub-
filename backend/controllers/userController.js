@@ -216,14 +216,14 @@ const getNextRollNumber = async (req, res) => {
 };
 
 const DEPARTMENT_CODES = {
-    // B.Tech
-    'Computer Science & Engineering': '105',
-    'Information Technology': '106',
-    'Artificial Intelligence & Data Science': '107',
-    'Electronics & Communication Engineering': '108',
-    'Mechanical Engineering': '109',
-    'Civil Engineering': '110',
-    'Electrical Engineering': '111',
+    // B.Tech (Undergraduate Engineering — 700s)
+    'Computer Science & Engineering': '705',
+    'Information Technology': '706',
+    'Artificial Intelligence & Data Science': '707',
+    'Electronics & Communication Engineering': '708',
+    'Mechanical Engineering': '709',
+    'Civil Engineering': '710',
+    'Electrical Engineering': '711',
     // BCA
     'Computer Applications': '205',
     // BBA
@@ -303,6 +303,8 @@ const getDepartmentCodeFromDB = async (deptIdentifier) => {
     return DEPARTMENT_CODES[normDept] || DEPARTMENT_CODES[deptIdentifier] || null;
 };
 
+const { resolveStaffPositionCode, getStaffPositionNumeric } = require('../utils/codeRegistryValidator');
+
 const getNextEnrollmentNumber = async (req, res) => {
     const rawDept = req.query.department;
     const department = normalizeDepartmentName(rawDept);
@@ -338,8 +340,7 @@ const getNextEnrollmentNumber = async (req, res) => {
 
     const enrollmentPrefix = `${fullYear}${code}`;
 
-    // Find the student with the highest NNNN for this year and code
-    // Enrollment format: YYYYCCCNNNN
+    // Find the student with the highest sequence for this year and code
     const latestStudent = await User.findOne({
         role: 'student',
         enrollmentNo: new RegExp(`^${enrollmentPrefix}`)
@@ -347,22 +348,29 @@ const getNextEnrollmentNumber = async (req, res) => {
 
     let nextSequence = 1;
     if (latestStudent && latestStudent.enrollmentNo) {
-        // Enrollment number is now YYYYCCCNNNN (11 digits)
         const lastFour = parseInt(latestStudent.enrollmentNo.slice(-4));
         if (!isNaN(lastFour)) {
             nextSequence = lastFour + 1;
         }
     }
 
-    if (nextSequence > 5000) {
-        res.status(400);
-        throw new Error('Maximum enrollment capacity reached for this specialization.');
+    // Global collision avoidance loop across entire User collection
+    let formattedSequence = nextSequence.toString().padStart(4, '0');
+    let candidateEnrollment = `${enrollmentPrefix}${formattedSequence}`;
+    let candidateEmail = `${candidateEnrollment.toLowerCase()}@university.edu`;
+
+    while (await User.findOne({ $or: [{ email: candidateEmail }, { enrollmentNo: candidateEnrollment }, { staffId: candidateEnrollment }] })) {
+        nextSequence++;
+        if (nextSequence > 9000) {
+            res.status(400);
+            throw new Error('Maximum enrollment capacity reached for this specialization.');
+        }
+        formattedSequence = nextSequence.toString().padStart(4, '0');
+        candidateEnrollment = `${enrollmentPrefix}${formattedSequence}`;
+        candidateEmail = `${candidateEnrollment.toLowerCase()}@university.edu`;
     }
 
-    const formattedSequence = nextSequence.toString().padStart(4, '0');
-    const enrollmentNo = `${enrollmentPrefix}${formattedSequence}`;
-
-    res.json({ enrollmentNo });
+    res.json({ enrollmentNo: candidateEnrollment });
 };
 
 const getNextStaffId = async (req, res) => {
@@ -402,18 +410,26 @@ const getNextStaffId = async (req, res) => {
         }
     }
 
-    if (nextSequence > 1000) {
-        res.status(400);
-        throw new Error('Maximum staff capacity reached for this department.');
+    // Global collision avoidance loop across entire User collection
+    let formattedSequence = nextSequence.toString().padStart(4, '0');
+    let candidateStaffId = `${staffIdPrefix}${formattedSequence}`;
+    let candidateEmail = `${candidateStaffId.toLowerCase()}@university.edu`;
+
+    while (await User.findOne({ $or: [{ email: candidateEmail }, { staffId: candidateStaffId }, { enrollmentNo: candidateStaffId }] })) {
+        nextSequence++;
+        if (nextSequence > 5000) {
+            res.status(400);
+            throw new Error('Maximum staff capacity reached for this department.');
+        }
+        formattedSequence = nextSequence.toString().padStart(4, '0');
+        candidateStaffId = `${staffIdPrefix}${formattedSequence}`;
+        candidateEmail = `${candidateStaffId.toLowerCase()}@university.edu`;
     }
 
-    const formattedSequence = nextSequence.toString().padStart(4, '0');
-    const staffId = `${staffIdPrefix}${formattedSequence}`;
-
-    res.json({ staffId });
+    res.json({ staffId: candidateStaffId });
 };
 
-// Non-teaching staff position codes (mirrors frontend constants)
+// Canonical Non-Teaching Staff Position Codes (Plain 3-digit numeric)
 const STAFF_POSITION_CODES = {
     'Registrar': '101',
     'Administrative Officer': '102',
@@ -477,23 +493,29 @@ const getNextAdminId = async (req, res) => {
 
     let nextSequence = 1;
     if (latestAdmin && latestAdmin.adminId) {
-        // Extract the sequence number, which is the last 3 digits for admin
         const lastThree = parseInt(latestAdmin.adminId.slice(-3));
         if (!isNaN(lastThree)) {
             nextSequence = lastThree + 1;
         }
     }
 
-    if (nextSequence > 100) {
-        res.status(400);
-        throw new Error('Maximum admin capacity reached for this role.');
+    // Global collision avoidance loop
+    let formattedSequence = nextSequence.toString().padStart(3, '0');
+    let candidateAdminId = `${adminIdPrefix}${formattedSequence}`;
+    let candidateEmail = `${candidateAdminId.toLowerCase()}@university.edu`;
+
+    while (await User.findOne({ $or: [{ email: candidateEmail }, { adminId: candidateAdminId }] })) {
+        nextSequence++;
+        if (nextSequence > 900) {
+            res.status(400);
+            throw new Error('Maximum admin capacity reached for this role.');
+        }
+        formattedSequence = nextSequence.toString().padStart(3, '0');
+        candidateAdminId = `${adminIdPrefix}${formattedSequence}`;
+        candidateEmail = `${candidateAdminId.toLowerCase()}@university.edu`;
     }
 
-    // Format sequence as 3 digits
-    const formattedSequence = nextSequence.toString().padStart(3, '0');
-    const newAdminId = `${adminIdPrefix}${formattedSequence}`;
-
-    res.json({ adminId: newAdminId });
+    res.json({ adminId: candidateAdminId });
 };
 
 const getNextNonTeachingStaffId = async (req, res) => {
@@ -504,8 +526,8 @@ const getNextNonTeachingStaffId = async (req, res) => {
         throw new Error('Please provide dob and staffPosition');
     }
 
-    const positionCode = STAFF_POSITION_CODES[staffPosition];
-    if (!positionCode) {
+    const positionNumeric = getStaffPositionNumeric(staffPosition);
+    if (!positionNumeric) {
         res.status(400);
         throw new Error('Invalid staffPosition or position code not found');
     }
@@ -516,7 +538,8 @@ const getNextNonTeachingStaffId = async (req, res) => {
         throw new Error('Invalid dob format');
     }
 
-    const staffIdPrefix = `${birthYear}${positionCode}`;
+    // Plain numeric Staff ID prefix: <birthYear><positionCode> (e.g. 2004105)
+    const staffIdPrefix = `${birthYear}${positionNumeric}`;
 
     const latestStaff = await User.findOne({
         role: 'staff',
@@ -531,15 +554,27 @@ const getNextNonTeachingStaffId = async (req, res) => {
         }
     }
 
-    if (nextSequence > 1000) {
-        res.status(400);
-        throw new Error('Maximum staff capacity reached for this position.');
+    // Global collision avoidance loop across the entire User collection
+    let formattedSequence = nextSequence.toString().padStart(4, '0');
+    let candidateStaffId = `${staffIdPrefix}${formattedSequence}`;
+    let candidateEmail = `${candidateStaffId.toLowerCase()}@university.edu`;
+
+    while (await User.findOne({ $or: [{ email: candidateEmail }, { staffId: candidateStaffId }, { enrollmentNo: candidateStaffId }] })) {
+        nextSequence++;
+        if (nextSequence > 5000) {
+            res.status(400);
+            throw new Error('Maximum staff capacity reached for this position.');
+        }
+        formattedSequence = nextSequence.toString().padStart(4, '0');
+        candidateStaffId = `${staffIdPrefix}${formattedSequence}`;
+        candidateEmail = `${candidateStaffId.toLowerCase()}@university.edu`;
     }
 
-    const formattedSequence = nextSequence.toString().padStart(4, '0');
-    const newStaffId = `${staffIdPrefix}${formattedSequence}`;
-
-    res.json({ staffId: newStaffId });
+    res.json({
+        staffId: candidateStaffId,
+        email: candidateEmail,
+        positionCode: positionNumeric
+    });
 };
 
 // @desc    Get all students with academic details (scoped for Department Admin)

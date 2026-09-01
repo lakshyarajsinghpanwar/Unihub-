@@ -6,23 +6,28 @@ const {
     createHostel,
     updateHostel,
     deactivateHostel,
+    deleteHostel,
     getBlocks,
     createBlock,
     updateBlock,
     deactivateBlock,
+    deleteBlock,
     getFloors,
     createFloor,
     updateFloor,
     deactivateFloor,
+    deleteFloor,
     getRooms,
     getRoomById,
     createRoom,
     updateRoom,
     deactivateRoom,
+    deleteRoom,
     getBeds,
     createBed,
     updateBed,
     deactivateBed,
+    deleteBed,
     getEligibleStudents,
     getAvailability,
     allocateBed,
@@ -33,7 +38,12 @@ const {
     getMessMenu,
     upsertMessMenu,
     publishMessMenu,
-    deleteMessMenuEntry
+    deleteMessMenuEntry,
+    getInfrastructureSummary,
+    getDependencySummary,
+    bulkDeleteInfrastructure,
+    getHostelBedSummary,
+    bulkDeleteHostelBeds
 } = require('../controllers/hostelAdminController');
 
 const { protect } = require('../middleware/authMiddleware');
@@ -41,8 +51,17 @@ const { authorize } = require('../middleware/roleMiddleware');
 const { authorizeHostelManager } = require('../middleware/hostelMiddleware');
 
 // Hostel infrastructure is staff/admin read-only; only the Administrative
-// Officer (or Super Admin) may modify it.
+// Officer (or Super Admin) may modify/delete it.
 router.use(protect, authorize('staff', 'admin'));
+
+// ── Super Action: Bulk Infrastructure Management ────────────────────────────
+router.get('/infrastructure/summary', getInfrastructureSummary);
+router.get('/dependency-summary/:type/:id', getDependencySummary);
+router.delete('/infrastructure/bulk-delete', authorizeHostelManager, bulkDeleteInfrastructure);
+
+// ── Hostel Bed Bulk Deletion ────────────────────────────────────────────────
+router.get('/hostels/:id/bed-summary', getHostelBedSummary);
+router.delete('/hostels/:id/beds/bulk-delete', authorizeHostelManager, bulkDeleteHostelBeds);
 
 // ── Infrastructure: Hostels ─────────────────────────────────────────────────
 router.route('/hostels')
@@ -51,7 +70,8 @@ router.route('/hostels')
 
 router.route('/hostels/:id')
     .get(authorizeHostelManager, getHostelById)
-    .put(authorizeHostelManager, updateHostel);
+    .put(authorizeHostelManager, updateHostel)
+    .delete(authorizeHostelManager, deleteHostel);
 
 router.patch('/hostels/:id/deactivate', authorizeHostelManager, deactivateHostel);
 
@@ -61,7 +81,8 @@ router.route('/blocks')
     .post(authorizeHostelManager, createBlock);
 
 router.route('/blocks/:id')
-    .put(authorizeHostelManager, updateBlock);
+    .put(authorizeHostelManager, updateBlock)
+    .delete(authorizeHostelManager, deleteBlock);
 
 router.patch('/blocks/:id/deactivate', authorizeHostelManager, deactivateBlock);
 
@@ -71,7 +92,8 @@ router.route('/floors')
     .post(authorizeHostelManager, createFloor);
 
 router.route('/floors/:id')
-    .put(authorizeHostelManager, updateFloor);
+    .put(authorizeHostelManager, updateFloor)
+    .delete(authorizeHostelManager, deleteFloor);
 
 router.patch('/floors/:id/deactivate', authorizeHostelManager, deactivateFloor);
 
@@ -82,7 +104,8 @@ router.route('/rooms')
 
 router.route('/rooms/:id')
     .get(getRoomById)
-    .put(authorizeHostelManager, updateRoom);
+    .put(authorizeHostelManager, updateRoom)
+    .delete(authorizeHostelManager, deleteRoom);
 
 router.patch('/rooms/:id/deactivate', authorizeHostelManager, deactivateRoom);
 
@@ -92,7 +115,8 @@ router.route('/beds')
     .post(authorizeHostelManager, createBed);
 
 router.route('/beds/:id')
-    .put(authorizeHostelManager, updateBed);
+    .put(authorizeHostelManager, updateBed)
+    .delete(authorizeHostelManager, deleteBed);
 
 router.patch('/beds/:id/deactivate', authorizeHostelManager, deactivateBed);
 

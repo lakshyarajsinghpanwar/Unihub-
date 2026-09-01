@@ -10,3 +10,5 @@ export const STAFF_POSITION_CODES = {
     'Security Officer': '109',
     'Hostel Warden': '111'
 };
+
+export const STAFF_POSITION_NUMERIC_CODES = STAFF_POSITION_CODES;

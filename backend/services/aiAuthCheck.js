@@ -1,9 +1,10 @@
 /**
  * UniHub AI Server-Side Authorization & Context Synthesis Layer
  * 
- * CRITICAL RULE:
+ * CRITICAL SECURITY PRINCIPLE:
  * The LLM is NEVER the security boundary.
- * All tool calls and data access scopes MUST be authorized here before execution.
+ * All tool calls, data access scopes, and mutation actions MUST be authorized server-side
+ * against trusted database user context before execution.
  */
 
 const User = require('../models/User');
@@ -28,7 +29,7 @@ const buildUserContext = (user) => {
         facultyPosition: user.facultyPosition || null,
         staffPosition: user.staffPosition || null,
         staffType: user.staffType || null,
-        adminRole: user.adminRole || null,
+        adminRole: user.adminRole || (user.role === 'admin' ? 'Super Admin' : null),
         
         // Academic & Department scope
         department: user.department || user.staffDepartment || user.adminDepartment || null,
@@ -47,7 +48,7 @@ const buildUserContext = (user) => {
         hostelFloor: user.hostelFloor || null,
         permissions: user.permissions || [],
         
-        // Is user Super Admin?
+        // Is user Admin / Super Admin?
         isSuperAdmin: user.role === 'admin' && (!user.adminRole || user.adminRole === 'Super Admin' || (user.permissions && user.permissions.includes('Super Admin Full Access'))),
         isAcademicAdmin: user.role === 'admin' && user.adminRole === 'Academic Admin',
         isDeptAdmin: user.role === 'admin' && user.adminRole === 'Department Admin',
@@ -62,20 +63,22 @@ const buildUserContext = (user) => {
  * @param {Object} userContext - Trusted user context
  * @returns {{ allowed: boolean, reason?: string }}
  */
-const authorizeTool = (toolName, params = {}, userContext) => {
+const authorizeTool = (toolName, params = {}, userCtx) => {
+    let userContext = userCtx;
+    let actualParams = params;
+    if (!userCtx && params && (params.role || params.userId || params.staffPosition)) {
+        userContext = params;
+        actualParams = {};
+    }
+
     if (!userContext || !userContext.role) {
         return { allowed: false, reason: 'Missing authentication context' };
     }
 
     const { role, facultyPosition, staffPosition, adminRole, isSuperAdmin } = userContext;
 
-    // Super Admin has access to all authorized management tools
-    if (isSuperAdmin) {
-        return { allowed: true };
-    }
-
     // ──────────────────────────────────────────────────────────────────────────
-    // 1. STUDENT TOOLS
+    // 1. STUDENT PERSONAL TOOLS (Strictly for Student Accounts only)
     // ──────────────────────────────────────────────────────────────────────────
     const studentOnlyTools = [
         'getMyAcademicProfile',
@@ -87,6 +90,12 @@ const authorizeTool = (toolName, params = {}, userContext) => {
         'getMyResults',
         'getMyTimetable',
         'getMyExamSchedule',
+        'getMyExamCountdown',
+        'getMyExamStudyPlan',
+        'getStudentComplexExamStudyPlan',
+        'getMyAttendanceRecoveryAdvice',
+        'getStudentAcademicRiskAssessment',
+        'getStudentProactiveSignals',
         'getMyAssignments',
         'getMyFees',
         'getMyTransactions',
@@ -97,12 +106,13 @@ const authorizeTool = (toolName, params = {}, userContext) => {
         'getMyHostelLeaves',
         'getMyTransport',
         'getMyPlacementData',
+        'getLibraryRecommendations',
         'applyHostelLeave',
         'reserveLibraryBook',
         'submitStudentComplaint',
         'applyPlacementDrive',
         'requestTransportPass',
-        // AI action tools — student can only act on behalf of themselves
+        // AI action tools — student personal operations
         'prepareHostelLeave',
         'executeHostelLeave',
         'prepareComplaint',
@@ -111,10 +121,12 @@ const authorizeTool = (toolName, params = {}, userContext) => {
         'executeLibraryReservation'
     ];
 
-
     if (studentOnlyTools.includes(toolName)) {
         if (role !== 'student') {
-            return { allowed: false, reason: `Tool '${toolName}' is intended for student accounts only.` };
+            return { 
+                allowed: false, 
+                reason: `Tool '${toolName}' is intended for personal student accounts only. As a ${role.toUpperCase()}, use institutional oversight tools instead.` 
+            };
         }
         // Strict boundary: verify student cannot query another student's ID
         if (params.studentId && params.studentId.toString() !== userContext.userId) {
@@ -124,7 +136,46 @@ const authorizeTool = (toolName, params = {}, userContext) => {
     }
 
     // ──────────────────────────────────────────────────────────────────────────
-    // 2. TEACHING STAFF & HOD & DEAN TOOLS
+    // 2. ADMIN UNIVERSITY-WIDE MANAGEMENT & INTELLIGENCE TOOLS
+    // ──────────────────────────────────────────────────────────────────────────
+    const adminTools = [
+        'getAdminUniversityOverview',
+        'getAdminStudentRiskAnalysis',
+        'getDepartmentAcademicRiskOverview',
+        'getAdminTodayPriorities',
+        'getAdminTeachingStaffWorkload',
+        'getAdminNonTeachingStaffDistribution',
+        'getAdminTimetableConflicts',
+        'getAdminTimetableProposal',
+        'executeAdminPublishTimetableProposal',
+        'getAdminComplaintsAnalysis',
+        'getAdminDocumentVerificationsOverview',
+        'getAdminCampusLocationsOverview',
+        'getAdminSystemHealth',
+        'getAdminFinancialOverview',
+        'prepareAdminNotificationDraft',
+        'executeAdminNotificationDraft',
+        'prepareAdminCampusLocation',
+        'executeAdminCampusLocation',
+        'prepareAdminCalendarEvent',
+        'executeAdminCalendarEvent',
+        'prepareAdminCalendarFeeDeadlineWithNotifications',
+        'executeAdminCalendarFeeDeadlineWithNotifications',
+        'getAdminPendingLocationContributions',
+        'executeAdminApproveLocationContribution',
+        'executeAdminRejectLocationContribution',
+        'getAiManagementMetrics'
+    ];
+
+    if (adminTools.includes(toolName)) {
+        if (role !== 'admin') {
+            return { allowed: false, reason: `Tool '${toolName}' requires Administrator authorization.` };
+        }
+        return { allowed: true };
+    }
+
+    // ──────────────────────────────────────────────────────────────────────────
+    // 3. TEACHING STAFF (FACULTY, HOD & DEAN) TOOLS
     // ──────────────────────────────────────────────────────────────────────────
     const facultyCommonTools = [
         'getAssignedClasses',
@@ -133,11 +184,12 @@ const authorizeTool = (toolName, params = {}, userContext) => {
         'getFacultyTimetable',
         'getFacultyExamSchedule',
         'getStudentProgressSummary',
-        'getFacultyFeedbackSummary'
+        'getFacultyFeedbackSummary',
+        'getFacultyStudentInterventionTriage'
     ];
 
     if (facultyCommonTools.includes(toolName)) {
-        if (role !== 'faculty') {
+        if (role !== 'faculty' && role !== 'admin') {
             return { allowed: false, reason: 'Faculty access required.' };
         }
         return { allowed: true };
@@ -149,10 +201,12 @@ const authorizeTool = (toolName, params = {}, userContext) => {
         'getFacultyWorkloadOverview',
         'getCourseAllocations',
         'getDepartmentComplaints',
-        'getSemesterApprovalStatus'
+        'getSemesterApprovalStatus',
+        'getTimetableImprovementSuggestions'
     ];
 
     if (hodDeanTools.includes(toolName)) {
+        if (role === 'admin') return { allowed: true };
         if (role !== 'faculty' || !['HOD', 'Dean'].includes(facultyPosition)) {
             return { allowed: false, reason: 'HOD or Dean authorization required for department analytics.' };
         }
@@ -164,73 +218,149 @@ const authorizeTool = (toolName, params = {}, userContext) => {
     }
 
     // ──────────────────────────────────────────────────────────────────────────
-    // 3. NON-TEACHING STAFF ROLE TOOLS
+    // 4. NON-TEACHING STAFF ROLE TOOLS (Partitioned strictly by exact position)
     // ──────────────────────────────────────────────────────────────────────────
-    // 3.1 Finance Officer
-    const financeTools = ['getFeeAccountsOverview', 'getFinancialCollectionReport', 'getOutstandingDuesSummary', 'getFeeAlerts'];
+    
+    // 4.1 Finance Officer
+    const financeTools = [
+        'getFeeAccountsOverview', 
+        'getFinancialCollectionReport', 
+        'getOutstandingDuesSummary', 
+        'getFeeAlerts',
+        'getStudentFeeAccountLookup',
+        'getFinanceCollectionForecasting',
+        'getFinanceFeeStructures',
+        'prepareFinanceFeeStructure',
+        'executeFinanceFeeStructure',
+        'prepareFinanceFeeReminders',
+        'executeFinanceFeeReminders',
+        'prepareFinanceFeeRemindersByDepartment',
+        'prepareFinanceFeeDeadline',
+        'executeFinanceFeeDeadline'
+    ];
     if (financeTools.includes(toolName)) {
-        if (staffPosition !== 'Finance Officer' && !isSuperAdmin) {
-            return { allowed: false, reason: 'Access restricted to Finance Officer.' };
+        if (staffPosition !== 'Finance Officer' && role !== 'admin') {
+            return { allowed: false, reason: 'Access restricted to Finance Officer or Administrator.' };
         }
         return { allowed: true };
     }
 
-    // 3.2 Librarian
-    const libraryStaffTools = ['getLibraryInventoryOverview', 'getOverdueBooksSummary', 'getLibraryMemberRecords', 'getIssuedBooksList'];
+    // 4.2 Librarian
+    const libraryStaffTools = [
+        'getLibraryInventoryOverview', 
+        'getOverdueBooksSummary', 
+        'getLibraryMemberRecords', 
+        'getIssuedBooksList',
+        'getLibrarianOverdueLoans',
+        'getLibraryDemandIntelligence',
+        'prepareLibrarianOverdueNotification',
+        'executeLibrarianOverdueNotification'
+    ];
     if (libraryStaffTools.includes(toolName)) {
-        if (staffPosition !== 'Librarian' && !isSuperAdmin) {
-            return { allowed: false, reason: 'Access restricted to Librarian.' };
+        if (staffPosition !== 'Librarian' && role !== 'admin') {
+            return { allowed: false, reason: 'Access restricted to Librarian or Administrator.' };
         }
         return { allowed: true };
     }
 
-    // 3.3 Hostel Warden
-    const wardenTools = ['getHostelResidentsSummary', 'getPendingHostelLeaves', 'getHostelRoomAvailability', 'getHostelComplaintsList', 'getHostelVisitorLog'];
+    // 4.3 Hostel Warden
+    const wardenTools = [
+        'getHostelResidentsSummary', 
+        'getPendingHostelLeaves', 
+        'getHostelRoomAvailability', 
+        'getHostelComplaintsList', 
+        'getHostelVisitorLog',
+        'getHostelOperationalIntelligence',
+        'prepareWardenLeaveDecision',
+        'executeWardenLeaveDecision'
+    ];
     if (wardenTools.includes(toolName)) {
-        if (staffPosition !== 'Hostel Warden' && staffPosition !== 'Administrative Officer' && !isSuperAdmin) {
-            return { allowed: false, reason: 'Access restricted to Hostel Warden.' };
+        if (!['Hostel Warden', 'Administrative Officer'].includes(staffPosition) && role !== 'admin') {
+            return { allowed: false, reason: 'Access restricted to Hostel Warden or Administrator.' };
         }
         return { allowed: true };
     }
 
-    // 3.4 Transport Manager
-    const transportTools = ['getTransportVehiclesList', 'getTransportRoutesOverview', 'getTransportSchedulesSummary', 'getTransportMaintenanceStatus'];
+    // 4.4 Transport Manager
+    const transportTools = [
+        'getTransportVehiclesList', 
+        'getTransportRoutesOverview', 
+        'getTransportSchedulesSummary', 
+        'getTransportMaintenanceStatus',
+        'getTransportPendingRequests',
+        'getTransportDemandIntelligence'
+    ];
     if (transportTools.includes(toolName)) {
-        if (staffPosition !== 'Transport Manager' && !isSuperAdmin) {
-            return { allowed: false, reason: 'Access restricted to Transport Manager.' };
+        if (staffPosition !== 'Transport Manager' && role !== 'admin') {
+            return { allowed: false, reason: 'Access restricted to Transport Manager or Administrator.' };
         }
         return { allowed: true };
     }
 
-    // 3.5 Placement Officer
-    const placementTools = ['getPlacementDrivesList', 'getEligibleStudentsForDrive', 'getPlacementStatisticsOverview', 'getRegisteredCompanies'];
+    // 4.5 Placement Officer
+    const placementTools = [
+        'getPlacementDrivesList', 
+        'getEligibleStudentsForDrive', 
+        'getPlacementStatisticsOverview', 
+        'getRegisteredCompanies',
+        'getPlacementCandidateMatcher'
+    ];
     if (placementTools.includes(toolName)) {
-        if (staffPosition !== 'Placement Officer' && !isSuperAdmin) {
-            return { allowed: false, reason: 'Access restricted to Placement Officer.' };
+        if (staffPosition !== 'Placement Officer' && role !== 'admin') {
+            return { allowed: false, reason: 'Access restricted to Placement Officer or Administrator.' };
         }
         return { allowed: true };
     }
 
-    // 3.6 Examination Officer
-    const examStaffTools = ['getExamTimetableOverview', 'getExamHallsOverview', 'getExamResultsPublicationStatus', 'getInternalMarksStatus'];
+    // 4.6 Examination Officer
+    const examStaffTools = [
+        'getExamTimetableOverview', 
+        'getExamHallsOverview', 
+        'getExamResultsPublicationStatus', 
+        'getInternalMarksStatus'
+    ];
     if (examStaffTools.includes(toolName)) {
-        if (staffPosition !== 'Examination Officer' && !isSuperAdmin) {
-            return { allowed: false, reason: 'Access restricted to Examination Officer.' };
+        if (staffPosition !== 'Examination Officer' && role !== 'admin') {
+            return { allowed: false, reason: 'Access restricted to Examination Officer or Administrator.' };
         }
         return { allowed: true };
     }
 
-    // 3.7 Registrar
-    const registrarTools = ['getRegistrarStudentStats', 'getUniversityDepartmentsOverview', 'getAcademicRegistrationSummary'];
+    // 4.7 Registrar
+    const registrarTools = [
+        'getRegistrarStudentStats',
+        'getUniversityDepartmentsOverview',
+        'getAcademicRegistrationSummary',
+        'getRegistrarVerificationStats'
+    ];
     if (registrarTools.includes(toolName)) {
-        if (staffPosition !== 'Registrar' && !isSuperAdmin) {
-            return { allowed: false, reason: 'Access restricted to Registrar.' };
+        if (staffPosition !== 'Registrar' && role !== 'admin') {
+            return { allowed: false, reason: 'Access restricted to Registrar or Administrator.' };
+        }
+        return { allowed: true };
+    }
+
+    // 4.8 Security Officer
+    const securityTools = [
+        'getSecurityOverview',
+        'getSecurityIncidents',
+        'getActiveVisitors',
+        'getGateActivitySummary',
+        'getSafetyReports',
+        'getSecurityAlerts',
+        'getSecurityAnomalyIntelligence',
+        'prepareSecurityAlert',
+        'executeSecurityAlert'
+    ];
+    if (securityTools.includes(toolName)) {
+        if (staffPosition !== 'Security Officer' && role !== 'admin') {
+            return { allowed: false, reason: 'Access restricted to Security Officer or Administrator.' };
         }
         return { allowed: true };
     }
 
     // ──────────────────────────────────────────────────────────────────────────
-    // 4. UNIVERSAL SHARED TOOLS (Accessible to all authenticated users)
+    // 5. UNIVERSAL SHARED TOOLS (Accessible to all authenticated UniHub users)
     // ──────────────────────────────────────────────────────────────────────────
     const universalTools = [
         'searchLibraryCatalog',
@@ -241,10 +371,20 @@ const authorizeTool = (toolName, params = {}, userContext) => {
         'getNavigationRoute',
         'queryStudyMaterialRAG',
         'explainEducationalConcept',
-        'getCareerGuidanceInfo'
+        'getCareerGuidanceInfo',
+        'getMyVerificationStatus',
+        'prepareUserCampusLocationSuggestion',
+        'executeUserCampusLocationSuggestion',
+        'updateUserAiPreference',
+        'getUserAiPreferences'
     ];
 
     if (universalTools.includes(toolName)) {
+        return { allowed: true };
+    }
+
+    // Super Admin fallback for any other valid tools
+    if (isSuperAdmin) {
         return { allowed: true };
     }
 
@@ -253,5 +393,6 @@ const authorizeTool = (toolName, params = {}, userContext) => {
 
 module.exports = {
     buildUserContext,
-    authorizeTool
+    authorizeTool,
+    checkToolAuthorization: authorizeTool
 };

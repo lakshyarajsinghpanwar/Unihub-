@@ -9,47 +9,116 @@ import axios from 'axios';
 import useAuth from '../../hooks/useAuth';
 import ActionConfirmationCard from './ActionConfirmationCard';
 
-// Simple Markdown Renderer for clean formatted responses
+// Simple Markdown Renderer for clean formatted responses with table support
 const MarkdownMessage = ({ content }) => {
     if (!content) return null;
 
-    const lines = content.split('\n');
+    const rawLines = content.split('\n');
+    const elements = [];
+    let i = 0;
+
+    while (i < rawLines.length) {
+        const line = rawLines[i];
+        const trimmed = line.trim();
+
+        if (!trimmed) {
+            elements.push(<div key={`space-${i}`} className="h-1" />);
+            i++;
+            continue;
+        }
+
+        // Check if starting a table block (starts and ends with |)
+        if (trimmed.startsWith('|') && trimmed.endsWith('|')) {
+            const tableLines = [];
+            while (i < rawLines.length && rawLines[i].trim().startsWith('|') && rawLines[i].trim().endsWith('|')) {
+                tableLines.push(rawLines[i].trim());
+                i++;
+            }
+
+            if (tableLines.length >= 2) {
+                const parseRow = (rowStr) => rowStr.split('|').slice(1, -1).map(c => c.trim());
+                const headerCells = parseRow(tableLines[0]);
+                const isSeparator = (s) => /^[:\s-]+$/.test(s);
+                const secondIsSep = parseRow(tableLines[1]).every(isSeparator);
+                const dataLines = secondIsSep ? tableLines.slice(2) : tableLines.slice(1);
+
+                elements.push(
+                    <div key={`table-${i}`} className="my-2.5 overflow-x-auto rounded-xl border border-gray-200 shadow-sm">
+                        <table className="w-full text-left text-xs border-collapse bg-white">
+                            <thead>
+                                <tr className="bg-gray-50/80 text-gray-800 font-bold border-b border-gray-200">
+                                    {headerCells.map((h, hIdx) => (
+                                        <th key={hIdx} className="px-3 py-2 font-black uppercase tracking-wider text-[11px] text-gray-600">
+                                            <span dangerouslySetInnerHTML={{ __html: formatInlineMarkdown(h) }} />
+                                        </th>
+                                    ))}
+                                </tr>
+                            </thead>
+                            <tbody className="divide-y divide-gray-100">
+                                {dataLines.map((rowStr, rIdx) => {
+                                    const cells = parseRow(rowStr);
+                                    return (
+                                        <tr key={rIdx} className="hover:bg-blue-50/40 transition-colors">
+                                            {cells.map((cell, cIdx) => (
+                                                <td key={cIdx} className="px-3 py-2 text-gray-700">
+                                                    <span dangerouslySetInnerHTML={{ __html: formatInlineMarkdown(cell) }} />
+                                                </td>
+                                            ))}
+                                        </tr>
+                                    );
+                                })}
+                            </tbody>
+                        </table>
+                    </div>
+                );
+                continue;
+            }
+        }
+
+        // Headings
+        if (trimmed.startsWith('####')) {
+            elements.push(<h5 key={`h5-${i}`} className="font-bold text-gray-900 text-xs uppercase tracking-wider mt-2 mb-1">{trimmed.replace(/^####\s*/, '')}</h5>);
+            i++;
+            continue;
+        }
+        if (trimmed.startsWith('###')) {
+            elements.push(<h4 key={`h4-${i}`} className="font-black text-gray-900 text-sm mt-3 mb-1 flex items-center gap-1.5">{trimmed.replace(/^###\s*/, '')}</h4>);
+            i++;
+            continue;
+        }
+
+        // Blockquotes
+        if (trimmed.startsWith('>')) {
+            elements.push(
+                <blockquote key={`quote-${i}`} className="border-l-4 border-blue-500 bg-blue-50/50 px-3 py-1.5 rounded-r-xl text-xs text-blue-900 italic font-medium">
+                    {trimmed.replace(/^>\s*/, '')}
+                </blockquote>
+            );
+            i++;
+            continue;
+        }
+
+        // List items
+        if (trimmed.startsWith('-') || trimmed.startsWith('*')) {
+            const text = trimmed.replace(/^[-*]\s*/, '');
+            elements.push(
+                <div key={`li-${i}`} className="flex items-start gap-2 pl-1">
+                    <span className="text-blue-500 font-bold text-xs mt-1">•</span>
+                    <div className="flex-1" dangerouslySetInnerHTML={{ __html: formatInlineMarkdown(text) }} />
+                </div>
+            );
+            i++;
+            continue;
+        }
+
+        // Default paragraph
+        elements.push(<p key={`p-${i}`} dangerouslySetInnerHTML={{ __html: formatInlineMarkdown(trimmed) }} />);
+        i++;
+    }
+
     return (
         <div className="space-y-2 text-sm leading-relaxed text-gray-800">
-            {lines.map((line, idx) => {
-                const trimmed = line.trim();
-                if (!trimmed) return <div key={idx} className="h-1" />;
-
-                // Headings
-                if (trimmed.startsWith('####')) {
-                    return <h5 key={idx} className="font-bold text-gray-900 text-xs uppercase tracking-wider mt-2 mb-1">{trimmed.replace(/^####\s*/, '')}</h5>;
-                }
-                if (trimmed.startsWith('###')) {
-                    return <h4 key={idx} className="font-black text-gray-900 text-sm mt-3 mb-1 flex items-center gap-1.5">{trimmed.replace(/^###\s*/, '')}</h4>;
-                }
-
-                // Blockquotes
-                if (trimmed.startsWith('>')) {
-                    return (
-                        <blockquote key={idx} className="border-l-4 border-blue-500 bg-blue-50/50 px-3 py-1.5 rounded-r-xl text-xs text-blue-900 italic font-medium">
-                            {trimmed.replace(/^>\s*/, '')}
-                        </blockquote>
-                    );
-                }
-
-                // List items
-                if (trimmed.startsWith('-') || trimmed.startsWith('*')) {
-                    const text = trimmed.replace(/^[-*]\s*/, '');
-                    return (
-                        <div key={idx} className="flex items-start gap-2 pl-1">
-                            <span className="text-blue-500 font-bold text-xs mt-1">•</span>
-                            <div className="flex-1" dangerouslySetInnerHTML={{ __html: formatInlineMarkdown(text) }} />
-                        </div>
-                    );
-                }
-
-                return <p key={idx} dangerouslySetInnerHTML={{ __html: formatInlineMarkdown(trimmed) }} />;
-            })}
+            {elements}
         </div>
     );
 };
@@ -58,14 +127,134 @@ const MarkdownMessage = ({ content }) => {
 const formatInlineMarkdown = (text) => {
     if (!text) return '';
     return text
-        .replace(/\*\*(.*?)\*\*/g, '<strong className="font-black text-gray-900">$1</strong>')
-        .replace(/\*(.*?)\*/g, '<em className="italic text-gray-700">$1</em>')
-        .replace(/`([^`]+)`/g, '<code className="px-1.5 py-0.5 bg-gray-100 text-blue-700 rounded text-xs font-mono font-bold">$1</code>');
+        .replace(/\*\*(.*?)\*\*/g, '<strong class="font-black text-gray-900">$1</strong>')
+        .replace(/\*(.*?)\*/g, '<em class="italic text-gray-700">$1</em>')
+        .replace(/`([^`]+)`/g, '<code class="px-1.5 py-0.5 bg-gray-100 text-blue-700 rounded text-xs font-mono font-bold">$1</code>');
+};
+
+export const getAssistantMeta = (user) => {
+    const role = user?.role;
+    const pos = user?.facultyPosition || user?.staffPosition || user?.adminRole || '';
+
+    if (role === 'admin') {
+        return {
+            title: 'UniHub AI Administrator',
+            subtitle: 'University Operations & Institutional Intelligence',
+            badge: 'Admin AI'
+        };
+    }
+    if (role === 'student') {
+        return {
+            title: 'UniHub AI Student Assistant',
+            subtitle: 'Academic, Timetable & Campus Guide',
+            badge: 'Student AI'
+        };
+    }
+    if (role === 'faculty') {
+        if (['HOD', 'Dean'].includes(pos)) {
+            return {
+                title: 'UniHub AI Academic Leadership Assistant',
+                subtitle: `${pos} · Department Oversight & Teaching Analytics`,
+                badge: `${pos} AI`
+            };
+        }
+        return {
+            title: 'UniHub AI Faculty Assistant',
+            subtitle: 'Teaching, Course & Classroom Guide',
+            badge: 'Faculty AI'
+        };
+    }
+    if (role === 'staff') {
+        if (pos === 'Finance Officer') {
+            return {
+                title: 'UniHub AI Finance Assistant',
+                subtitle: 'Fee Analytics & Accounts Management',
+                badge: 'Finance AI'
+            };
+        }
+        if (pos === 'Librarian') {
+            return {
+                title: 'UniHub AI Library Assistant',
+                subtitle: 'Library Catalog & Circulation Intelligence',
+                badge: 'Library AI'
+            };
+        }
+        if (pos === 'Hostel Warden') {
+            return {
+                title: 'UniHub AI Hostel Assistant',
+                subtitle: 'Hostel Occupancy & Resident Management',
+                badge: 'Hostel AI'
+            };
+        }
+        if (pos === 'Security Officer') {
+            return {
+                title: 'UniHub AI Security Assistant',
+                subtitle: 'Campus Security & Safety Operations',
+                badge: 'Security AI'
+            };
+        }
+        if (pos === 'Examination Officer') {
+            return {
+                title: 'UniHub AI Examination Assistant',
+                subtitle: 'Exam Schedules & Results Intelligence',
+                badge: 'Exam AI'
+            };
+        }
+        if (pos === 'Transport Manager') {
+            return {
+                title: 'UniHub AI Transport Assistant',
+                subtitle: 'Fleet Schedules & Bus Route Operations',
+                badge: 'Transport AI'
+            };
+        }
+        if (pos === 'Placement Officer') {
+            return {
+                title: 'UniHub AI Placement Assistant',
+                subtitle: 'Placements, Drives & Recruitment Analytics',
+                badge: 'Placement AI'
+            };
+        }
+        if (pos === 'Registrar') {
+            return {
+                title: 'UniHub AI Registrar Assistant',
+                subtitle: 'Academic Records & Document Verification',
+                badge: 'Registrar AI'
+            };
+        }
+        return {
+            title: 'UniHub AI Staff Assistant',
+            subtitle: `${pos || 'Campus Operations'} Support`,
+            badge: 'Staff AI'
+        };
+    }
+
+    return {
+        title: 'UniHub AI Assistant',
+        subtitle: 'Unified Campus Intelligence',
+        badge: 'UniHub AI'
+    };
 };
 
 const getRoleSuggestions = (user) => {
     const role = user?.role;
     const pos = user?.facultyPosition || user?.staffPosition || '';
+
+    if (role === 'admin') {
+        return [
+            { label: '🏛️ University Overview', prompt: 'How many students are currently enrolled across all departments?' },
+            { label: '⚠️ Student Risk Analysis', prompt: 'Show students below 75% attendance and low performance.' },
+            { label: '👥 Student Records', prompt: 'Give me an overview of total enrolled students and academic programs.' },
+            { label: '👨‍🏫 Teaching Staff Workload', prompt: 'Show teaching staff workload and assigned subject distributions.' },
+            { label: '🛠️ Non-Teaching Staff', prompt: 'Show non-teaching staff distribution across university positions.' },
+            { label: '🗓️ Timetable Conflicts', prompt: 'Check for any timetable slot or room assignment conflicts.' },
+            { label: '📅 Academic Calendar', prompt: 'What are the upcoming events in the academic calendar?' },
+            { label: '🚨 Complaint Analysis', prompt: 'Which student and campus complaints require immediate attention?' },
+            { label: '📑 Pending Verifications', prompt: 'Show pending document verification requests requiring review.' },
+            { label: '💳 Finance & Fee Overview', prompt: 'Show university-wide fee collection statistics and pending balances.' },
+            { label: '📍 Campus Locations', prompt: 'List all approved campus facilities and locations.' },
+            { label: '⚡ System Health', prompt: 'Check university database status and system health.' }
+        ];
+    }
 
     if (role === 'student') {
         return [
@@ -83,12 +272,13 @@ const getRoleSuggestions = (user) => {
     }
 
     if (role === 'faculty') {
-        if (pos === 'HOD' || pos === 'Dean') {
+        if (['HOD', 'Dean'].includes(pos)) {
             return [
                 { label: '📊 Department Attendance', prompt: 'Give me a summary of attendance across our department subjects.' },
                 { label: '👨‍🏫 Faculty Workload', prompt: 'What is the faculty workload distribution in our department?' },
-                { label: '📍 Campus Room Finder', prompt: 'Where is Room 101 located?' },
-                { label: '📄 Syllabus Overview', prompt: 'Summarize the syllabus notes for our core subjects.' }
+                { label: '📚 Course Allocations', prompt: 'Show course and subject allocations in our department.' },
+                { label: '🚨 Department Complaints', prompt: 'Show unresolved student complaints in our department.' },
+                { label: '📍 Campus Room Finder', prompt: 'Where is Room 101 located?' }
             ];
         }
         return [
@@ -118,20 +308,42 @@ const getRoleSuggestions = (user) => {
                 { label: '📝 Pending Leaves', prompt: 'Show pending hostel leaves requiring warden approval.' }
             ];
         }
+        if (pos === 'Security Officer') {
+            return [
+                { label: '🛡️ Security Overview', prompt: 'Show active security incidents, today gate movements, and visitor logs.' },
+                { label: '👥 Active Visitors', prompt: 'Show currently checked-in visitors on campus.' },
+                { label: '🚗 Gate Checkpoint', prompt: 'Show today gate entry and exit movement summary.' },
+                { label: '🦺 Safety Reports', prompt: 'Show open campus safety hazard reports.' }
+            ];
+        }
+        if (pos === 'Examination Officer') {
+            return [
+                { label: '📝 Exam Schedules', prompt: 'Show upcoming university examination timetable and hall allocations.' },
+                { label: '📊 Internal Marks Status', prompt: 'Show department internal marks submission progress.' }
+            ];
+        }
         if (pos === 'Transport Manager') {
             return [
-                { label: '🚌 Transport Routes', prompt: 'Show all active university bus routes and vehicle allocations.' }
+                { label: '🚌 Transport Routes', prompt: 'Show all active university bus routes and vehicle allocations.' },
+                { label: '🚐 Fleet Status', prompt: 'Show vehicle maintenance status and capacity.' }
             ];
         }
         if (pos === 'Placement Officer') {
             return [
-                { label: '💼 Active Placement Drives', prompt: 'List all upcoming and ongoing campus placement drives.' }
+                { label: '💼 Active Placement Drives', prompt: 'List all upcoming and ongoing campus placement drives.' },
+                { label: '📊 Placement Statistics', prompt: 'Show placement percentage and average salary package statistics.' }
+            ];
+        }
+        if (pos === 'Registrar') {
+            return [
+                { label: '📋 Enrollment Census', prompt: 'Show total registered students breakdown across departments.' },
+                { label: '📑 Verification Queue', prompt: 'Show pending student document verification statistics.' }
             ];
         }
     }
 
     return [
-        { label: '📊 Attendance & Academics', prompt: 'What academic analytics can you assist me with?' },
+        { label: '📅 Academic Calendar', prompt: 'What events are listed in the academic calendar?' },
         { label: '📍 Campus Location', prompt: 'Where is the Central Library located?' },
         { label: '📚 Library Catalog', prompt: 'Search library books' }
     ];
@@ -139,11 +351,13 @@ const getRoleSuggestions = (user) => {
 
 const AiDrawer = ({ isOpen, onClose }) => {
     const { user } = useAuth();
+    const meta = getAssistantMeta(user);
+
     const [messages, setMessages] = useState([
         {
             id: 'init-1',
             sender: 'ai',
-            text: `Hello **${user?.name || 'there'}**! I am **UniHub AI**, your role-aware campus assistant. How can I help you today?`,
+            text: `Hello **${user?.name || 'there'}**! I am **${meta.title}**.\n\nHow can I assist you with your campus operations today?`,
             timestamp: new Date()
         }
     ]);
@@ -219,9 +433,9 @@ const AiDrawer = ({ isOpen, onClose }) => {
         setPendingAction(null);
         setMessages([
             {
-                id: 'init-fresh',
+                id: 'init-' + Date.now(),
                 sender: 'ai',
-                text: `Conversation cleared. Ready for your next question, **${user?.name}**!`,
+                text: `Conversation cleared. Hello **${user?.name || 'there'}**! I am **${meta.title}**. How can I help you?`,
                 timestamp: new Date()
             }
         ]);
@@ -230,30 +444,30 @@ const AiDrawer = ({ isOpen, onClose }) => {
     if (!isOpen) return null;
 
     return createPortal(
-        <div className="fixed inset-0 z-[1050] flex justify-end">
+        <div className="fixed inset-0 z-50 flex justify-end">
             {/* Backdrop */}
             <div 
-                className="absolute inset-0 bg-gray-900/60 backdrop-blur-sm transition-opacity" 
-                onClick={onClose} 
+                className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs transition-opacity animate-in fade-in"
+                onClick={onClose}
             />
 
             {/* AI Drawer Container */}
             <div className="relative w-full max-w-lg bg-white h-full shadow-2xl flex flex-col z-10 animate-in slide-in-from-right duration-300">
                 {/* Header */}
-                <div className="p-5 border-b border-gray-100 bg-gradient-to-r from-blue-900 to-indigo-900 text-white flex items-center justify-between">
+                <div className="p-5 border-b border-gray-100 bg-gradient-to-r from-blue-900 via-indigo-900 to-slate-900 text-white flex items-center justify-between">
                     <div className="flex items-center gap-3">
                         <div className="w-10 h-10 rounded-2xl bg-white/10 flex items-center justify-center text-blue-300 border border-white/20 shadow-inner">
                             <FaRobot size={20} />
                         </div>
                         <div>
                             <div className="flex items-center gap-2">
-                                <h3 className="font-black text-base tracking-tight">Ask UniHub AI</h3>
+                                <h3 className="font-black text-base tracking-tight">{meta.title}</h3>
                                 <span className="px-2 py-0.5 bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 text-[10px] font-black rounded-full uppercase tracking-wider">
-                                    Active
+                                    {meta.badge}
                                 </span>
                             </div>
                             <p className="text-xs text-blue-200 font-medium">
-                                {user?.facultyPosition || user?.staffPosition || user?.role?.toUpperCase()} · {user?.department || 'Main Campus'}
+                                {meta.subtitle}
                             </p>
                         </div>
                     </div>
@@ -348,34 +562,36 @@ const AiDrawer = ({ isOpen, onClose }) => {
                     <div ref={messagesEndRef} />
                 </div>
 
-                {/* Input Footer */}
-                <div className="p-4 bg-white border-t border-gray-100">
+                {/* Input Area */}
+                <div className="p-4 border-t border-gray-100 bg-white">
                     <form 
                         onSubmit={(e) => {
                             e.preventDefault();
                             handleSendMessage();
                         }}
-                        className="flex items-center gap-2 bg-gray-50 p-2 rounded-2xl border border-gray-200 focus-within:border-blue-500 focus-within:bg-white transition-all shadow-inner"
+                        className="flex items-center gap-2"
                     >
                         <input
                             type="text"
-                            placeholder="Ask attendance, timetable, notes, campus location..."
+                            placeholder={`Ask ${meta.title}...`}
                             value={inputText}
                             onChange={(e) => setInputText(e.target.value)}
                             disabled={loading}
-                            className="flex-1 bg-transparent px-3 py-2 text-sm text-gray-800 placeholder-gray-400 outline-none font-medium"
+                            className="flex-1 px-4 py-3 bg-gray-50 border border-gray-200 focus:border-blue-500 focus:bg-white rounded-xl text-sm font-medium text-gray-800 outline-hidden transition placeholder:text-gray-400"
                         />
                         <button
                             type="submit"
-                            disabled={!inputText.trim() || loading}
-                            className="p-3 bg-blue-600 hover:bg-blue-700 disabled:opacity-40 text-white rounded-xl transition shadow-sm shadow-blue-500/30 flex items-center justify-center shrink-0"
+                            disabled={loading || !inputText.trim()}
+                            className="p-3 bg-blue-600 hover:bg-blue-700 disabled:bg-gray-200 text-white rounded-xl shadow-md shadow-blue-500/20 transition cursor-pointer disabled:cursor-not-allowed"
                         >
-                            {loading ? <FaSpinner className="animate-spin" size={14} /> : <FaPaperPlane size={14} />}
+                            <FaPaperPlane size={16} />
                         </button>
                     </form>
-                    <div className="flex items-center justify-center gap-2 mt-2 text-[10px] font-bold text-gray-400">
-                        <FaShieldAlt className="text-blue-500" />
-                        <span>UniHub Server-Enforced Data Privacy & Role Boundaries</span>
+                    <div className="flex items-center justify-between mt-2 px-1 text-[10px] text-gray-400 font-bold">
+                        <span className="flex items-center gap-1">
+                            <FaShieldAlt className="text-emerald-500" /> Enterprise Role-Level Authorization Active
+                        </span>
+                        <span>UniHub AI Intelligence</span>
                     </div>
                 </div>
             </div>

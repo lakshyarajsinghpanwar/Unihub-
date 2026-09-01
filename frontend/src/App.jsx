@@ -71,9 +71,13 @@ import RegistrarStudentRecords from './pages/Registrar/RegistrarStudentRecords';
 import RegistrarApprovals from './pages/Registrar/RegistrarApprovals';
 import RegistrarReports from './pages/Registrar/RegistrarReports';
 import RegistrarStatistics from './pages/Registrar/RegistrarStatistics';
+import RegistrarDocumentVerification from './pages/Registrar/RegistrarDocumentVerification';
 
-// Student Registration
+// Student Registration & Documents
 import StudentRegistration from './pages/Registrar/StudentRegistration';
+import StudentDocumentVerification from './pages/Student/StudentDocumentVerification';
+import StaffDocumentVerification from './pages/Admin/StaffDocumentVerification';
+import DocumentRequirementsConfig from './pages/Admin/DocumentRequirementsConfig';
 
 // Admin Pages
 import AdminDashboard from './pages/Dashboard/AdminDashboard';
@@ -163,6 +167,14 @@ import LibraryMembers from './pages/Library/LibraryMembers';
 import LibraryReports from './pages/Library/LibraryReports';
 import SelfServiceLibrary from './pages/Library/SelfServiceLibrary';
 
+// Security Officer Modules
+import IncidentReports from './pages/Security/IncidentReports';
+import VisitorManagement from './pages/Security/VisitorManagement';
+import GateLogs from './pages/Security/GateLogs';
+import SecurityAlerts from './pages/Security/SecurityAlerts';
+import LostFound from './pages/Security/LostFound';
+import SafetyReports from './pages/Security/SafetyReports';
+
 function App() {
   return (
     <AuthProvider>
@@ -187,6 +199,8 @@ function App() {
             <Route path="/student/exams" element={<Layout role="student"><StudentExamSchedule /></Layout>} />
             <Route path="/student/results" element={<Layout role="student"><StudentResults /></Layout>} />
             <Route path="/student/registration" element={<Layout role="student"><StudentRegistration /></Layout>} />
+            <Route path="/student/documents" element={<Layout role="student"><StudentDocumentVerification /></Layout>} />
+            <Route path="/student/submit-documents" element={<Layout role="student"><StudentDocumentVerification /></Layout>} />
             <Route path="/student/fees" element={<Layout role="student"><StudentFeesView /></Layout>} />
             <Route path="/student/transport" element={<Layout role="student"><TransportRequest /></Layout>} />
             <Route path="/student/placement" element={<Layout role="student"><PlacementStudent /></Layout>} />
@@ -272,6 +286,7 @@ function App() {
             </Route>
 
             {/* Remaining Placeholders */}
+            <Route path="/faculty/transport-request" element={<Layout role="faculty"><TransportRequest /></Layout>} />
             <Route path="/faculty/map" element={<Layout role="faculty"><CampusMap /></Layout>} />
             <Route path="/faculty/lab-schedule" element={<Layout role="faculty"><FacultyModulePlaceholder /></Layout>} />
             <Route path="/faculty/research" element={<Layout role="faculty"><FacultyModulePlaceholder /></Layout>} />
@@ -292,6 +307,16 @@ function App() {
             <Route path="/staff/hostel" element={<Layout role="staff"><StaffDashboard /></Layout>} /> {/* Placeholder */}
             <Route path="/staff/mess" element={<Layout role="staff"><StaffDashboard /></Layout>} /> {/* Placeholder */}
             <Route path="/staff/maintenance" element={<Layout role="staff"><StaffDashboard /></Layout>} /> {/* Placeholder */}
+
+            {/* Security Officer modules */}
+            <Route element={<ProtectedRoute allowedPositions={['Security Officer']} />}>
+              <Route path="/staff/incidents" element={<Layout role="staff"><IncidentReports /></Layout>} />
+              <Route path="/staff/visitor-mgmt" element={<Layout role="staff"><VisitorManagement /></Layout>} />
+              <Route path="/staff/gate-logs" element={<Layout role="staff"><GateLogs /></Layout>} />
+              <Route path="/staff/alerts" element={<Layout role="staff"><SecurityAlerts /></Layout>} />
+              <Route path="/staff/lost-found" element={<Layout role="staff"><LostFound /></Layout>} />
+              <Route path="/staff/safety-reports" element={<Layout role="staff"><SafetyReports /></Layout>} />
+            </Route>
 
             {/* Hostel Warden modules */}
             <Route element={<ProtectedRoute allowedPositions={['Hostel Warden']} />}>
@@ -321,6 +346,7 @@ function App() {
 
             {/* Registrar-specific modules */}
             <Route element={<ProtectedRoute allowedPositions={['Registrar']} />}>
+              <Route path="/staff/document-verification" element={<Layout role="staff"><RegistrarDocumentVerification /></Layout>} />
               <Route path="/staff/students" element={<Layout role="staff"><RegistrarStudentRecords /></Layout>} />
               <Route path="/staff/approvals" element={<Layout role="staff"><RegistrarApprovals /></Layout>} />
               <Route path="/staff/reports" element={<Layout role="staff"><RegistrarReports /></Layout>} />
@@ -395,6 +421,8 @@ function App() {
             <Route path="/admin/map" element={<Layout role="admin"><CampusMap /></Layout>} />
             <Route path="/admin/complaints" element={<Layout role="admin"><ComplaintManagement /></Layout>} />
             <Route path="/admin/facilities" element={<Layout role="admin"><CampusFacilities /></Layout>} />
+            <Route path="/admin/staff-verification" element={<Layout role="admin"><StaffDocumentVerification /></Layout>} />
+            <Route path="/admin/document-requirements" element={<Layout role="admin"><DocumentRequirementsConfig /></Layout>} />
 
             {/* Academic Admin Dedicated Modules */}
             <Route element={<ProtectedRoute allowedRoles={['admin']} allowedPermissions={['Student Records Management']} />}>

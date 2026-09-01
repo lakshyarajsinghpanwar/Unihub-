@@ -2,8 +2,8 @@ import { useState, useEffect, useCallback } from 'react';
 import axios from 'axios';
 import { toast } from 'react-toastify';
 import {
-    FaUsers, FaSync, FaSearch, FaEye, FaEdit, FaTimes, FaBan, FaCheckCircle,
-    FaEnvelope, FaPhone, FaBuilding, FaIdCard, FaUserTag, FaMapMarkerAlt, FaClock
+    FaUsers, FaSync, FaSearch, FaEye, FaEdit, FaTimes, FaBan,
+    FaEnvelope, FaPhone, FaMapMarkerAlt
 } from 'react-icons/fa';
 
 const API = 'http://localhost:5001';
@@ -28,8 +28,10 @@ const StaffManagement = () => {
     const [editForm, setEditForm] = useState({});
     const [saving, setSaving] = useState(false);
 
-    const token = localStorage.getItem('token');
-    const config = { headers: { Authorization: `Bearer ${token}` } };
+    const getAuthConfig = () => {
+        const token = localStorage.getItem('token');
+        return { headers: { Authorization: `Bearer ${token}` } };
+    };
 
     const fetchStaff = useCallback(async () => {
         setLoading(true);
@@ -40,7 +42,7 @@ const StaffManagement = () => {
             if (department) params.set('department', department);
             if (position) params.set('position', position);
             if (status) params.set('status', status);
-            const res = await axios.get(`${API}/api/admin-officer/staff?${params.toString()}`, config);
+            const res = await axios.get(`${API}/api/admin-officer/staff?${params.toString()}`, getAuthConfig());
             setStaff(Array.isArray(res.data) ? res.data : []);
         } catch (e) {
             toast.error(e.response?.data?.message || 'Failed to load staff records');
@@ -55,8 +57,8 @@ const StaffManagement = () => {
         return () => clearTimeout(timer);
     }, [fetchStaff, searchQuery]);
 
-    const departments = [...new Set(staff.map(s => s.staffDepartment || s.department).filter(Boolean))].sort();
-    const positions = [...new Set(staff.map(s => s.staffPosition || s.facultyPosition).filter(Boolean))].sort();
+    const departments = [...new Set(staff.map(s => s.department || s.staffDepartment).filter(Boolean))].sort();
+    const positions = [...new Set(staff.map(s => s.position || s.facultyPosition || s.staffPosition).filter(Boolean))].sort();
 
     const openInspect = (member) => {
         setSelected(member);
@@ -75,7 +77,7 @@ const StaffManagement = () => {
         e.preventDefault();
         setSaving(true);
         try {
-            const res = await axios.put(`${API}/api/admin-officer/staff/${selected._id}`, editForm, config);
+            const res = await axios.put(`${API}/api/admin-officer/staff/${selected._id}`, editForm, getAuthConfig());
             toast.success('Staff details updated');
             setSelected(res.data);
             setIsEditing(false);
@@ -90,13 +92,17 @@ const StaffManagement = () => {
     const deactivate = async (member) => {
         if (!window.confirm(`Soft-deactivate ${member.name}? They can be reactivated later.`)) return;
         try {
-            await axios.patch(`${API}/api/admin-officer/staff/${member._id}/deactivate`, {}, config);
+            await axios.patch(`${API}/api/admin-officer/staff/${member._id}/deactivate`, {}, getAuthConfig());
             toast.success('Staff member deactivated');
             fetchStaff();
         } catch (e) {
             toast.error(e.response?.data?.message || 'Action failed');
         }
     };
+
+    const teachingCount = staff.filter(s => s.role === 'faculty' || s.category === 'Teaching Staff').length;
+    const nonTeachingCount = staff.filter(s => s.role === 'staff' || s.category === 'Non-Teaching Staff').length;
+    const activeCount = staff.filter(s => (s.employmentStatus || 'Active') === 'Active').length;
 
     return (
         <div className="p-6 space-y-6">
@@ -107,15 +113,15 @@ const StaffManagement = () => {
                         <h1 className="text-3xl font-black tracking-tight mt-1">Staff Management</h1>
                         <p className="text-emerald-100 text-sm mt-1">Manage teaching and non-teaching staff records, contact details, and employment status.</p>
                     </div>
-                    <button onClick={fetchStaff} className="flex items-center gap-2 px-5 py-3 bg-white/10 hover:bg-white/20 border border-white/20 rounded-2xl text-sm font-bold transition-all">
+                    <button onClick={fetchStaff} className="flex items-center gap-2 px-5 py-3 bg-white/10 hover:bg-white/20 border border-white/20 rounded-2xl text-sm font-bold transition-all cursor-pointer">
                         <FaSync className={loading ? 'animate-spin' : ''} /> Refresh
                     </button>
                 </div>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mt-6 pt-6 border-t border-white/10">
                     <Stat label="Total Staff" value={staff.length} />
-                    <Stat label="Teaching" value={staff.filter(s => s.role === 'faculty').length} />
-                    <Stat label="Non-Teaching" value={staff.filter(s => s.role === 'staff').length} />
-                    <Stat label="Active" value={staff.filter(s => (s.employmentStatus || 'Active') === 'Active').length} />
+                    <Stat label="Teaching" value={teachingCount} />
+                    <Stat label="Non-Teaching" value={nonTeachingCount} />
+                    <Stat label="Active" value={activeCount} />
                 </div>
             </div>
 
@@ -132,8 +138,8 @@ const StaffManagement = () => {
                 </div>
                 <select value={category} onChange={(e) => setCategory(e.target.value)} className="px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs font-bold text-gray-700">
                     <option value="">All Categories</option>
-                    <option value="teaching">Teaching</option>
-                    <option value="non-teaching">Non-Teaching</option>
+                    <option value="teaching">Teaching Staff</option>
+                    <option value="non-teaching">Non-Teaching Staff</option>
                 </select>
                 <select value={department} onChange={(e) => setDepartment(e.target.value)} className="px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs font-bold text-gray-700">
                     <option value="">All Departments</option>
@@ -178,46 +184,49 @@ const StaffManagement = () => {
                                 </tr>
                             </thead>
                             <tbody className="divide-y divide-gray-50">
-                                {staff.map(member => (
-                                    <tr key={member._id} className="hover:bg-emerald-50/40 transition-colors">
-                                        <td className="px-5 py-3">
-                                            <div className="flex items-center gap-3">
-                                                <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-emerald-600 to-teal-500 text-white font-black text-sm flex items-center justify-center shrink-0">
-                                                    {member.name?.charAt(0)}
+                                {staff.map(member => {
+                                    const isTeaching = member.role === 'faculty' || member.category === 'Teaching Staff';
+                                    return (
+                                        <tr key={member._id} className="hover:bg-emerald-50/40 transition-colors">
+                                            <td className="px-5 py-3">
+                                                <div className="flex items-center gap-3">
+                                                    <div className={`w-9 h-9 rounded-xl font-black text-sm flex items-center justify-center shrink-0 ${isTeaching ? 'bg-gradient-to-tr from-blue-600 to-indigo-600 text-white' : 'bg-gradient-to-tr from-emerald-600 to-teal-500 text-white'}`}>
+                                                        {member.name?.charAt(0)}
+                                                    </div>
+                                                    <div>
+                                                        <p className="font-bold text-gray-900 leading-tight">{member.name}</p>
+                                                        <p className="text-xs text-gray-400 font-medium">{member.staffId || 'No ID'} • {member.email}</p>
+                                                    </div>
                                                 </div>
-                                                <div>
-                                                    <p className="font-bold text-gray-900 leading-tight">{member.name}</p>
-                                                    <p className="text-xs text-gray-400 font-medium">{member.staffId || 'No ID'} • {member.email}</p>
-                                                </div>
-                                            </div>
-                                        </td>
-                                        <td className="px-5 py-3">
-                                            <span className="px-2.5 py-1 rounded-full text-xs font-black text-gray-600 bg-gray-100">
-                                                {member.role === 'faculty' ? 'Teaching' : 'Non-Teaching'}
-                                            </span>
-                                        </td>
-                                        <td className="px-5 py-3 font-medium text-gray-700">{member.staffDepartment || member.department || '—'}</td>
-                                        <td className="px-5 py-3 font-medium text-gray-700">{member.staffPosition || member.facultyPosition || '—'}</td>
-                                        <td className="px-5 py-3 text-gray-500">{member.joiningDate ? new Date(member.joiningDate).toLocaleDateString('en-IN') : '—'}</td>
-                                        <td className="px-5 py-3">
-                                            <span className={`px-2.5 py-1 rounded-full text-xs font-black border ${STATUS_COLORS[member.employmentStatus || 'Active'] || STATUS_COLORS.Active}`}>
-                                                {member.employmentStatus || 'Active'}
-                                            </span>
-                                        </td>
-                                        <td className="px-5 py-3">
-                                            <div className="flex items-center justify-end gap-2">
-                                                <button onClick={() => openInspect(member)} title="View details" className="p-2 bg-gray-50 hover:bg-emerald-50 text-gray-600 hover:text-emerald-700 rounded-lg transition-all">
-                                                    <FaEye size={12} />
-                                                </button>
-                                                {(member.employmentStatus || 'Active') !== 'Retired' && (
-                                                    <button onClick={() => deactivate(member)} title="Deactivate" className="p-2 bg-gray-50 hover:bg-rose-50 text-gray-500 hover:text-rose-600 rounded-lg transition-all">
-                                                        <FaBan size={12} />
+                                            </td>
+                                            <td className="px-5 py-3">
+                                                <span className={`px-2.5 py-1 rounded-full text-xs font-black border ${isTeaching ? 'text-blue-700 bg-blue-50 border-blue-200' : 'text-purple-700 bg-purple-50 border-purple-200'}`}>
+                                                    {member.category || (isTeaching ? 'Teaching Staff' : 'Non-Teaching Staff')}
+                                                </span>
+                                            </td>
+                                            <td className="px-5 py-3 font-medium text-gray-700">{member.department || member.staffDepartment || '—'}</td>
+                                            <td className="px-5 py-3 font-medium text-gray-700">{member.position || member.facultyPosition || member.staffPosition || '—'}</td>
+                                            <td className="px-5 py-3 text-gray-500">{member.joiningDate ? new Date(member.joiningDate).toLocaleDateString('en-IN') : '—'}</td>
+                                            <td className="px-5 py-3">
+                                                <span className={`px-2.5 py-1 rounded-full text-xs font-black border ${STATUS_COLORS[member.employmentStatus || 'Active'] || STATUS_COLORS.Active}`}>
+                                                    {member.employmentStatus || 'Active'}
+                                                </span>
+                                            </td>
+                                            <td className="px-5 py-3">
+                                                <div className="flex items-center justify-end gap-2">
+                                                    <button onClick={() => openInspect(member)} title="View details" className="p-2 bg-gray-50 hover:bg-emerald-50 text-gray-600 hover:text-emerald-700 rounded-lg transition-all cursor-pointer">
+                                                        <FaEye size={12} />
                                                     </button>
-                                                )}
-                                            </div>
-                                        </td>
-                                    </tr>
-                                ))}
+                                                    {(member.employmentStatus || 'Active') !== 'Retired' && (
+                                                        <button onClick={() => deactivate(member)} title="Deactivate" className="p-2 bg-gray-50 hover:bg-rose-50 text-gray-500 hover:text-rose-600 rounded-lg transition-all cursor-pointer">
+                                                            <FaBan size={12} />
+                                                        </button>
+                                                    )}
+                                                </div>
+                                            </td>
+                                        </tr>
+                                    );
+                                })}
                             </tbody>
                         </table>
                     </div>
@@ -225,26 +234,26 @@ const StaffManagement = () => {
             )}
 
             {selected && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-gray-900/60 backdrop-blur-sm">
-                    <div className="bg-white w-full max-w-xl rounded-3xl shadow-2xl overflow-hidden max-h-[90vh] flex flex-col">
+                <div className="fixed inset-0 z-[9999] flex items-center justify-center p-4 bg-gray-900/60 backdrop-blur-sm" onClick={() => setSelected(null)}>
+                    <div className="bg-white w-full max-w-xl rounded-3xl shadow-2xl overflow-hidden max-h-[90vh] flex flex-col animate-in fade-in zoom-in-95 duration-150" onClick={(e) => e.stopPropagation()}>
                         <div className="p-6 bg-gradient-to-r from-emerald-700 to-teal-700 text-white flex justify-between items-center shrink-0">
                             <div className="flex items-center gap-3">
                                 <div className="p-2.5 bg-white/10 rounded-2xl"><FaUsers className="text-xl" /></div>
                                 <div>
                                     <h3 className="text-lg font-black">{selected.name}</h3>
-                                    <p className="text-xs text-emerald-100">{selected.staffId} • {selected.staffPosition || selected.facultyPosition}</p>
+                                    <p className="text-xs text-emerald-100">{selected.staffId} • {selected.position || selected.staffPosition || selected.facultyPosition}</p>
                                 </div>
                             </div>
-                            <button onClick={() => setSelected(null)} className="p-2 text-white/80 hover:text-white hover:bg-white/10 rounded-xl"><FaTimes size={16} /></button>
+                            <button type="button" onClick={() => setSelected(null)} className="p-2 text-white/80 hover:text-white hover:bg-white/10 rounded-xl cursor-pointer"><FaTimes size={16} /></button>
                         </div>
 
                         <div className="p-6 overflow-y-auto">
                             {!isEditing ? (
                                 <div className="space-y-5">
                                     <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 text-xs">
-                                        <DetailBox label="Category" value={selected.role === 'faculty' ? 'Teaching' : 'Non-Teaching'} />
-                                        <DetailBox label="Department" value={selected.staffDepartment || selected.department} />
-                                        <DetailBox label="Position" value={selected.staffPosition || selected.facultyPosition} />
+                                        <DetailBox label="Category" value={selected.category || (selected.role === 'faculty' ? 'Teaching Staff' : 'Non-Teaching Staff')} />
+                                        <DetailBox label="Department" value={selected.department || selected.staffDepartment} />
+                                        <DetailBox label="Position" value={selected.position || selected.facultyPosition || selected.staffPosition} />
                                         <DetailBox label="Employment Type" value={selected.staffType || selected.employmentType || 'Permanent'} />
                                         <DetailBox label="Joined" value={selected.joiningDate ? new Date(selected.joiningDate).toLocaleDateString('en-IN') : '—'} />
                                         <DetailBox label="Employment Status" value={selected.employmentStatus || 'Active'} highlight />
@@ -299,8 +308,8 @@ const StaffManagement = () => {
                                         Authority note: payroll, salary and account credentials are not managed here. These are non-sensitive operational details only.
                                     </p>
                                     <div className="flex justify-end gap-3 pt-4 border-t border-gray-100">
-                                        <button type="button" onClick={() => setIsEditing(false)} className="px-5 py-2.5 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-xl text-xs font-bold">Cancel</button>
-                                        <button type="submit" disabled={saving} className="px-6 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-black shadow-md">
+                                        <button type="button" onClick={() => setIsEditing(false)} className="px-5 py-2.5 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-xl text-xs font-bold cursor-pointer">Cancel</button>
+                                        <button type="submit" disabled={saving} className="px-6 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-black shadow-md cursor-pointer">
                                             {saving ? 'Saving...' : 'Save Changes'}
                                         </button>
                                     </div>
@@ -310,8 +319,8 @@ const StaffManagement = () => {
 
                         {!isEditing && (
                             <div className="p-4 bg-gray-50 border-t border-gray-100 flex justify-between items-center shrink-0">
-                                <button onClick={() => setSelected(null)} className="px-5 py-2 bg-gray-200 hover:bg-gray-300 text-gray-700 rounded-xl text-xs font-bold">Close</button>
-                                <button onClick={() => setIsEditing(true)} className="flex items-center gap-2 px-5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-black shadow-md">
+                                <button type="button" onClick={() => setSelected(null)} className="px-5 py-2 bg-gray-200 hover:bg-gray-300 text-gray-700 rounded-xl text-xs font-bold cursor-pointer">Close</button>
+                                <button type="button" onClick={() => setIsEditing(true)} className="flex items-center gap-2 px-5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-black shadow-md cursor-pointer">
                                     <FaEdit size={13} /> Edit Staff Profile
                                 </button>
                             </div>

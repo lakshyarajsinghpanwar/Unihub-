@@ -185,7 +185,10 @@ const Navbar = () => {
                         {/* Modal Body */}
                         <div className="flex-1 overflow-y-auto p-4 lg:p-8 space-y-8 bg-gray-50/50">
                             {(() => {
-                                const EXCLUDE_FIELDS = ['password', '_id', '__v', 'token', 'profilePicture', 'updatedAt', 'createdAt', 'role', 'permissions'];
+                                const EXCLUDE_FIELDS = [
+                                    'password', '_id', '__v', 'token', 'profilePicture', 'updatedAt', 'createdAt', 
+                                    'role', 'permissions', 'academicHistory', 'auditTrail', 'versionHistory', 'statusTransitions'
+                                ];
                                 
                                 const FIELD_CONFIG = {
                                     // Basic
@@ -196,6 +199,9 @@ const Navbar = () => {
                                     dob: { label: 'Date of Birth', section: 'Basic Information', icon: <FaCalendarAlt />, type: 'date' },
                                     gender: { label: 'Gender', section: 'Basic Information', icon: <FaUserCircle /> },
                                     bloodGroup: { label: 'Blood Group', section: 'Basic Information', icon: <FaInfoCircle /> },
+                                    idType: { label: 'ID Type', section: 'Basic Information', icon: <FaIdCard /> },
+                                    idNumber: { label: 'ID Number', section: 'Basic Information', icon: <FaIdCard /> },
+                                    nationalId: { label: 'Govt / National ID', section: 'Basic Information', icon: <FaIdCard /> },
                                     
                                     // Contact
                                     currentAddress: { label: 'Current Address', section: 'Contact Information', icon: <FaInfoCircle /> },
@@ -218,6 +224,7 @@ const Navbar = () => {
                                     division: { label: 'Division', section: 'Academic & Professional', icon: <FaUsers /> },
                                     rollNumber: { label: 'Roll Number', section: 'Academic & Professional', icon: <FaIdCard /> },
                                     admissionYear: { label: 'Admission Date', section: 'Academic & Professional', icon: <FaCalendarAlt />, type: 'date' },
+                                    admissionType: { label: 'Admission Type', section: 'Academic & Professional', icon: <FaGraduationCap /> },
                                     studentSpecialization: { label: 'Specialization', section: 'Academic & Professional', icon: <FaBookOpen /> },
 
                                     // Parent Information
@@ -251,7 +258,8 @@ const Navbar = () => {
                                     roomNumber: { label: 'Room Number', section: 'Accommodation', icon: <FaDoorOpen /> },
                                     bedNumber: { label: 'Bed Number', section: 'Accommodation', icon: <FaBed /> },
 
-                                    // Admin specific
+                                    // Admin & Verification specific
+                                    verificationStatus: { label: 'Verification Status', section: 'System Information', icon: <FaCheckCircle /> },
                                     adminId: { label: 'Admin ID', section: 'System Information', icon: <FaIdCard /> },
                                     adminRole: { label: 'Admin Role', section: 'System Information', icon: <FaShieldAlt /> },
                                     adminDepartment: { label: 'Admin Department', section: 'System Information', icon: <FaUniversity /> },
@@ -268,7 +276,23 @@ const Navbar = () => {
                                     const sectionName = config?.section || 'System Information';
                                     const label = config?.label || camelToTitle(key);
                                     const icon = config?.icon || <FaInfoCircle />;
-                                    const displayValue = config?.type === 'date' ? new Date(value).toLocaleDateString() : (typeof value === 'boolean' ? (value ? 'Yes' : 'No') : (Array.isArray(value) ? value.join(', ') : value));
+                                    
+                                    let displayValue = '';
+                                    if (config?.type === 'date' || (value instanceof Date) || (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(value))) {
+                                        try {
+                                            displayValue = new Date(value).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+                                        } catch {
+                                            displayValue = String(value);
+                                        }
+                                    } else if (typeof value === 'boolean') {
+                                        displayValue = value ? 'Yes' : 'No';
+                                    } else if (Array.isArray(value)) {
+                                        displayValue = value.map(v => typeof v === 'object' && v !== null ? JSON.stringify(v) : String(v)).join(', ');
+                                    } else if (typeof value === 'object' && value !== null) {
+                                        displayValue = JSON.stringify(value);
+                                    } else {
+                                        displayValue = String(value);
+                                    }
 
                                     if (!sections[sectionName]) sections[sectionName] = [];
                                     sections[sectionName].push({ label, value: displayValue, icon });
@@ -285,29 +309,85 @@ const Navbar = () => {
                                     return ia - ib;
                                 });
 
-                                return sortedSectionNames.map(sectionName => (
-                                    <div key={sectionName} className="space-y-4">
-                                        <h3 className="text-sm font-black text-gray-400 uppercase tracking-widest flex items-center gap-2 px-1">
-                                            <div className="w-1.5 h-1.5 bg-blue-600 rounded-full" />
-                                            {sectionName}
-                                        </h3>
-                                        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                                            {sections[sectionName].map((field, idx) => (
-                                                <div key={idx} className="bg-white p-4 rounded-2xl border border-gray-100 shadow-sm hover:border-blue-200 hover:shadow-md transition-all group">
-                                                    <div className="flex items-center gap-3">
-                                                        <div className="w-10 h-10 flex items-center justify-center bg-gray-50 text-gray-400 rounded-xl group-hover:bg-blue-50 group-hover:text-blue-600 transition-colors">
-                                                            {field.icon}
+                                return (
+                                    <>
+                                        {sortedSectionNames.map(sectionName => (
+                                            <div key={sectionName} className="space-y-4">
+                                                <h3 className="text-sm font-black text-gray-400 uppercase tracking-widest flex items-center gap-2 px-1">
+                                                    <div className="w-1.5 h-1.5 bg-blue-600 rounded-full" />
+                                                    {sectionName}
+                                                </h3>
+                                                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                                                    {sections[sectionName].map((field, idx) => (
+                                                        <div key={idx} className="bg-white p-4 rounded-2xl border border-gray-100 shadow-sm hover:border-blue-200 hover:shadow-md transition-all group">
+                                                            <div className="flex items-center gap-3">
+                                                                <div className="w-10 h-10 flex items-center justify-center bg-gray-50 text-gray-400 rounded-xl group-hover:bg-blue-50 group-hover:text-blue-600 transition-colors">
+                                                                    {field.icon}
+                                                                </div>
+                                                                <div className="min-w-0">
+                                                                    <p className="text-[10px] font-black text-gray-400 uppercase tracking-widest leading-none mb-1">{field.label}</p>
+                                                                    <p className="text-gray-900 font-bold text-sm break-all" title={field.value}>{field.value}</p>
+                                                                </div>
+                                                            </div>
                                                         </div>
-                                                        <div className="min-w-0">
-                                                            <p className="text-[10px] font-black text-gray-400 uppercase tracking-widest leading-none mb-1">{field.label}</p>
-                                                            <p className="text-gray-900 font-bold text-sm break-all" title={field.value}>{field.value}</p>
-                                                        </div>
-                                                    </div>
+                                                    ))}
                                                 </div>
-                                            ))}
-                                        </div>
-                                    </div>
-                                ));
+                                            </div>
+                                        ))}
+
+                                        {/* Academic History Dedicated Section (If Available) */}
+                                        {user.academicHistory && typeof user.academicHistory === 'object' && Object.keys(user.academicHistory).length > 0 && (
+                                            <div className="space-y-4">
+                                                <h3 className="text-sm font-black text-gray-400 uppercase tracking-widest flex items-center gap-2 px-1">
+                                                    <div className="w-1.5 h-1.5 bg-blue-600 rounded-full" />
+                                                    Academic History & Prior Qualifications
+                                                </h3>
+                                                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                                    {user.academicHistory.tenth && user.academicHistory.tenth.schoolName && (
+                                                        <div className="bg-white p-4 rounded-2xl border border-gray-100 shadow-sm space-y-1">
+                                                            <div className="flex items-center justify-between">
+                                                                <span className="text-xs font-bold text-blue-900">📖 10th / Secondary</span>
+                                                                <span className="text-xs bg-blue-50 text-blue-700 px-2 py-0.5 rounded font-semibold">{user.academicHistory.tenth.passingYear || 'N/A'}</span>
+                                                            </div>
+                                                            <p className="text-sm font-bold text-gray-800">{user.academicHistory.tenth.schoolName}</p>
+                                                            <p className="text-xs text-gray-500">Board: {user.academicHistory.tenth.board || 'CBSE'} · Score: {user.academicHistory.tenth.percentage || user.academicHistory.tenth.scoreValue}%</p>
+                                                        </div>
+                                                    )}
+                                                    {user.academicHistory.twelfth && user.academicHistory.twelfth.schoolName && (
+                                                        <div className="bg-white p-4 rounded-2xl border border-gray-100 shadow-sm space-y-1">
+                                                            <div className="flex items-center justify-between">
+                                                                <span className="text-xs font-bold text-blue-900">🎓 12th / Higher Secondary</span>
+                                                                <span className="text-xs bg-blue-50 text-blue-700 px-2 py-0.5 rounded font-semibold">{user.academicHistory.twelfth.passingYear || 'N/A'}</span>
+                                                            </div>
+                                                            <p className="text-sm font-bold text-gray-800">{user.academicHistory.twelfth.schoolName}</p>
+                                                            <p className="text-xs text-gray-500">Board: {user.academicHistory.twelfth.board || 'CBSE'} · Score: {user.academicHistory.twelfth.percentage || user.academicHistory.twelfth.scoreValue}%</p>
+                                                        </div>
+                                                    )}
+                                                    {user.academicHistory.diploma && user.academicHistory.diploma.collegeName && (
+                                                        <div className="bg-white p-4 rounded-2xl border border-gray-100 shadow-sm space-y-1">
+                                                            <div className="flex items-center justify-between">
+                                                                <span className="text-xs font-bold text-amber-900">📜 Prior Diploma</span>
+                                                                <span className="text-xs bg-amber-50 text-amber-700 px-2 py-0.5 rounded font-semibold">{user.academicHistory.diploma.passingYear || 'N/A'}</span>
+                                                            </div>
+                                                            <p className="text-sm font-bold text-gray-800">{user.academicHistory.diploma.collegeName}</p>
+                                                            <p className="text-xs text-gray-500">Board: {user.academicHistory.diploma.university || 'SBTE'} · Branch: {user.academicHistory.diploma.branch || 'N/A'} · Score: {user.academicHistory.diploma.percentage}%</p>
+                                                        </div>
+                                                    )}
+                                                    {user.academicHistory.undergraduate && user.academicHistory.undergraduate.collegeName && (
+                                                        <div className="bg-white p-4 rounded-2xl border border-gray-100 shadow-sm space-y-1">
+                                                            <div className="flex items-center justify-between">
+                                                                <span className="text-xs font-bold text-purple-900">🏛️ Prior Degree (UG)</span>
+                                                                <span className="text-xs bg-purple-50 text-purple-700 px-2 py-0.5 rounded font-semibold">{user.academicHistory.undergraduate.passingYear || 'N/A'}</span>
+                                                            </div>
+                                                            <p className="text-sm font-bold text-gray-800">{user.academicHistory.undergraduate.collegeName}</p>
+                                                            <p className="text-xs text-gray-500">Degree: {user.academicHistory.undergraduate.degree || 'B.Tech'} · University: {user.academicHistory.undergraduate.university || 'N/A'} · Score: {user.academicHistory.undergraduate.percentage}%</p>
+                                                        </div>
+                                                    )}
+                                                </div>
+                                            </div>
+                                        )}
+                                    </>
+                                );
                             })()}
 
                             {/* Password Change Section */}

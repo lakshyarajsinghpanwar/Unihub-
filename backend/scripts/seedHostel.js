@@ -125,11 +125,10 @@ async function main() {
         workStatus: 'Active'
     });
 
-    // The warden is a pre-existing university staff member created outside this
-// seed, so we only bind the seed data to that account — never create a
-// duplicate or reset its password.
-const warden = await User.findOne({ email: WARDEN_EMAIL });
-    if (!warden) { throw new Error('Warden not found by email ' + WARDEN_EMAIL); }
+    const warden = await User.findOne({ staffPosition: 'Hostel Warden' }) ||
+                   await User.findOne({ email: '20041110001@university.edu' }) ||
+                   await User.findOne({ email: WARDEN_EMAIL });
+    if (!warden) { throw new Error('Warden not found in database'); }
     log('roles ready: AO=' + adminOfficer.email, 'warden=' + warden.email);
 
     // ── Hostel structure ─────────────────────────────────────────────────────
@@ -411,5 +410,12 @@ const warden = await User.findOne({ email: WARDEN_EMAIL });
 }
 
 main()
-    .then(() => mongoose.disconnect())
-    .catch(e => { console.error('[seedHostel] ERROR', e.message); mongoose.disconnect(); process.exit(1); });
+    .then(async () => {
+        await mongoose.disconnect();
+        process.exit(0);
+    })
+    .catch(async e => {
+        console.error('[seedHostel] ERROR', e.message);
+        await mongoose.disconnect();
+        process.exit(1);
+    });

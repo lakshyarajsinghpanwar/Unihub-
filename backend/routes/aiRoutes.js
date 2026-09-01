@@ -3,12 +3,14 @@ const router = express.Router();
 const { protect } = require('../middleware/authMiddleware');
 const { authorize } = require('../middleware/roleMiddleware');
 const {
+    handleGetGreeting,
     handleChatQuery,
     handleActionExecution,
     handleRagReindex,
     handleClassifyComplaint,
     handleDocumentSummarize,
-    handleDocumentAsk
+    handleDocumentAsk,
+    handleCollectFeedback
 } = require('../controllers/aiController');
 const {
     getAiStats,
@@ -21,8 +23,10 @@ const {
 router.use(protect);
 
 // ── General AI User Endpoints ───────────────────────────────────────────────
+router.get('/greeting', handleGetGreeting);
 router.post('/chat', handleChatQuery);
 router.post('/execute-action', handleActionExecution);
+router.post('/feedback', handleCollectFeedback);
 router.post('/rag/reindex', authorize('admin', 'faculty'), handleRagReindex);
 
 // ── Phase 1B: Complaint AI Classification ───────────────────────────────────

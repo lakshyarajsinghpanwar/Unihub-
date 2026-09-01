@@ -11,8 +11,8 @@ export default function StaffCalendarRouter() {
     if (position === 'Registrar') {
         return <RegistrarCalendar />;
     }
-    // Administrative Officer: read-only view of the official published Academic Calendar
-    if (position === 'Administrative Officer') {
+    // Administrative Officer & Security Officer: read-only view of the official published Academic Calendar
+    if (position === 'Administrative Officer' || position === 'Security Officer') {
         return <StudentCalendar />;
     }
     // Other positions: Examination Officer, Placement Officer, Hostel Warden, Transport Manager, Librarian

@@ -42,19 +42,25 @@ const sendCalendarNotification = async (action, event, triggeredByUser) => {
         const msgData = messages[action];
         if (!msgData) return;
 
+        const eventSource = event.eventCategory ? event.eventCategory.toLowerCase() : 'calendar';
         const base = {
             title: msgData.title,
             message: msgData.message,
             type: msgData.type,
+            source: eventSource,
             createdBy: triggeredByUser?._id
         };
 
         let rows = [];
 
         if (action === 'published') {
-            // Notify based on visibility scope — collapsed into scope rows
-            if (event.visibilityScope === 'All' || event.eventCategory === 'Finance') {
-                rows.push({ ...base, targetRole: 'all' });
+            // Notify based on visibility scope — properly scoped
+            if (event.eventCategory === 'Finance') {
+                // Finance events are strictly for students and the Finance Officer
+                rows.push({ ...base, targetRole: 'student', source: 'finance' });
+                rows.push({ ...base, targetRole: 'staff', targetPosition: 'Finance Officer', source: 'finance' });
+            } else if (event.visibilityScope === 'All') {
+                rows.push({ ...base, targetRole: 'all', source: 'calendar' });
             } else if (event.visibilityScope === 'Department') {
                 rows.push({ ...base, targetRole: 'student', targetDepartment: event.department });
                 rows.push({ ...base, targetRole: 'faculty', targetDepartment: event.department });

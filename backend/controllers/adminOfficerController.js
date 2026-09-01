@@ -136,7 +136,12 @@ const notifyCircularAudience = async (circular, actorId) => {
 // @access  Private/AO
 const getStaff = async (req, res) => {
     const { category, department, position, status, search } = req.query;
-    const roles = category === 'teaching' ? ['faculty'] : category === 'non-teaching' ? ['staff'] : ['faculty', 'staff'];
+    const catLower = (category || '').toLowerCase().trim();
+    const roles = catLower.includes('teaching') && !catLower.includes('non')
+        ? ['faculty']
+        : catLower.includes('non')
+            ? ['staff']
+            : ['faculty', 'staff'];
     const filter = { role: { $in: roles } };
 
     if (department) {
@@ -167,16 +172,24 @@ const getStaff = async (req, res) => {
 
     const staff = await User.find(filter)
         .select(
-            'name staffId email personalEmail phoneNumber staffDepartment department ' +
+            'role name staffId email personalEmail phoneNumber staffDepartment department ' +
             'staffPosition facultyPosition staffType employmentType workStatus adminWorkStatus ' +
             'joiningDate officeLocation officeRoomNumber shiftTiming adminShiftTiming gender'
         )
         .sort({ name: 1 });
 
-    const withStatus = staff.map(u => ({
-        ...u.toObject(),
-        employmentStatus: getEmploymentStatus(u)
-    }));
+    const withStatus = staff.map(u => {
+        const doc = u.toObject();
+        const isTeaching = u.role === 'faculty';
+        return {
+            ...doc,
+            role: u.role,
+            category: isTeaching ? 'Teaching Staff' : 'Non-Teaching Staff',
+            position: isTeaching ? (u.facultyPosition || 'Faculty') : (u.staffPosition || 'Staff'),
+            department: isTeaching ? (u.department || 'Academic') : (u.staffDepartment || u.department || 'Administration'),
+            employmentStatus: getEmploymentStatus(u)
+        };
+    });
 
     const filtered = status ? withStatus.filter(s => s.employmentStatus === status) : withStatus;
     res.json(filtered);
@@ -192,6 +205,11 @@ const getStaffById = async (req, res) => {
         throw new Error('Staff member not found');
     }
     const doc = user.toObject();
+    const isTeaching = user.role === 'faculty';
+    doc.role = user.role;
+    doc.category = isTeaching ? 'Teaching Staff' : 'Non-Teaching Staff';
+    doc.position = isTeaching ? (user.facultyPosition || 'Faculty') : (user.staffPosition || 'Staff');
+    doc.department = isTeaching ? (user.department || 'Academic') : (user.staffDepartment || user.department || 'Administration');
     doc.employmentStatus = getEmploymentStatus(user);
     res.json(doc);
 };
@@ -216,6 +234,11 @@ const updateStaff = async (req, res) => {
 
     await user.save();
     const doc = user.toObject();
+    const isTeaching = user.role === 'faculty';
+    doc.role = user.role;
+    doc.category = isTeaching ? 'Teaching Staff' : 'Non-Teaching Staff';
+    doc.position = isTeaching ? (user.facultyPosition || 'Faculty') : (user.staffPosition || 'Staff');
+    doc.department = isTeaching ? (user.department || 'Academic') : (user.staffDepartment || user.department || 'Administration');
     doc.employmentStatus = getEmploymentStatus(user);
     res.json(doc);
 };

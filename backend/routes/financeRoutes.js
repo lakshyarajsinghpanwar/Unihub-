@@ -23,11 +23,15 @@ const {
     sendFeeAlerts,
     listFeeAlerts,
     getMyFees,
-    getOptions
+    getOptions,
+    getHostelFeeStatus
 } = require('../controllers/financeController');
 const { protect } = require('../middleware/authMiddleware');
 const { authorize } = require('../middleware/roleMiddleware');
 const { authorizePosition } = require('../middleware/positionMiddleware');
+
+// Authoritative Hostel Fee Status (for Registration & Profile Views)
+router.get('/student-hostel-fee/:studentId', protect, getHostelFeeStatus);
 
 // Student: read own fee account only
 router.get('/me', protect, authorize('student'), getMyFees);

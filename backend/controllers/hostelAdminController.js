@@ -7,10 +7,39 @@ const HostelRoom = require('../models/HostelRoom');
 const HostelBed = require('../models/HostelBed');
 const HostelAllocation = require('../models/HostelAllocation');
 const MessMenu = require('../models/MessMenu');
+const HostelAuditLog = require('../models/HostelAuditLog');
+const HostelWardenAssignment = require('../models/HostelWardenAssignment');
 const { isAdminOfficer } = require('../middleware/hostelMiddleware');
 
 const asyncHandler = fn => (req, res, next) => {
     Promise.resolve(fn(req, res, next)).catch(next);
+};
+
+// ─────────────────────────────────────────────────────────────────────────────
+// HELPER: Audit logging for infrastructure deletions
+// ─────────────────────────────────────────────────────────────────────────────
+const logHostelDeletion = async (req, action, targetType, targetId, targetName, summary, deletedCounts) => {
+    try {
+        await HostelAuditLog.create({
+            action,
+            performedBy: {
+                userId: req.user?._id,
+                name: req.user?.name || 'Administrative Officer',
+                email: req.user?.email || '',
+                role: req.user?.role || 'staff',
+                staffPosition: req.user?.staffPosition || req.user?.adminRole || ''
+            },
+            targetType,
+            targetId: String(targetId || ''),
+            targetName: String(targetName || ''),
+            summary,
+            deletedCounts: deletedCounts || {},
+            ipAddress: req.ip || req.connection?.remoteAddress || '',
+            userAgent: req.get('user-agent') || ''
+        });
+    } catch (err) {
+        console.error('[HostelAuditLog Error]:', err.message);
+    }
 };
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -755,13 +784,477 @@ const deleteMessMenuEntry = asyncHandler(async (req, res) => {
     res.json({ message: 'Menu entry removed' });
 });
 
+// ─────────────────────────────────────────────────────────────────────────────
+// PERMANENT DELETION CONTROLLERS (SAFE REMOVAL WITH DEPENDENCY CHECKS)
+// ─────────────────────────────────────────────────────────────────────────────
+
+// @desc    Delete room and its exclusive beds
+// @route   DELETE /api/hostel-admin/rooms/:id
+// @access  Private/Administrative Officer
+const deleteRoom = asyncHandler(async (req, res) => {
+    const room = await HostelRoom.findById(req.params.id);
+    if (!room) {
+        res.status(404);
+        throw new Error('Room not found');
+    }
+
+    const activeAlloc = await HostelAllocation.countDocuments({ room: room._id, isActive: true });
+    const occupiedBeds = await HostelBed.countDocuments({ room: room._id, occupiedBy: { $ne: null } });
+
+    if (activeAlloc > 0 || occupiedBeds > 0) {
+        res.status(400);
+        throw new Error(`This room cannot be removed because it has active student allocations (${activeAlloc || occupiedBeds} active student allocation(s)). Please reassign/remove the allocations first.`);
+    }
+
+    const deletedBeds = await HostelBed.deleteMany({ room: room._id });
+    await HostelRoom.findByIdAndDelete(room._id);
+
+    await logHostelDeletion(
+        req,
+        'DELETE_ROOM',
+        'Room',
+        room._id,
+        `Room ${room.roomNumber}`,
+        `Room ${room.roomNumber} and its ${deletedBeds.deletedCount} bed(s) permanently removed.`,
+        { rooms: 1, beds: deletedBeds.deletedCount }
+    );
+
+    res.json({
+        success: true,
+        message: `Room ${room.roomNumber} removed successfully.`,
+        deletedCounts: { rooms: 1, beds: deletedBeds.deletedCount }
+    });
+});
+
+// @desc    Delete individual bed
+// @route   DELETE /api/hostel-admin/beds/:id
+// @access  Private/Administrative Officer
+const deleteBed = asyncHandler(async (req, res) => {
+    const bed = await HostelBed.findById(req.params.id).populate('room', 'roomNumber');
+    if (!bed) {
+        res.status(404);
+        throw new Error('Bed not found');
+    }
+
+    const activeAlloc = await HostelAllocation.countDocuments({ bed: bed._id, isActive: true });
+    if (activeAlloc > 0 || bed.occupiedBy || bed.status === 'Occupied') {
+        res.status(400);
+        throw new Error('This bed cannot be removed because it has an active student allocation. Please release the allocation first.');
+    }
+
+    await HostelBed.findByIdAndDelete(bed._id);
+
+    await logHostelDeletion(
+        req,
+        'DELETE_BED',
+        'Bed',
+        bed._id,
+        `Bed ${bed.bedNumber} in Room ${bed.room?.roomNumber || ''}`,
+        `Bed ${bed.bedNumber} permanently removed.`,
+        { beds: 1 }
+    );
+
+    res.json({
+        success: true,
+        message: `Bed ${bed.bedNumber} removed successfully.`,
+        deletedCounts: { beds: 1 }
+    });
+});
+
+// @desc    Delete floor and its child rooms/beds
+// @route   DELETE /api/hostel-admin/floors/:id
+// @access  Private/Administrative Officer
+const deleteFloor = asyncHandler(async (req, res) => {
+    const floor = await HostelFloor.findById(req.params.id);
+    if (!floor) {
+        res.status(404);
+        throw new Error('Floor not found');
+    }
+
+    const activeAlloc = await HostelAllocation.countDocuments({ floor: floor._id, isActive: true });
+    const occupiedBeds = await HostelBed.countDocuments({ floor: floor._id, occupiedBy: { $ne: null } });
+
+    if (activeAlloc > 0 || occupiedBeds > 0) {
+        res.status(400);
+        throw new Error(`This floor cannot be removed because active student allocations exist under it (${activeAlloc || occupiedBeds} active allocation(s)). Please reassign/remove the allocations first.`);
+    }
+
+    const delBeds = await HostelBed.deleteMany({ floor: floor._id });
+    const delRooms = await HostelRoom.deleteMany({ floor: floor._id });
+    const delWardens = await HostelWardenAssignment.deleteMany({ floor: floor._id });
+    await HostelFloor.findByIdAndDelete(floor._id);
+
+    await logHostelDeletion(
+        req,
+        'DELETE_FLOOR',
+        'Floor',
+        floor._id,
+        `Floor ${floor.floorNumber} (${floor.floorName || ''})`,
+        `Floor ${floor.floorNumber} permanently removed along with ${delRooms.deletedCount} room(s) and ${delBeds.deletedCount} bed(s).`,
+        { floors: 1, rooms: delRooms.deletedCount, beds: delBeds.deletedCount, wardenAssignments: delWardens.deletedCount }
+    );
+
+    res.json({
+        success: true,
+        message: `Floor ${floor.floorNumber} and all its child rooms/beds removed successfully.`,
+        deletedCounts: { floors: 1, rooms: delRooms.deletedCount, beds: delBeds.deletedCount }
+    });
+});
+
+// @desc    Delete block and its child floors/rooms/beds
+// @route   DELETE /api/hostel-admin/blocks/:id
+// @access  Private/Administrative Officer
+const deleteBlock = asyncHandler(async (req, res) => {
+    const block = await HostelBlock.findById(req.params.id);
+    if (!block) {
+        res.status(404);
+        throw new Error('Block not found');
+    }
+
+    const activeAlloc = await HostelAllocation.countDocuments({ block: block._id, isActive: true });
+    const occupiedBeds = await HostelBed.countDocuments({ block: block._id, occupiedBy: { $ne: null } });
+
+    if (activeAlloc > 0 || occupiedBeds > 0) {
+        res.status(400);
+        throw new Error(`This block cannot be removed because active student allocations exist under it (${activeAlloc || occupiedBeds} active allocation(s)). Please reassign/remove the allocations first.`);
+    }
+
+    const delBeds = await HostelBed.deleteMany({ block: block._id });
+    const delRooms = await HostelRoom.deleteMany({ block: block._id });
+    const delFloors = await HostelFloor.deleteMany({ block: block._id });
+    await HostelBlock.findByIdAndDelete(block._id);
+
+    await logHostelDeletion(
+        req,
+        'DELETE_BLOCK',
+        'Block',
+        block._id,
+        block.name,
+        `Block ${block.name} permanently removed along with ${delFloors.deletedCount} floor(s), ${delRooms.deletedCount} room(s), and ${delBeds.deletedCount} bed(s).`,
+        { blocks: 1, floors: delFloors.deletedCount, rooms: delRooms.deletedCount, beds: delBeds.deletedCount }
+    );
+
+    res.json({
+        success: true,
+        message: `Block "${block.name}" removed successfully (${delFloors.deletedCount} floor(s), ${delRooms.deletedCount} room(s), ${delBeds.deletedCount} bed(s)).`,
+        deletedCounts: { blocks: 1, floors: delFloors.deletedCount, rooms: delRooms.deletedCount, beds: delBeds.deletedCount }
+    });
+});
+
+// @desc    Delete hostel and its complete child hierarchy
+// @route   DELETE /api/hostel-admin/hostels/:id
+// @access  Private/Administrative Officer
+const deleteHostel = asyncHandler(async (req, res) => {
+    const hostel = await Hostel.findById(req.params.id);
+    if (!hostel) {
+        res.status(404);
+        throw new Error('Hostel not found');
+    }
+
+    const activeAlloc = await HostelAllocation.countDocuments({ hostel: hostel._id, isActive: true });
+    const occupiedBeds = await HostelBed.countDocuments({ hostel: hostel._id, occupiedBy: { $ne: null } });
+
+    if (activeAlloc > 0 || occupiedBeds > 0) {
+        res.status(400);
+        throw new Error(`This hostel cannot be removed because students are currently allocated to it (${activeAlloc || occupiedBeds} active allocation(s)). Reassign all active allocations before removing the hostel.`);
+    }
+
+    const delBeds = await HostelBed.deleteMany({ hostel: hostel._id });
+    const delRooms = await HostelRoom.deleteMany({ hostel: hostel._id });
+    const delFloors = await HostelFloor.deleteMany({ hostel: hostel._id });
+    const delBlocks = await HostelBlock.deleteMany({ hostel: hostel._id });
+    const delMenus = await MessMenu.deleteMany({ hostel: hostel._id });
+    const delWardens = await HostelWardenAssignment.deleteMany({ hostel: hostel._id });
+    await Hostel.findByIdAndDelete(hostel._id);
+
+    await logHostelDeletion(
+        req,
+        'DELETE_HOSTEL',
+        'Hostel',
+        hostel._id,
+        hostel.name,
+        `Hostel ${hostel.name} permanently removed with all child infrastructure.`,
+        {
+            hostels: 1,
+            blocks: delBlocks.deletedCount,
+            floors: delFloors.deletedCount,
+            rooms: delRooms.deletedCount,
+            beds: delBeds.deletedCount,
+            menus: delMenus.deletedCount,
+            wardenAssignments: delWardens.deletedCount
+        }
+    );
+
+    res.json({
+        success: true,
+        message: `Hostel "${hostel.name}" and all its infrastructure removed successfully.`,
+        deletedCounts: {
+            hostels: 1,
+            blocks: delBlocks.deletedCount,
+            floors: delFloors.deletedCount,
+            rooms: delRooms.deletedCount,
+            beds: delBeds.deletedCount
+        }
+    });
+});
+
+// @desc    Get live infrastructure summary & active allocation counts
+// @route   GET /api/hostel-admin/infrastructure/summary
+// @access  Private/Staff & Admin
+const getInfrastructureSummary = asyncHandler(async (req, res) => {
+    const [hostels, blocks, floors, rooms, beds, activeAllocations, occupiedBeds] = await Promise.all([
+        Hostel.countDocuments(),
+        HostelBlock.countDocuments(),
+        HostelFloor.countDocuments(),
+        HostelRoom.countDocuments(),
+        HostelBed.countDocuments(),
+        HostelAllocation.countDocuments({ isActive: true }),
+        HostelBed.countDocuments({ occupiedBy: { $ne: null } })
+    ]);
+
+    res.json({
+        hostels,
+        blocks,
+        floors,
+        rooms,
+        beds,
+        activeAllocations: Math.max(activeAllocations, occupiedBeds)
+    });
+});
+
+// @desc    Get dependency summary for individual infrastructure item
+// @route   GET /api/hostel-admin/dependency-summary/:type/:id
+// @access  Private/Staff & Admin
+const getDependencySummary = asyncHandler(async (req, res) => {
+    const { type, id } = req.params;
+    if (!validObjectId(id)) {
+        res.status(400);
+        throw new Error('Invalid ID');
+    }
+
+    let counts = { activeAllocations: 0, blocks: 0, floors: 0, rooms: 0, beds: 0 };
+
+    switch (type) {
+        case 'hostels':
+            counts.blocks = await HostelBlock.countDocuments({ hostel: id });
+            counts.floors = await HostelFloor.countDocuments({ hostel: id });
+            counts.rooms = await HostelRoom.countDocuments({ hostel: id });
+            counts.beds = await HostelBed.countDocuments({ hostel: id });
+            counts.activeAllocations = await HostelAllocation.countDocuments({ hostel: id, isActive: true });
+            break;
+        case 'blocks':
+            counts.floors = await HostelFloor.countDocuments({ block: id });
+            counts.rooms = await HostelRoom.countDocuments({ block: id });
+            counts.beds = await HostelBed.countDocuments({ block: id });
+            counts.activeAllocations = await HostelAllocation.countDocuments({ block: id, isActive: true });
+            break;
+        case 'floors':
+            counts.rooms = await HostelRoom.countDocuments({ floor: id });
+            counts.beds = await HostelBed.countDocuments({ floor: id });
+            counts.activeAllocations = await HostelAllocation.countDocuments({ floor: id, isActive: true });
+            break;
+        case 'rooms':
+            counts.beds = await HostelBed.countDocuments({ room: id });
+            counts.activeAllocations = await HostelAllocation.countDocuments({ room: id, isActive: true });
+            break;
+        case 'beds':
+            counts.activeAllocations = await HostelAllocation.countDocuments({ bed: id, isActive: true });
+            break;
+        default:
+            res.status(400);
+            throw new Error('Invalid infrastructure type');
+    }
+
+    res.json(counts);
+});
+
+// @desc    Remove all hostel infrastructure in one controlled bulk operation
+// @route   DELETE /api/hostel-admin/infrastructure/bulk-delete
+// @access  Private/Administrative Officer
+const bulkDeleteInfrastructure = asyncHandler(async (req, res) => {
+    const { confirmationPhrase, confirmationText } = req.body;
+    const enteredPhrase = String(confirmationPhrase || confirmationText || '').trim();
+
+    if (enteredPhrase !== 'REMOVE ALL') {
+        res.status(400);
+        throw new Error('Exact confirmation phrase "REMOVE ALL" is required to perform bulk infrastructure deletion.');
+    }
+
+    const activeAlloc = await HostelAllocation.countDocuments({ isActive: true });
+    const occupiedBeds = await HostelBed.countDocuments({ occupiedBy: { $ne: null } });
+
+    if (activeAlloc > 0 || occupiedBeds > 0) {
+        res.status(400);
+        throw new Error(`Bulk removal is unavailable because active student allocations exist (${Math.max(activeAlloc, occupiedBeds)} active student allocation(s)). Resolve the allocations before removing the infrastructure.`);
+    }
+
+    const [hCount, bCount, fCount, rCount, bedCount, mCount, wCount] = await Promise.all([
+        Hostel.countDocuments(),
+        HostelBlock.countDocuments(),
+        HostelFloor.countDocuments(),
+        HostelRoom.countDocuments(),
+        HostelBed.countDocuments(),
+        MessMenu.countDocuments(),
+        HostelWardenAssignment.countDocuments()
+    ]);
+
+    await HostelBed.deleteMany({});
+    await HostelRoom.deleteMany({});
+    await HostelFloor.deleteMany({});
+    await HostelBlock.deleteMany({});
+    await Hostel.deleteMany({});
+    await MessMenu.deleteMany({});
+    await HostelWardenAssignment.deleteMany({});
+
+    await logHostelDeletion(
+        req,
+        'BULK_DELETE_INFRASTRUCTURE',
+        'All_Infrastructure',
+        'ALL',
+        'All Hostel Infrastructure',
+        `Complete bulk deletion of hostel infrastructure executed: ${hCount} hostel(s), ${bCount} block(s), ${fCount} floor(s), ${rCount} room(s), ${bedCount} bed(s).`,
+        {
+            hostels: hCount,
+            blocks: bCount,
+            floors: fCount,
+            rooms: rCount,
+            beds: bedCount,
+            menus: mCount,
+            wardenAssignments: wCount
+        }
+    );
+
+    res.json({
+        success: true,
+        message: 'All hostel infrastructure removed successfully.',
+        summary: {
+            hostels: hCount,
+            blocks: bCount,
+            floors: fCount,
+            rooms: rCount,
+            beds: bedCount,
+            menus: mCount,
+            wardenAssignments: wCount
+        }
+    });
+});
+
+// @desc    Get live bed breakdown for a specific hostel before bulk bed deletion
+// @route   GET /api/hostel-admin/hostels/:id/bed-summary
+// @access  Private/Staff & Admin
+const getHostelBedSummary = asyncHandler(async (req, res) => {
+    const { id } = req.params;
+    if (!validObjectId(id)) {
+        res.status(400);
+        throw new Error('Invalid Hostel ID');
+    }
+    const hostel = await Hostel.findById(id);
+    if (!hostel) {
+        res.status(404);
+        throw new Error('Hostel not found');
+    }
+
+    const [totalBeds, occupiedBeds, activeAllocations, roomsAffected, floorsAffected, blocksAffected] = await Promise.all([
+        HostelBed.countDocuments({ hostel: id }),
+        HostelBed.countDocuments({ hostel: id, $or: [{ occupiedBy: { $ne: null } }, { status: 'Occupied' }] }),
+        HostelAllocation.countDocuments({ hostel: id, isActive: true }),
+        HostelRoom.countDocuments({ hostel: id }),
+        HostelFloor.countDocuments({ hostel: id }),
+        HostelBlock.countDocuments({ hostel: id })
+    ]);
+
+    const effectiveOccupied = Math.max(occupiedBeds, activeAllocations);
+    const availableBeds = Math.max(0, totalBeds - effectiveOccupied);
+
+    res.json({
+        hostelId: hostel._id,
+        hostelName: hostel.name,
+        hostelCode: hostel.code,
+        totalBeds,
+        occupiedBeds: effectiveOccupied,
+        availableBeds,
+        activeAllocations: effectiveOccupied,
+        roomsAffected,
+        floorsAffected,
+        blocksAffected
+    });
+});
+
+// @desc    Delete ALL beds belonging to a specific hostel across all blocks/floors/rooms
+// @route   DELETE /api/hostel-admin/hostels/:id/beds/bulk-delete
+// @access  Private/Administrative Officer
+const bulkDeleteHostelBeds = asyncHandler(async (req, res) => {
+    const { id } = req.params;
+    const { confirmationPhrase, confirmationText } = req.body;
+    const enteredPhrase = String(confirmationPhrase || confirmationText || '').trim();
+
+    if (!validObjectId(id)) {
+        res.status(400);
+        throw new Error('Invalid Hostel ID');
+    }
+
+    const hostel = await Hostel.findById(id);
+    if (!hostel) {
+        res.status(404);
+        throw new Error('Hostel not found');
+    }
+
+    if (enteredPhrase !== 'DELETE ALL BEDS') {
+        res.status(400);
+        throw new Error('Exact confirmation phrase "DELETE ALL BEDS" is required to delete all beds from this hostel.');
+    }
+
+    const [occupiedBeds, activeAllocations] = await Promise.all([
+        HostelBed.countDocuments({ hostel: id, $or: [{ occupiedBy: { $ne: null } }, { status: 'Occupied' }] }),
+        HostelAllocation.countDocuments({ hostel: id, isActive: true })
+    ]);
+
+    const effectiveOccupied = Math.max(occupiedBeds, activeAllocations);
+    if (effectiveOccupied > 0) {
+        res.status(400);
+        throw new Error(`Cannot delete all beds because ${effectiveOccupied} bed(s) are currently occupied or linked to active hostel allocations. Reassign/release those allocations first.`);
+    }
+
+    const [totalBeds, roomsCount, floorsCount, blocksCount] = await Promise.all([
+        HostelBed.countDocuments({ hostel: id }),
+        HostelRoom.countDocuments({ hostel: id }),
+        HostelFloor.countDocuments({ hostel: id }),
+        HostelBlock.countDocuments({ hostel: id })
+    ]);
+
+    const delResult = await HostelBed.deleteMany({ hostel: id });
+
+    await logHostelDeletion(
+        req,
+        'BULK_DELETE_HOSTEL_BEDS',
+        'Hostel',
+        hostel._id,
+        hostel.name,
+        `Bulk deletion of all ${delResult.deletedCount} bed(s) in hostel "${hostel.name}" across ${roomsCount} room(s).`,
+        { beds: delResult.deletedCount }
+    );
+
+    res.json({
+        success: true,
+        hostel: hostel.name,
+        deletedBeds: delResult.deletedCount,
+        blockedBeds: 0,
+        roomsAffected: roomsCount,
+        floorsAffected: floorsCount,
+        blocksAffected: blocksCount,
+        message: `All ${delResult.deletedCount} beds from ${hostel.name} were removed successfully.`
+    });
+});
+
 module.exports = {
-    getHostels, getHostelById, createHostel, updateHostel, deactivateHostel,
-    getBlocks, createBlock, updateBlock, deactivateBlock,
-    getFloors, createFloor, updateFloor, deactivateFloor,
-    getRooms, getRoomById, createRoom, updateRoom, deactivateRoom,
-    getBeds, createBed, updateBed, deactivateBed,
+    getHostels, getHostelById, createHostel, updateHostel, deactivateHostel, deleteHostel,
+    getBlocks, createBlock, updateBlock, deactivateBlock, deleteBlock,
+    getFloors, createFloor, updateFloor, deactivateFloor, deleteFloor,
+    getRooms, getRoomById, createRoom, updateRoom, deactivateRoom, deleteRoom,
+    getBeds, createBed, updateBed, deactivateBed, deleteBed,
     getEligibleStudents, getAvailability, allocateBed, reallocateBed, releaseAllocation,
     getAllocations, getAllocationHistory,
-    getMessMenu, upsertMessMenu, publishMessMenu, deleteMessMenuEntry
+    getMessMenu, upsertMessMenu, publishMessMenu, deleteMessMenuEntry,
+    getInfrastructureSummary, getDependencySummary, bulkDeleteInfrastructure,
+    getHostelBedSummary, bulkDeleteHostelBeds
 };

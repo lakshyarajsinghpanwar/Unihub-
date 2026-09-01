@@ -57,6 +57,14 @@ const Sidebar = ({ role }) => {
             menu.push({ name: 'Admin Reports', path: '/staff/admin-reports', icon: <FaChartBar /> });
         }
 
+        if (user?.staffPosition === 'Registrar') {
+            menu.push({ name: 'Document Verification', path: '/staff/document-verification', icon: <FaFileAlt /> });
+            menu.push({ name: 'Student Records', path: '/staff/students', icon: <FaUserGraduate /> });
+            menu.push({ name: 'Approve Registrations', path: '/staff/approvals', icon: <FaClipboardCheck /> });
+            menu.push({ name: 'University Reports', path: '/staff/reports', icon: <FaChartBar /> });
+            menu.push({ name: 'Uni Statistics', path: '/staff/statistics', icon: <FaChartLine /> });
+        }
+
         if (user?.staffPosition === 'Examination Officer') {
             menu.push({ name: 'Exam Schedule', path: '/staff/exam-schedule', icon: <FaTasks /> });
             menu.push({ name: 'Exam Timetable', path: '/staff/exam-timetable', icon: <FaCalendarAlt /> });
@@ -88,6 +96,13 @@ const Sidebar = ({ role }) => {
             menu.push({ name: 'Company Transport', path: '/staff/company-transport', icon: <FaBus /> });
         }
 
+        if (user?.staffPosition === 'Security Officer') {
+            const existing = new Set(menu.map(m => m.path));
+            STAFF_FEATURES['Security Officer'].forEach(f => {
+                if (!existing.has(f.path)) menu.push({ name: f.name, path: f.path, icon: f.icon });
+            });
+        }
+
         if (user?.staffPosition === 'Hostel Warden') {
             const existing = new Set(menu.map(m => m.path));
             STAFF_FEATURES['Hostel Warden'].forEach(f => {
@@ -113,6 +128,7 @@ const Sidebar = ({ role }) => {
             { name: 'Dashboard', path: '/faculty', icon: <FaHome /> },
             { name: 'Campus Map', path: '/faculty/map', icon: <FaMapMarkedAlt /> },
             { name: 'Academic Calendar', path: '/faculty/calendar', icon: <FaCalendarAlt /> },
+            { name: 'Request Transport', path: '/faculty/transport-request', icon: <FaBus /> },
             { name: 'Library', path: '/faculty/library', icon: <FaBookOpen /> }
         ];
     };
@@ -170,6 +186,8 @@ const Sidebar = ({ role }) => {
             { name: 'Campus Map', path: '/admin/map', icon: <FaMapMarkedAlt /> },
             { name: 'User Management', path: '/admin/users', icon: <FaUsers /> },
             { name: 'Student Records', path: '/admin/student-records', icon: <FaUserGraduate /> },
+            { name: 'Staff Verification', path: '/admin/staff-verification', icon: <FaClipboardCheck /> },
+            { name: 'Doc Requirements', path: '/admin/document-requirements', icon: <FaFileAlt /> },
             { name: 'Teaching Staff', path: '/admin/teaching-staff', icon: <FaChalkboardTeacher /> },
             { name: 'Non-Teaching Staff', path: '/admin/non-teaching-staff', icon: <FaUserTie /> },
             { name: 'Timetable', path: '/admin/timetable', icon: <FaClock /> },
@@ -187,6 +205,7 @@ const Sidebar = ({ role }) => {
     const menus = {
         student: [
             { name: 'Dashboard', path: '/student', icon: <FaHome /> },
+            { name: 'Doc Verification', path: '/student/documents', icon: <FaFileAlt /> },
             { name: 'Campus Map', path: '/student/map', icon: <FaMapMarkedAlt /> },
             { name: 'Academic Calendar', path: '/student/calendar', icon: <FaCalendarAlt /> },
             { name: 'My Fees', path: '/student/fees', icon: <FaCreditCard /> },

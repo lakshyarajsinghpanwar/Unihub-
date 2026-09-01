@@ -502,7 +502,7 @@ const adminAddLocation = async (req, res) => {
         });
 
         res.status(201).json({
-            message: `"${location.name}" has been verified and is now live on the official Parul University campus map.`,
+            message: 'Campus location added successfully.',
             location
         });
     } catch (error) {
@@ -592,14 +592,14 @@ const getAdminLocationStats = async (req, res) => {
     }
 };
 
-// @desc    Admin edits an existing location (rename, category, building, floor, rooms, aliases, description, images)
+// @desc    Super Admin edits an existing location (rename, category, building, floor, rooms, aliases, description, images, coordinates)
 // @route   PUT /api/locations/:id
-// @access  Private (Admin Only)
+// @access  Private (Super Admin Only)
 const adminEditLocation = async (req, res) => {
     try {
         const {
             name, code, category, buildingName, floor, roomNumbers,
-            aliases, description, images
+            aliases, description, images, latitude, longitude
         } = req.body;
 
         const location = await CampusLocation.findById(req.params.id);
@@ -634,18 +634,72 @@ const adminEditLocation = async (req, res) => {
         if (description !== undefined) { recDesc(location.description, description); location.description = description; }
         if (images !== undefined) { recImg(location.images, images); location.images = images; }
 
+        if (latitude !== undefined && longitude !== undefined) {
+            if (!validateCoordinates(latitude, longitude)) {
+                return res.status(400).json({ message: 'Invalid coordinates provided.' });
+            }
+            if (location.latitude !== latitude || location.longitude !== longitude) {
+                history.push({
+                    action: 'Moved',
+                    field: 'coordinates',
+                    oldCoordinates: { latitude: location.latitude, longitude: location.longitude },
+                    newCoordinates: { latitude, longitude },
+                    changedBy: req.user._id,
+                    timestamp: new Date()
+                });
+                location.latitude = latitude;
+                location.longitude = longitude;
+            }
+        }
+
         if (history.length) {
             location.history.push(...history);
             location.lastVerifiedDate = new Date();
         }
 
         await location.save();
-        res.json({ message: 'Location updated successfully.', location });
+        res.json({ message: 'Campus location updated successfully.', location });
     } catch (error) {
         console.error('[Admin Edit Location Error]:', error);
         res.status(500).json({ message: error.message });
     }
 };
+
+// @desc    Super Admin deletes an official campus location
+// @route   DELETE /api/locations/:id
+// @access  Private (Super Admin Only)
+const adminDeleteLocation = async (req, res) => {
+    try {
+        const location = await CampusLocation.findById(req.params.id);
+        if (!location) {
+            return res.status(404).json({ message: 'Campus location not found.' });
+        }
+
+        const locationName = location.name;
+        const deletedLocationId = location._id.toString();
+
+        // Delete the exact record by ID as well as any legacy duplicate records with the exact same name and coordinates
+        await CampusLocation.deleteMany({
+            $or: [
+                { _id: location._id },
+                { name: location.name, latitude: location.latitude, longitude: location.longitude }
+            ]
+        });
+
+        res.json({
+            success: true,
+            message: 'Campus location deleted successfully.',
+            deletedLocationId,
+            deletedId: deletedLocationId,
+            name: locationName
+        });
+    } catch (error) {
+        console.error('[Admin Delete Location Error]:', error);
+        res.status(500).json({ message: 'Unable to delete campus location. Please try again.' });
+    }
+};
+
+
 
 // @desc    Admin repositions (moves the pin) of an existing location — stores REAL clicked coordinates
 // @route   PUT /api/locations/:id/reposition
@@ -885,9 +939,11 @@ module.exports = {
     getAdminAllLocations,
     getAdminLocationStats,
     adminEditLocation,
+    adminDeleteLocation,
     adminRepositionLocation,
     adminSetLocationStatus,
     getLocationHistory,
     getReviewHistory,
     getMyLocationSuggestions
 };
+

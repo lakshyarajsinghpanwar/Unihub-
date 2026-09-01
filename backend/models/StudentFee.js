@@ -34,11 +34,15 @@ const studentFeeSchema = mongoose.Schema({
         type: Number,
         required: true,
         min: 1,
-        max: 8
+        max: 12
     },
     department: String,
     course: String,
     program: String,
+    specialization: {
+        type: String,
+        default: 'Core'
+    },
     division: String,
     components: [feeComponentSchema],
     totalFees: {

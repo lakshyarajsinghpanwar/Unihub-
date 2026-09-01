@@ -1,6 +1,26 @@
-const { processAiMessage, executeConfirmedAction } = require('../services/aiGatewayService');
+const { processAiMessage, executeConfirmedAction, getRoleAwareGreeting } = require('../services/aiGatewayService');
+const { buildUserContext } = require('../services/aiAuthCheck');
 const { reindexAllDocuments } = require('../services/aiRagService');
 const { classifyComplaint } = require('../services/aiAnalyticsService');
+
+// @desc    Get role-aware greeting and metadata
+// @route   GET /api/ai/greeting
+// @access  Private (All Authenticated UniHub Users)
+const handleGetGreeting = async (req, res) => {
+    try {
+        const userContext = buildUserContext(req.user);
+        const greeting = getRoleAwareGreeting(userContext);
+        res.json({
+            success: true,
+            greeting,
+            role: userContext.role,
+            position: userContext.facultyPosition || userContext.staffPosition || userContext.adminRole || userContext.role
+        });
+    } catch (error) {
+        console.error('[AI Greeting Error]:', error);
+        res.status(500).json({ success: false, message: error.message || 'Failed to fetch greeting' });
+    }
+};
 
 // @desc    Process AI chat query
 // @route   POST /api/ai/chat
@@ -46,13 +66,18 @@ const handleRagReindex = async (req, res) => {
 // @access  Private (All Authenticated UniHub Users)
 const handleClassifyComplaint = async (req, res) => {
     try {
-        const { subject, description, category } = req.body;
-        if (!description || description.trim().length < 10) {
+        const { subject, title, description, category } = req.body;
+        const complaintText = description || '';
+        const complaintSubject = subject || title || '';
+
+        if (!complaintText || complaintText.trim().length < 10) {
             return res.status(400).json({ message: 'Please provide a complaint description of at least 10 characters.' });
         }
-        // Reuse the deterministic classifyComplaint from aiAnalyticsService
-        const classification = classifyComplaint(subject || '', description || '', category || '');
+        // Reuse deterministic classifyComplaint from aiAnalyticsService
+        const classification = classifyComplaint(complaintSubject, complaintText, category || '');
         res.json({
+            category: classification.suggestedCategory,
+            priority: classification.suggestedPriority,
             suggestedCategory: classification.suggestedCategory,
             suggestedPriority: classification.suggestedPriority,
             suggestedRecipient: classification.suggestedRecipient,
@@ -102,11 +127,53 @@ const handleDocumentAsk = async (req, res) => {
     }
 };
 
+// @desc    Record structured human feedback / override signals
+// @route   POST /api/ai/feedback
+// @access  Private (All Authenticated UniHub Users)
+const handleCollectFeedback = async (req, res) => {
+    try {
+        const { module: fbModule, actionType, signal, aiSuggestion, userSelected, feedbackNote, meta } = req.body;
+        const AiFeedback = require('../models/AiFeedback');
+
+        if (!fbModule || !signal) {
+            return res.status(400).json({ message: 'Missing module or feedback signal.' });
+        }
+
+        const validSignals = ['ACCEPTED', 'OVERRIDDEN', 'REJECTED', 'EDITED'];
+        if (!validSignals.includes(signal)) {
+            return res.status(400).json({ message: `Invalid signal. Must be one of: ${validSignals.join(', ')}` });
+        }
+
+        const feedback = await AiFeedback.create({
+            userId: req.user._id,
+            userRole: req.user.role,
+            module: fbModule,
+            actionType: actionType || 'USER_INTERACTION',
+            signal,
+            aiSuggestion,
+            userSelected,
+            feedbackNote,
+            meta
+        });
+
+        res.status(201).json({
+            success: true,
+            feedbackId: feedback._id.toString(),
+            message: 'Feedback signal recorded successfully.'
+        });
+    } catch (error) {
+        console.error('[AI Collect Feedback Error]:', error);
+        res.status(500).json({ message: error.message || 'Failed to record feedback' });
+    }
+};
+
 module.exports = {
+    handleGetGreeting,
     handleChatQuery,
     handleActionExecution,
     handleRagReindex,
     handleClassifyComplaint,
     handleDocumentSummarize,
-    handleDocumentAsk
+    handleDocumentAsk,
+    handleCollectFeedback
 };

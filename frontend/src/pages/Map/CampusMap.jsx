@@ -9,8 +9,9 @@ import {
     FaPlusCircle, FaExclamationTriangle, FaCheckCircle, FaHospital, 
     FaBook, FaBed, FaUtensils, FaFutbol, FaBus, FaShieldAlt, 
     FaTimes, FaCrosshairs, FaRobot, FaLayerGroup, FaSpinner, FaGraduationCap, FaBullseye,
-    FaHistory, FaListUl, FaInfoCircle
+    FaHistory, FaListUl, FaInfoCircle, FaPencilAlt, FaTrash, FaArrowsAlt
 } from 'react-icons/fa';
+
 import { toast } from 'react-toastify';
 import useAuth from '../../hooks/useAuth';
 
@@ -95,16 +96,147 @@ const MapFlyTo = ({ center, zoom = 17 }) => {
     return null;
 };
 
+// Distinct draggable marker icon for repositioning mode
+const createRepositionIcon = () => L.divIcon({
+    className: 'reposition-drag-pin',
+    html: `
+        <div style="
+            position: relative;
+            width: 44px;
+            height: 44px;
+            cursor: grab;
+            user-select: none;
+        ">
+            <div style="
+                position: absolute;
+                inset: -6px;
+                border-radius: 50%;
+                background: rgba(249, 115, 22, 0.28);
+                animation: repo-pulse 1.4s ease-in-out infinite;
+                pointer-events: none;
+            "></div>
+            <div style="
+                position: absolute;
+                inset: 0;
+                border-radius: 50%;
+                background: linear-gradient(135deg, #f97316, #ea580c);
+                border: 3px solid #ffffff;
+                box-shadow: 0 4px 16px rgba(234, 88, 12, 0.65), 0 0 0 2px #ea580c;
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                color: white;
+            ">
+                <svg width="20" height="20" fill="currentColor" viewBox="0 0 24 24">
+                    <path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5c-1.38 0-2.5-1.12-2.5-2.5s1.12-2.5 2.5-2.5 2.5 1.12 2.5 2.5-1.12 2.5-2.5 2.5z"/>
+                </svg>
+            </div>
+            <div style="
+                position: absolute;
+                bottom: -20px;
+                left: 50%;
+                transform: translateX(-50%);
+                background: #ea580c;
+                color: #ffffff;
+                font-size: 9px;
+                font-weight: 900;
+                padding: 2px 6px;
+                border-radius: 6px;
+                white-space: nowrap;
+                box-shadow: 0 2px 8px rgba(0,0,0,0.3);
+                letter-spacing: 0.05em;
+                pointer-events: none;
+            ">DRAG ME</div>
+        </div>
+        <style>
+            @keyframes repo-pulse {
+                0% { transform: scale(1); opacity: 0.8; }
+                50% { transform: scale(1.45); opacity: 0.2; }
+                100% { transform: scale(1); opacity: 0.8; }
+            }
+            .reposition-drag-pin:active, .reposition-drag-pin.leaflet-drag-target {
+                cursor: grabbing !important;
+            }
+        </style>
+    `,
+    iconSize: [44, 44],
+    iconAnchor: [22, 22]
+});
+
+// Draggable marker for repositioning mode — smooth drag lifecycle without re-render freezing
+const DraggableRepositionMarker = ({ position, onDragEnd, onDrag }) => {
+    const markerRef = useRef(null);
+    const isDraggingRef = useRef(false);
+
+    // Keep marker position synchronized when position prop changes externally (e.g. map click)
+    useEffect(() => {
+        if (!isDraggingRef.current && markerRef.current && position) {
+            const current = markerRef.current.getLatLng();
+            if (current.lat !== position[0] || current.lng !== position[1]) {
+                markerRef.current.setLatLng(position);
+            }
+        }
+    }, [position]);
+
+    const eventHandlers = useRef({
+        dragstart() {
+            isDraggingRef.current = true;
+        },
+        drag() {
+            if (onDrag && markerRef.current) {
+                const latlng = markerRef.current.getLatLng();
+                onDrag({ lat: latlng.lat, lng: latlng.lng });
+            }
+        },
+        dragend() {
+            isDraggingRef.current = false;
+            if (markerRef.current) {
+                const latlng = markerRef.current.getLatLng();
+                onDragEnd({ lat: latlng.lat, lng: latlng.lng });
+            }
+        }
+    }).current;
+
+    return (
+        <Marker
+            draggable={true}
+            eventHandlers={eventHandlers}
+            position={position}
+            icon={createRepositionIcon()}
+            ref={markerRef}
+            zIndexOffset={2000}
+        />
+    );
+};
+
 const CampusMap = () => {
     const { user } = useAuth();
     const token = localStorage.getItem('token');
     const authConfig = { headers: { Authorization: `Bearer ${token}` } };
+
+    // Super Admin privilege check for pin management
+    const isSuperAdmin = user?.role === 'admin' && (user?.adminRole === 'Super Admin' || !user?.adminRole);
 
     const [locations, setLocations] = useState([]);
     const [selectedLocation, setSelectedLocation] = useState(null);
     const [searchQuery, setSearchQuery] = useState('');
     const [selectedCategory, setSelectedCategory] = useState('All');
     const [loading, setLoading] = useState(true);
+
+    // Delete Location Modal State
+    const [locationToDelete, setLocationToDelete] = useState(null);
+    const [deletingLocation, setDeletingLocation] = useState(false);
+
+    // Edit Location — Reposition Mode State
+    // isRepositioning: true = map reposition mode active (edit modal hidden, floating panel shown)
+    // repoOriginalCoords: saved coords to restore on cancel
+    // repoDragCoords: live dragged position
+    // repoConfirmed: true after user confirms a new position (shows hint in edit form)
+    const [isRepositioning, setIsRepositioning] = useState(false);
+    const [repoOriginalCoords, setRepoOriginalCoords] = useState(null);
+    const [repoDragCoords, setRepoDragCoords] = useState(null);
+    const [repoConfirmed, setRepoConfirmed] = useState(false);
+
 
     // Directions state
     const [showDirections, setShowDirections] = useState(false);
@@ -608,45 +740,122 @@ const CampusMap = () => {
     };
 
     const openEdit = (loc) => {
-        setEditingLocation(loc);
+        const target = loc || selectedLocation;
+        if (!target) return;
+        setEditingLocation(target);
         setEditForm({
-            name: loc.name || '',
-            code: loc.code || '',
-            category: loc.category || 'Other',
-            buildingName: loc.buildingName || '',
-            floor: loc.floor || 'Ground Floor',
-            roomNumbers: (loc.roomNumbers || []).join(', '),
-            aliases: (loc.aliases || []).join(', '),
-            description: loc.description || '',
-            images: loc.images || []
+            name: target.name || '',
+            code: target.code || '',
+            category: target.category || 'Academic Block',
+            buildingName: target.buildingName || '',
+            floor: target.floor || 'Ground Floor',
+            roomNumbers: (target.roomNumbers || []).join(', '),
+            aliases: (target.aliases || []).join(', '),
+            description: target.description || '',
+            imageUrl: (target.images && target.images[0]) || '',
+            latitude: target.latitude,
+            longitude: target.longitude
         });
+        setIsRepositioning(false);
+        setRepoOriginalCoords(null);
+        setRepoDragCoords(null);
+        setRepoConfirmed(false);
     };
 
     const handleEditSubmit = async (e) => {
         e.preventDefault();
+        if (!editForm.name.trim()) {
+            toast.error('Please specify the location name');
+            return;
+        }
+        if (!editForm.latitude || !editForm.longitude) {
+            toast.error('Please specify valid latitude and longitude coordinates');
+            return;
+        }
         setSavingEdit(true);
         try {
-            const res = await axios.put(`http://localhost:5001/api/locations/${editingLocation._id}`, {
-                name: editForm.name,
-                code: editForm.code,
+            const payload = {
+                name: editForm.name.trim(),
+                code: (editForm.code || '').trim(),
                 category: editForm.category,
-                buildingName: editForm.buildingName,
-                floor: editForm.floor,
-                roomNumbers: editForm.roomNumbers.split(',').map(s => s.trim()).filter(Boolean),
-                aliases: editForm.aliases.split(',').map(s => s.trim()).filter(Boolean),
-                description: editForm.description,
-                images: editForm.images
-            }, authConfig);
-            toast.success(res.data.message || 'Location updated.');
+                buildingName: (editForm.buildingName || '').trim(),
+                floor: (editForm.floor || '').trim(),
+                roomNumbers: editForm.roomNumbers ? editForm.roomNumbers.split(',').map(s => s.trim()).filter(Boolean) : [],
+                aliases: editForm.aliases ? editForm.aliases.split(',').map(s => s.trim()).filter(Boolean) : [],
+                description: (editForm.description || '').trim(),
+                images: editForm.imageUrl && editForm.imageUrl.trim() ? [editForm.imageUrl.trim()] : [],
+                latitude: Number(editForm.latitude),
+                longitude: Number(editForm.longitude)
+            };
+            const res = await axios.put(`http://localhost:5001/api/locations/${editingLocation._id}`, payload, authConfig);
+            toast.success(res.data.message || 'Campus location updated successfully.');
             setEditingLocation(null);
-            fetchManageAll();
-            fetchLocations();
+            setEditForm(null);
+            setIsRepositioning(false);
+            setRepoOriginalCoords(null);
+            setRepoDragCoords(null);
+            setRepoConfirmed(false);
+            await fetchLocations();
+            if (selectedLocation?._id === editingLocation._id) {
+                setSelectedLocation(res.data.location);
+            }
+            if (showManageModal) {
+                fetchManageAll();
+                fetchManageStats();
+            }
         } catch (error) {
-            toast.error(error.response?.data?.message || 'Failed to update location');
+            console.error('Update location error:', error);
+            toast.error(error.response?.data?.message || 'Failed to update campus location.');
         } finally {
             setSavingEdit(false);
         }
     };
+
+    const handleConfirmDelete = async () => {
+        if (!locationToDelete) return;
+        const targetId = String(locationToDelete._id);
+        const targetName = locationToDelete.name;
+        setDeletingLocation(true);
+        try {
+            const res = await axios.delete(`http://localhost:5001/api/locations/${targetId}`, authConfig);
+            
+            // 1. Immediately remove from local location state
+            setLocations(prev => prev.filter(l => String(l._id) !== targetId && l.name !== targetName));
+            
+            // 2. Immediately clear selected location and routes if matching
+            if (selectedLocation && (String(selectedLocation._id) === targetId || selectedLocation.name === targetName)) {
+                setSelectedLocation(null);
+                setShowDirections(false);
+                setRouteData(null);
+            }
+            if (destinationLocation && (String(destinationLocation._id) === targetId || destinationLocation.name === targetName)) {
+                setDestinationLocation(null);
+            }
+            if (originLocation && (String(originLocation._id) === targetId || originLocation.name === targetName)) {
+                setOriginLocation(null);
+            }
+            
+            // 3. Close the delete dialog
+            setLocationToDelete(null);
+
+            // 4. Re-fetch from server to revalidate single source of truth
+            await fetchLocations();
+            if (showManageModal) {
+                fetchManageAll();
+                fetchManageStats();
+            }
+
+            // 5. Success toast only after local state & DB are synchronized
+            toast.success(res.data.message || 'Campus location deleted successfully.');
+        } catch (error) {
+            console.error('Delete location error:', error);
+            toast.error(error.response?.data?.message || 'Unable to delete campus location. Please try again.');
+        } finally {
+            setDeletingLocation(false);
+        }
+    };
+
+
 
     const openReposition = (loc) => {
         setRepositioning(loc);
@@ -773,7 +982,7 @@ const CampusMap = () => {
                         </button>
                     )}
 
-                    {user?.role !== 'admin' && (
+                    {!isSuperAdmin && (
                         <>
                             <button
                                 onClick={() => { setShowSuggestModal(true); setIsPickingOnMap(true); }}
@@ -792,7 +1001,7 @@ const CampusMap = () => {
                         </>
                     )}
 
-                    {user?.role === 'admin' && (
+                    {isSuperAdmin && (
                         <>
                             <button
                                 onClick={openManage}
@@ -824,6 +1033,7 @@ const CampusMap = () => {
                             </button>
                         </>
                     )}
+
                 </div>
             </div>
 
@@ -854,6 +1064,12 @@ const CampusMap = () => {
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
                 {/* Map View */}
                 <div className="lg:col-span-2 bg-white rounded-3xl border border-gray-100 shadow-sm overflow-hidden relative z-0 h-[650px]">
+                    {isRepositioning && editingLocation && (
+                        <div className="absolute top-4 left-1/2 -translate-x-1/2 z-[400] bg-gradient-to-r from-orange-500 to-amber-500 text-white px-5 py-2.5 rounded-2xl text-xs font-black shadow-2xl flex items-center gap-2.5 shadow-orange-500/30 border border-orange-400/60 pointer-events-none">
+                            <FaArrowsAlt className="animate-pulse" />
+                            <span>Reposition Mode: Drag the orange pin or click anywhere on the map</span>
+                        </div>
+                    )}
                     {isPickingOnMap && (
                         <div className="absolute top-4 left-4 z-[400] bg-amber-500 text-white px-4 py-2 rounded-xl text-xs font-bold shadow-lg flex items-center gap-2 animate-bounce">
                             <FaCrosshairs />
@@ -863,10 +1079,10 @@ const CampusMap = () => {
                     {repositioning && (
                         <div className="absolute top-4 left-4 z-[400] bg-purple-600 text-white px-4 py-2 rounded-xl text-xs font-bold shadow-lg flex items-center gap-2 animate-bounce">
                             <FaBullseye />
-                            <span>Click the new position for "{repositioning.name}" on the map</span>
+                            <span>Click the new position for &ldquo;{repositioning.name}&rdquo; on the map</span>
                         </div>
                     )}
-                    {adminIsPickingOnMap && !repositioning && (
+                    {adminIsPickingOnMap && !repositioning && !isRepositioning && (
                         <div className="absolute top-4 left-4 z-[400] bg-emerald-600 text-white px-4 py-2 rounded-xl text-xs font-bold shadow-lg flex items-center gap-2 animate-bounce">
                             <FaBullseye />
                             <span>Click on the campus map to point the exact verified position</span>
@@ -882,7 +1098,7 @@ const CampusMap = () => {
                                 </div>
                                 <p className="font-black text-gray-900 text-sm mb-1">No verified campus locations available yet.</p>
                                 <p className="text-xs text-gray-500 font-medium">
-                                    {user?.role === 'admin'
+                                    {isSuperAdmin
                                         ? 'Add an official location, or approve pending contributions to publish map pins.'
                                         : 'Campus administrators have not published any verified locations yet. You can suggest a location to help.'}
                                 </p>
@@ -901,28 +1117,37 @@ const CampusMap = () => {
                         />
 
                         <MapClickCapture 
-                            isPickingLocation={isPickingOnMap || adminIsPickingOnMap}
+                            isPickingLocation={isPickingOnMap || adminIsPickingOnMap || isRepositioning}
                             onLocationSelected={(latlng) => {
-                                if (repositioning) {
+                                if (isRepositioning) {
+                                    setRepoDragCoords({ lat: Number(latlng.lat.toFixed(6)), lng: Number(latlng.lng.toFixed(6)) });
+                                } else if (repositioning) {
                                     setRepoNewCoords(latlng);
-                                    toast.success(`New position marked: ${latlng.lat.toFixed(4)}, ${latlng.lng.toFixed(4)} — click "Confirm New Position".`);
                                 } else if (adminIsPickingOnMap) {
                                     setAdminPickedCoords(latlng);
-                                    toast.success(`Admin marked precise coordinates: ${latlng.lat.toFixed(4)}, ${latlng.lng.toFixed(4)}`);
-                                } else {
+                                } else if (isPickingOnMap) {
                                     setPickedCoords(latlng);
-                                    toast.success(`Marked coordinates: ${latlng.lat.toFixed(4)}, ${latlng.lng.toFixed(4)}`);
                                 }
                             }}
                         />
 
-                        {selectedLocation && (
+                        {/* Fly to selected location */}
+                        {selectedLocation && !isRepositioning && (
                             <MapFlyTo center={[selectedLocation.latitude, selectedLocation.longitude]} zoom={17.5} />
+                        )}
+                        {/* Fly to repositioning marker when reposition mode starts */}
+                        {isRepositioning && repoDragCoords && (
+                            <MapFlyTo center={[repoDragCoords.lat, repoDragCoords.lng]} zoom={18} />
                         )}
 
                         {/* Verified Location Markers */}
                         {filteredLocations.map((loc) => {
                             const isSelected = selectedLocation?._id === loc._id;
+                            // Suppress the static marker for the location currently being repositioned
+                            // to prevent a duplicate pin alongside the draggable orange marker
+                            if (isRepositioning && editingLocation && String(loc._id) === String(editingLocation._id)) {
+                                return null;
+                            }
                             return (
                                 <Marker
                                     key={loc._id}
@@ -945,11 +1170,53 @@ const CampusMap = () => {
                                             {loc.roomNumbers && loc.roomNumbers.length > 0 && (
                                                 <p className="text-xs text-blue-600 font-bold mt-1">Rooms: {loc.roomNumbers.join(', ')}</p>
                                             )}
+                                            <p className="text-[10px] text-gray-400 mt-1">Coordinates: {loc.latitude.toFixed(5)}, {loc.longitude.toFixed(5)}</p>
+
+                                            {isSuperAdmin ? (
+                                                <div className="flex items-center gap-1.5 mt-2 pt-2 border-t border-gray-100">
+                                                    <button
+                                                        onClick={(e) => { e.stopPropagation(); openEdit(loc); }}
+                                                        className="px-2.5 py-1 bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-bold rounded-lg transition flex items-center gap-1"
+                                                    >
+                                                        <FaPencilAlt size={10} /> Edit
+                                                    </button>
+                                                    <button
+                                                        onClick={(e) => { e.stopPropagation(); setLocationToDelete(loc); }}
+                                                        className="px-2.5 py-1 bg-red-600 hover:bg-red-700 text-white text-[11px] font-bold rounded-lg transition flex items-center gap-1"
+                                                    >
+                                                        <FaTrash size={10} /> Delete
+                                                    </button>
+                                                    <button
+                                                        onClick={(e) => { e.stopPropagation(); handleGetDirections(loc); }}
+                                                        className="px-2.5 py-1 bg-gray-100 hover:bg-gray-200 text-gray-700 text-[11px] font-bold rounded-lg transition flex items-center gap-1"
+                                                    >
+                                                        <FaDirections size={10} /> Route
+                                                    </button>
+                                                </div>
+                                            ) : (
+                                                <button
+                                                    onClick={(e) => { e.stopPropagation(); handleGetDirections(loc); }}
+                                                    className="w-full mt-2 py-1.5 bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-bold rounded-lg flex items-center justify-center gap-1 shadow-sm"
+                                                >
+                                                    <FaDirections size={10} /> Get Directions
+                                                </button>
+                                            )}
                                         </div>
                                     </Popup>
                                 </Marker>
                             );
                         })}
+
+                        {/* Draggable reposition marker — shown ONLY in isRepositioning mode.
+                            This is the single authoritative marker for the location being repositioned.
+                            Normal markers for this location are suppressed to prevent duplicates. */}
+                        {isRepositioning && repoDragCoords && editingLocation && (
+                            <DraggableRepositionMarker
+                                position={[repoDragCoords.lat, repoDragCoords.lng]}
+                                onDrag={(coords) => setRepoDragCoords(coords)}
+                                onDragEnd={(coords) => setRepoDragCoords(coords)}
+                            />
+                        )}
 
                         {/* Picked pin for suggestion */}
                         {pickedCoords && (
@@ -971,6 +1238,7 @@ const CampusMap = () => {
                                 </Popup>
                             </Marker>
                         )}
+
 
                         {/* Reposition marker (pin being moved) */}
                         {repositioning && (
@@ -1033,7 +1301,100 @@ const CampusMap = () => {
 
                 {/* Sidebar Details / Directions Panel */}
                 <div className="space-y-4">
-                    {showDirections ? (
+                    {isRepositioning && editingLocation && editForm ? (
+                        /* Dedicated Repositioning Control Side Panel (Docked, Unobstructive) */
+                        <div className="bg-white p-6 rounded-3xl border-2 border-orange-200 shadow-xl space-y-5 animate-in fade-in slide-in-from-right-4 duration-300">
+                            {/* Header */}
+                            <div className="flex items-start justify-between gap-3 border-b border-orange-100 pb-4">
+                                <div className="flex items-center gap-3">
+                                    <div className="w-11 h-11 rounded-2xl bg-gradient-to-tr from-orange-500 to-amber-500 text-white flex items-center justify-center shadow-lg shadow-orange-500/30 flex-shrink-0">
+                                        <FaArrowsAlt size={18} />
+                                    </div>
+                                    <div className="min-w-0">
+                                        <span className="inline-block px-2.5 py-0.5 bg-orange-100 text-orange-800 text-[10px] font-black rounded-full uppercase tracking-wider mb-1">
+                                            Map Reposition Mode
+                                        </span>
+                                        <h3 className="text-lg font-black text-gray-900 leading-snug truncate">{editingLocation.name}</h3>
+                                    </div>
+                                </div>
+                            </div>
+
+                            {/* Instructions */}
+                            <div className="p-3.5 bg-orange-50/80 rounded-2xl border border-orange-200 text-xs text-orange-900 space-y-2">
+                                <div className="flex items-center gap-2 font-black text-orange-800">
+                                    <FaBullseye className="shrink-0 text-orange-600" />
+                                    <span>Drag Marker or Click Map</span>
+                                </div>
+                                <p className="text-[11px] text-orange-700 leading-relaxed font-medium">
+                                    Drag the highlighted <strong>orange pin</strong> directly on the campus map, or <strong>click anywhere on the map</strong> to instantly move it to that location.
+                                </p>
+                            </div>
+
+                            {/* Live Coordinates Display */}
+                            <div className="space-y-2.5">
+                                <span className="font-bold text-gray-500 text-xs uppercase tracking-wider block">Live Map Coordinates</span>
+                                <div className="grid grid-cols-2 gap-3">
+                                    <div className="p-3 bg-gray-50 rounded-2xl border border-gray-200">
+                                        <p className="text-[10px] font-bold text-gray-400 uppercase tracking-wider mb-1">Latitude</p>
+                                        <p className="font-mono text-xs font-black text-gray-900">
+                                            {repoDragCoords ? Number(repoDragCoords.lat).toFixed(6) : Number(editForm.latitude).toFixed(6)}
+                                        </p>
+                                    </div>
+                                    <div className="p-3 bg-gray-50 rounded-2xl border border-gray-200">
+                                        <p className="text-[10px] font-bold text-gray-400 uppercase tracking-wider mb-1">Longitude</p>
+                                        <p className="font-mono text-xs font-black text-gray-900">
+                                            {repoDragCoords ? Number(repoDragCoords.lng).toFixed(6) : Number(editForm.longitude).toFixed(6)}
+                                        </p>
+                                    </div>
+                                </div>
+                            </div>
+
+                            {/* Actions */}
+                            <div className="space-y-2.5 pt-2 border-t border-gray-100">
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        // Confirm Location: apply dragged coords to editForm and return to edit modal
+                                        if (!repoDragCoords) {
+                                            toast.error('Place the pin on the map first.');
+                                            return;
+                                        }
+                                        setEditForm(prev => ({
+                                            ...prev,
+                                            latitude: Number(repoDragCoords.lat.toFixed(6)),
+                                            longitude: Number(repoDragCoords.lng.toFixed(6))
+                                        }));
+                                        setRepoConfirmed(true);
+                                        setIsRepositioning(false);
+                                    }}
+                                    className="w-full py-3 bg-gradient-to-r from-orange-500 to-amber-500 hover:from-orange-600 hover:to-amber-600 text-white rounded-2xl font-black text-xs transition flex items-center justify-center gap-2 shadow-lg shadow-orange-500/25"
+                                >
+                                    <FaCheckCircle size={14} />
+                                    <span>Confirm Location</span>
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        // Cancel: restore original coords and return to edit form
+                                        if (repoOriginalCoords) {
+                                            setEditForm(prev => ({
+                                                ...prev,
+                                                latitude: repoOriginalCoords.lat,
+                                                longitude: repoOriginalCoords.lng
+                                            }));
+                                        }
+                                        setIsRepositioning(false);
+                                        setRepoDragCoords(null);
+                                        setRepoConfirmed(false);
+                                    }}
+                                    className="w-full py-2.5 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-2xl font-bold text-xs transition flex items-center justify-center gap-1.5"
+                                >
+                                    <FaTimes size={12} />
+                                    <span>Cancel Repositioning</span>
+                                </button>
+                            </div>
+                        </div>
+                    ) : showDirections ? (
                         /* Directions Panel */
                         <div className="bg-white p-6 rounded-3xl border border-gray-100 shadow-sm space-y-4">
                             <div className="flex items-center justify-between border-b border-gray-100 pb-3">
@@ -1156,12 +1517,13 @@ const CampusMap = () => {
                                     </span>
                                     <h3 className="text-xl font-black text-gray-900 leading-snug">{selectedLocation.name}</h3>
                                 </div>
-                                <span className="p-1.5 bg-emerald-50 text-emerald-600 rounded-xl border border-emerald-200" title="Official Verified Campus Location">
-                                    <FaCheckCircle size={16} />
+                                <span className="p-1.5 bg-emerald-50 text-emerald-600 rounded-xl border border-emerald-200 flex items-center gap-1" title="Official Verified Campus Location">
+                                    <FaCheckCircle size={14} />
+                                    <span className="text-[10px] font-bold">Official</span>
                                 </span>
                             </div>
 
-                            {selectedLocation.images && selectedLocation.images.length > 0 && (
+                            {selectedLocation.images && selectedLocation.images.length > 0 && selectedLocation.images[0] && (
                                 <div className="rounded-2xl overflow-hidden h-40 border border-gray-100">
                                     <img
                                         src={selectedLocation.images[0]}
@@ -1190,6 +1552,28 @@ const CampusMap = () => {
                                         <span className="font-black text-blue-700">{selectedLocation.roomNumbers.join(', ')}</span>
                                     </div>
                                 )}
+                                <div className="flex justify-between">
+                                    <span className="font-bold text-gray-500">Exact Coordinates:</span>
+                                    <span className="font-mono font-bold text-gray-800">
+                                        {Number(selectedLocation.latitude).toFixed(5)}, {Number(selectedLocation.longitude).toFixed(5)}
+                                    </span>
+                                </div>
+                                <div className="flex justify-between">
+                                    <span className="font-bold text-gray-500">Verification Status:</span>
+                                    <span className="font-bold text-emerald-700">✓ Official Verified</span>
+                                </div>
+                                <div className="flex justify-between">
+                                    <span className="font-bold text-gray-500">Source:</span>
+                                    <span className="font-bold text-gray-700">{selectedLocation.source === 'ADMIN' ? 'Admin Created' : 'Approved Contribution'}</span>
+                                </div>
+                                {(selectedLocation.updatedAt || selectedLocation.lastVerifiedDate || selectedLocation.createdAt) && (
+                                    <div className="flex justify-between">
+                                        <span className="font-bold text-gray-500">Last Updated:</span>
+                                        <span className="font-medium text-gray-600">
+                                            {new Date(selectedLocation.updatedAt || selectedLocation.lastVerifiedDate || selectedLocation.createdAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}
+                                        </span>
+                                    </div>
+                                )}
                                 {selectedLocation.description && (
                                     <p className="text-gray-600 mt-2 pt-2 border-t border-gray-200 leading-relaxed font-medium">
                                         {selectedLocation.description}
@@ -1197,24 +1581,53 @@ const CampusMap = () => {
                                 )}
                             </div>
 
-                            <div className="flex items-center gap-2">
-                                <button
-                                    onClick={() => handleGetDirections(selectedLocation)}
-                                    className="flex-1 py-3 bg-blue-600 hover:bg-blue-700 text-white rounded-2xl text-xs font-black transition flex items-center justify-center gap-2 shadow-md shadow-blue-500/20"
-                                >
-                                    <FaDirections size={14} />
-                                    <span>Get Directions</span>
-                                </button>
-                                <button
-                                    onClick={() => setShowReportModal(true)}
-                                    className="p-3 bg-gray-100 hover:bg-gray-200 text-gray-600 rounded-2xl transition"
-                                    title="Report Incorrect Location"
-                                >
-                                    <FaExclamationTriangle size={14} />
-                                </button>
-                            </div>
+                            {isSuperAdmin ? (
+                                <div className="space-y-2 pt-1">
+                                    <div className="grid grid-cols-2 gap-2">
+                                        <button
+                                            onClick={() => openEdit(selectedLocation)}
+                                            className="py-2.5 px-3 bg-blue-50 hover:bg-blue-100 text-blue-700 rounded-xl font-bold text-xs transition flex items-center justify-center gap-1.5 border border-blue-200 shadow-sm"
+                                        >
+                                            <FaPencilAlt size={12} />
+                                            <span>Edit Location</span>
+                                        </button>
+                                        <button
+                                            onClick={() => setLocationToDelete(selectedLocation)}
+                                            className="py-2.5 px-3 bg-red-50 hover:bg-red-100 text-red-700 rounded-xl font-bold text-xs transition flex items-center justify-center gap-1.5 border border-red-200 shadow-sm"
+                                        >
+                                            <FaTrash size={12} />
+                                            <span>Delete Location</span>
+                                        </button>
+                                    </div>
+                                    <button
+                                        onClick={() => handleGetDirections(selectedLocation)}
+                                        className="w-full py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-black transition flex items-center justify-center gap-2 shadow-md shadow-blue-500/20"
+                                    >
+                                        <FaDirections size={14} />
+                                        <span>Get Directions</span>
+                                    </button>
+                                </div>
+                            ) : (
+                                <div className="flex items-center gap-2 pt-1">
+                                    <button
+                                        onClick={() => handleGetDirections(selectedLocation)}
+                                        className="flex-1 py-3 bg-blue-600 hover:bg-blue-700 text-white rounded-2xl text-xs font-black transition flex items-center justify-center gap-2 shadow-md shadow-blue-500/20"
+                                    >
+                                        <FaDirections size={14} />
+                                        <span>Get Directions</span>
+                                    </button>
+                                    <button
+                                        onClick={() => setShowReportModal(true)}
+                                        className="p-3 bg-gray-100 hover:bg-gray-200 text-gray-600 rounded-2xl transition"
+                                        title="Report Incorrect Location"
+                                    >
+                                        <FaExclamationTriangle size={14} />
+                                    </button>
+                                </div>
+                            )}
                         </div>
                     ) : (
+
                         /* Empty Select State */
                         <div className="bg-white p-8 rounded-3xl border border-gray-100 shadow-sm text-center py-16 text-gray-400 space-y-3">
                             <div className="w-16 h-16 bg-blue-50 rounded-full flex items-center justify-center mx-auto text-blue-500">
@@ -1797,21 +2210,33 @@ const CampusMap = () => {
                                         {loc.description && <p className="text-xs text-gray-600">{loc.description}</p>}
 
                                         <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-gray-200">
-                                            <button onClick={() => openEdit(loc)} className="px-2.5 py-1.5 bg-blue-100 hover:bg-blue-200 text-blue-700 rounded-lg text-[11px] font-bold">Edit</button>
-                                            <button onClick={() => openReposition(loc)} className="px-2.5 py-1.5 bg-purple-100 hover:bg-purple-200 text-purple-700 rounded-lg text-[11px] font-bold">Move Pin</button>
-                                            <button onClick={() => openHistory(loc)} className="px-2.5 py-1.5 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-lg text-[11px] font-bold">History</button>
-                                            {loc.verificationStatus !== 'Approved' && (
-                                                <button onClick={() => handleSetStatus(loc, 'Approved')} className="px-2.5 py-1.5 bg-emerald-100 hover:bg-emerald-200 text-emerald-700 rounded-lg text-[11px] font-bold">Approve</button>
-                                            )}
-                                            {loc.verificationStatus !== 'Rejected' && (
-                                                <button onClick={() => handleSetStatus(loc, 'Rejected')} className="px-2.5 py-1.5 bg-red-100 hover:bg-red-200 text-red-700 rounded-lg text-[11px] font-bold">Reject</button>
-                                            )}
-                                            {loc.verificationStatus !== 'Outdated' && (
-                                                <button onClick={() => handleSetStatus(loc, 'Outdated')} className="px-2.5 py-1.5 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-lg text-[11px] font-bold">Mark Outdated</button>
-                                            )}
-                                            {!loc.isArchived
-                                                ? <button onClick={() => handleSetStatus(loc, undefined, true)} className="px-2.5 py-1.5 bg-purple-100 hover:bg-purple-200 text-purple-700 rounded-lg text-[11px] font-bold">Archive</button>
-                                                : <button onClick={() => handleSetStatus(loc, undefined, false)} className="px-2.5 py-1.5 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-lg text-[11px] font-bold">Restore</button>}
+                                            <button
+                                                onClick={() => {
+                                                    setSelectedLocation(loc);
+                                                    setShowManageModal(false);
+                                                }}
+                                                className="px-2.5 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-700 rounded-lg text-[11px] font-bold transition flex items-center gap-1"
+                                            >
+                                                <FaMapMarkerAlt size={10} /> View
+                                            </button>
+                                            <button
+                                                onClick={() => openEdit(loc)}
+                                                className="px-2.5 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 rounded-lg text-[11px] font-bold transition flex items-center gap-1"
+                                            >
+                                                <FaPencilAlt size={10} /> Edit
+                                            </button>
+                                            <button
+                                                onClick={() => setLocationToDelete(loc)}
+                                                className="px-2.5 py-1.5 bg-red-50 hover:bg-red-100 text-red-700 rounded-lg text-[11px] font-bold transition flex items-center gap-1"
+                                            >
+                                                <FaTrash size={10} /> Delete
+                                            </button>
+                                            <button
+                                                onClick={() => openHistory(loc)}
+                                                className="px-2.5 py-1.5 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-lg text-[11px] font-bold transition"
+                                            >
+                                                History
+                                            </button>
                                         </div>
                                     </div>
                                 ))}
@@ -1822,22 +2247,34 @@ const CampusMap = () => {
                 document.body
             )}
 
-            {/* ── ADMIN EDIT LOCATION MODAL ── */}
-            {editingLocation && editForm && createPortal(
+            {/* ── SUPER ADMIN EDIT LOCATION MODAL ── hidden while isRepositioning */}
+            {editingLocation && editForm && !isRepositioning && createPortal(
                 <div className="fixed inset-0 z-[1000] flex items-center justify-center p-4">
-                    <div className="absolute inset-0 bg-gray-900/60 backdrop-blur-sm" onClick={() => setEditingLocation(null)} />
+                    <div className="absolute inset-0 bg-gray-900/60 backdrop-blur-sm" onClick={() => {
+                        setEditingLocation(null);
+                        setIsRepositioning(false);
+                        setRepoOriginalCoords(null);
+                        setRepoDragCoords(null);
+                        setRepoConfirmed(false);
+                    }} />
                     <div className="relative z-10 bg-white rounded-3xl shadow-2xl max-w-lg w-full p-6 space-y-4 max-h-[90vh] overflow-y-auto animate-in fade-in zoom-in-95 duration-200">
                         <div className="flex items-center justify-between border-b border-gray-100 pb-3">
                             <div className="flex items-center gap-2 text-blue-600">
-                                <FaMapMarkerAlt />
-                                <h3 className="font-black text-gray-900 text-base">Edit Location</h3>
+                                <FaPencilAlt />
+                                <h3 className="font-black text-gray-900 text-base">Edit Official Campus Location</h3>
                             </div>
-                            <button onClick={() => setEditingLocation(null)} className="text-gray-400 hover:text-gray-600"><FaTimes /></button>
+                            <button onClick={() => {
+                                setEditingLocation(null);
+                                setIsRepositioning(false);
+                                setRepoOriginalCoords(null);
+                                setRepoDragCoords(null);
+                                setRepoConfirmed(false);
+                            }} className="text-gray-400 hover:text-gray-600"><FaTimes /></button>
                         </div>
                         <form onSubmit={handleEditSubmit} className="space-y-3 text-xs">
                             <div>
                                 <label className="font-bold text-gray-700 block mb-1">Official Name *</label>
-                                <input value={editForm.name} onChange={e => setEditForm({...editForm, name: e.target.value})} required className="w-full p-3 bg-gray-50 border border-gray-200 rounded-xl font-medium outline-none" />
+                                <input value={editForm.name} onChange={e => setEditForm({...editForm, name: e.target.value})} required className="w-full p-3 bg-gray-50 border border-gray-200 rounded-xl font-medium outline-none focus:border-blue-500" />
                             </div>
                             <div className="grid grid-cols-2 gap-3">
                                 <div>
@@ -1863,26 +2300,136 @@ const CampusMap = () => {
                             </div>
                             <div className="grid grid-cols-2 gap-3">
                                 <div>
-                                    <label className="font-bold text-gray-700 block mb-1">Rooms (comma)</label>
+                                    <label className="font-bold text-gray-700 block mb-1">Rooms (comma separated)</label>
                                     <input value={editForm.roomNumbers} onChange={e => setEditForm({...editForm, roomNumbers: e.target.value})} className="w-full p-3 bg-gray-50 border border-gray-200 rounded-xl font-medium outline-none" />
                                 </div>
                                 <div>
-                                    <label className="font-bold text-gray-700 block mb-1">Aliases (comma)</label>
+                                    <label className="font-bold text-gray-700 block mb-1">Aliases (comma separated)</label>
                                     <input value={editForm.aliases} onChange={e => setEditForm({...editForm, aliases: e.target.value})} className="w-full p-3 bg-gray-50 border border-gray-200 rounded-xl font-medium outline-none" />
                                 </div>
                             </div>
+
+                            {/* Coordinates & Map Pin Repositioning — new drag-to-reposition UX */}
+                            <div className={`p-3.5 rounded-2xl space-y-2.5 border ${repoConfirmed ? 'bg-emerald-50/80 border-emerald-300' : 'bg-blue-50/70 border-blue-200'}`}>
+                                <div className="flex items-center justify-between">
+                                    <span className={`font-black text-xs flex items-center gap-1.5 ${repoConfirmed ? 'text-emerald-800' : 'text-blue-900'}`}>
+                                        <FaMapMarkerAlt className={repoConfirmed ? 'text-emerald-600' : 'text-blue-600'} /> Exact Map Coordinates *
+                                    </span>
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            // Enter map reposition mode:
+                                            // 1. Save original coords for cancel restore
+                                            const origLat = Number(editForm.latitude);
+                                            const origLng = Number(editForm.longitude);
+                                            setRepoOriginalCoords({ lat: origLat, lng: origLng });
+                                            // 2. Initialize drag position to current form coords
+                                            setRepoDragCoords({ lat: origLat, lng: origLng });
+                                            setRepoConfirmed(false);
+                                            // 3. Activate reposition mode — edit modal hides, floating panel appears
+                                            setIsRepositioning(true);
+                                        }}
+                                        className="px-3 py-1.5 rounded-xl text-xs font-bold transition flex items-center gap-1.5 bg-orange-500 hover:bg-orange-600 text-white shadow-md shadow-orange-500/25"
+                                    >
+                                        <FaArrowsAlt size={11} />
+                                        <span>Reposition Pin on Map</span>
+                                    </button>
+                                </div>
+                                {repoConfirmed && (
+                                    <div className="flex items-center gap-2 text-[11px] text-emerald-700 font-bold animate-in fade-in duration-300">
+                                        <FaCheckCircle className="text-emerald-500 shrink-0" />
+                                        <span>New map position selected. Click Save Changes to apply it.</span>
+                                    </div>
+                                )}
+                                <div className="grid grid-cols-2 gap-3">
+                                    <div>
+                                        <label className="font-bold text-gray-600 block mb-1">Latitude</label>
+                                        <input
+                                            type="number"
+                                            step="0.00001"
+                                            required
+                                            value={editForm.latitude}
+                                            onChange={e => setEditForm({...editForm, latitude: e.target.value})}
+                                            className={`w-full p-2.5 border rounded-xl font-mono text-xs font-bold outline-none transition ${repoConfirmed ? 'bg-emerald-50 border-emerald-300 text-emerald-800' : 'bg-white border-gray-200'}`}
+                                        />
+                                    </div>
+                                    <div>
+                                        <label className="font-bold text-gray-600 block mb-1">Longitude</label>
+                                        <input
+                                            type="number"
+                                            step="0.00001"
+                                            required
+                                            value={editForm.longitude}
+                                            onChange={e => setEditForm({...editForm, longitude: e.target.value})}
+                                            className={`w-full p-2.5 border rounded-xl font-mono text-xs font-bold outline-none transition ${repoConfirmed ? 'bg-emerald-50 border-emerald-300 text-emerald-800' : 'bg-white border-gray-200'}`}
+                                        />
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div>
+                                <label className="font-bold text-gray-700 block mb-1">Image URL (Optional)</label>
+                                <input value={editForm.imageUrl} onChange={e => setEditForm({...editForm, imageUrl: e.target.value})} placeholder="https://example.com/photo.jpg" className="w-full p-3 bg-gray-50 border border-gray-200 rounded-xl font-medium outline-none" />
+                            </div>
+
                             <div>
                                 <label className="font-bold text-gray-700 block mb-1">Description</label>
-                                <textarea rows={2} value={editForm.description} onChange={e => setEditForm({...editForm, description: e.target.value})} className="w-full p-3 bg-gray-50 border border-gray-200 rounded-xl font-medium outline-none" />
+                                <textarea rows={2} value={editForm.description} onChange={e => setEditForm({...editForm, description: e.target.value})} placeholder="Official description..." className="w-full p-3 bg-gray-50 border border-gray-200 rounded-xl font-medium outline-none" />
                             </div>
-                            <button type="submit" disabled={savingEdit} className="w-full py-3 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white rounded-xl font-bold transition">
-                                {savingEdit ? <FaSpinner className="animate-spin inline mr-2" /> : <FaCheckCircle className="inline mr-2" />}Save Changes
+
+                            <button type="submit" disabled={savingEdit} className="w-full py-3 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white rounded-xl font-bold transition flex items-center justify-center gap-2 shadow-md shadow-blue-500/20">
+                                {savingEdit ? <FaSpinner className="animate-spin" /> : <FaCheckCircle />}
+                                <span>Save Changes</span>
                             </button>
                         </form>
                     </div>
                 </div>,
                 document.body
             )}
+
+            {/* ── SUPER ADMIN DELETE LOCATION CONFIRMATION MODAL ── */}
+            {locationToDelete && createPortal(
+                <div className="fixed inset-0 z-[1100] flex items-center justify-center p-4">
+                    <div className="absolute inset-0 bg-gray-900/60 backdrop-blur-sm" onClick={() => !deletingLocation && setLocationToDelete(null)} />
+                    <div className="relative z-10 bg-white rounded-3xl shadow-2xl max-w-md w-full p-6 space-y-4 animate-in fade-in zoom-in-95 duration-200">
+                        <div className="flex items-center gap-3 text-red-600">
+                            <div className="w-10 h-10 rounded-2xl bg-red-100 flex items-center justify-center">
+                                <FaTrash size={18} />
+                            </div>
+                            <div>
+                                <h3 className="font-black text-gray-900 text-base">Delete Location</h3>
+                                <p className="text-xs text-gray-500 font-medium">Remove official campus destination</p>
+                            </div>
+                        </div>
+                        <p className="text-xs text-gray-700 font-medium leading-relaxed">
+                            Delete <strong>"{locationToDelete.name}"</strong>?
+                            <br />
+                            This will remove the official campus location from the UniHub map for all users.
+                        </p>
+                        <div className="flex items-center gap-3 pt-2">
+                            <button
+                                type="button"
+                                disabled={deletingLocation}
+                                onClick={() => setLocationToDelete(null)}
+                                className="flex-1 py-2.5 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-xl font-bold text-xs transition"
+                            >
+                                Cancel
+                            </button>
+                            <button
+                                type="button"
+                                disabled={deletingLocation}
+                                onClick={handleConfirmDelete}
+                                className="flex-1 py-2.5 bg-red-600 hover:bg-red-700 disabled:opacity-50 text-white rounded-xl font-bold text-xs transition flex items-center justify-center gap-1.5 shadow-md shadow-red-500/20"
+                            >
+                                {deletingLocation ? <FaSpinner className="animate-spin" /> : <FaTrash size={12} />}
+                                <span>Delete Location</span>
+                            </button>
+                        </div>
+                    </div>
+                </div>,
+                document.body
+            )}
+
 
             {/* ── ADMIN REPOSITION CONFIRM MODAL ── */}
             {repositioning && createPortal(

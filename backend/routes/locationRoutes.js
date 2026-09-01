@@ -17,12 +17,25 @@ const {
     getAdminAllLocations,
     getAdminLocationStats,
     adminEditLocation,
+    adminDeleteLocation,
     adminRepositionLocation,
     adminSetLocationStatus,
     getLocationHistory,
     getReviewHistory,
     getMyLocationSuggestions
 } = require('../controllers/locationController');
+
+// Super Admin authorization guard for official campus location mutations
+const requireSuperAdmin = (req, res, next) => {
+    if (!req.user) {
+        return res.status(401).json({ message: 'Not authorized, user not found' });
+    }
+    const isSuperAdmin = req.user.role === 'admin' && (req.user.adminRole === 'Super Admin' || !req.user.adminRole);
+    if (!isSuperAdmin) {
+        return res.status(403).json({ message: 'Access Denied: Only Super Admin can manage official campus locations.' });
+    }
+    next();
+};
 
 // All location routes are protected
 router.use(protect);
@@ -43,11 +56,15 @@ router.get('/admin/queue', authorize('admin'), getAdminContributionsQueue);
 router.get('/admin/all', authorize('admin'), getAdminAllLocations);
 router.get('/admin/stats', authorize('admin'), getAdminLocationStats);
 router.get('/admin/review-history', authorize('admin'), getReviewHistory);
-router.post('/admin/add', authorize('admin'), adminAddLocation);
 router.put('/:id/verify', authorize('admin'), verifyLocationContribution);
 router.put('/:id/status', authorize('admin'), adminSetLocationStatus);
-router.put('/:id/reposition', authorize('admin'), adminRepositionLocation);
 router.get('/:id/history', authorize('admin'), getLocationHistory);
-router.put('/:id', authorize('admin'), adminEditLocation);
+
+// ── Super Admin Official Pin Management Endpoints ───────────────────────────
+router.post('/admin/add', requireSuperAdmin, adminAddLocation);
+router.put('/:id/reposition', requireSuperAdmin, adminRepositionLocation);
+router.put('/:id', requireSuperAdmin, adminEditLocation);
+router.delete('/:id', requireSuperAdmin, adminDeleteLocation);
 
 module.exports = router;
+

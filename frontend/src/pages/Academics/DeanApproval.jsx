@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { FaGavel, FaCheckCircle, FaTimesCircle, FaCalendarAlt, FaCaretDown, FaCaretRight, FaSync, FaFlask } from 'react-icons/fa';
+import { FaGavel, FaCheckCircle, FaTimesCircle, FaCalendarAlt, FaCaretDown, FaCaretRight, FaSync, FaFlask, FaDoorOpen, FaBuilding, FaStar, FaEye, FaShieldAlt } from 'react-icons/fa';
 import axios from 'axios';
 import { toast } from 'react-toastify';
 import useAuth from '../../hooks/useAuth';
@@ -33,19 +33,36 @@ const SlotCell = ({ slot }) => {
     if (!slot || slot.isEmpty) return <td className="px-1 py-2 text-center text-gray-200 text-[10px]">—</td>;
     return (
         <td className="px-1 py-2">
-            <div className={`text-center px-2 py-3 rounded-2xl flex flex-col items-center justify-center min-h-[80px] transition-all shadow-sm ${slot.isLab ? 'bg-orange-50 border border-orange-200' : 'bg-indigo-50 border border-indigo-100'}`}>
+            <div className={`text-center px-2 py-2.5 rounded-2xl flex flex-col items-center justify-center min-h-[88px] transition-all shadow-sm ${
+                slot.isLab ? 'bg-orange-50 border border-orange-200' : 'bg-indigo-50 border border-indigo-100'
+            }`}>
                 {slot.isLab && (
                     <span className="text-[7px] font-black text-orange-500 uppercase tracking-widest flex items-center justify-center gap-1 mb-1">
                         <FaFlask size={6} /> Lab
                     </span>
                 )}
+                {/* Subject */}
                 <p className="text-[10px] font-black text-gray-900 leading-tight">
                     {slot.subject?.split(' (cont')[0]}
                 </p>
-                <div className="w-4 h-[1px] bg-gray-300 my-1 opacity-50"></div>
-                <p className="text-[9px] text-gray-500 font-bold leading-tight">
+                {/* Faculty */}
+                <p className="text-[9px] text-gray-500 font-bold leading-tight mt-0.5">
                     {slot.teachingStaffName}
                 </p>
+                {/* Room */}
+                {slot.roomName && (
+                    <span className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md text-[8px] font-black mt-1.5 ${
+                        slot.isLab ? 'bg-orange-100 text-orange-700' : 'bg-indigo-100 text-indigo-700'
+                    }`}>
+                        <FaDoorOpen size={6} />{slot.roomName}
+                    </span>
+                )}
+                {/* Building */}
+                {slot.buildingName && (
+                    <p className="text-[7px] text-gray-400 font-bold leading-tight mt-0.5 flex items-center gap-0.5">
+                        <FaBuilding size={5} /> {slot.buildingName}
+                    </p>
+                )}
             </div>
         </td>
     );
@@ -95,7 +112,8 @@ const DeanApproval = () => {
                     course: tt.course,
                     department: tt.department, 
                     semester: tt.semester,
-                    slotPattern: tt.slotPattern
+                    slotPattern: tt.slotPattern,
+                    timetableId: tt._id
                 }, 
                 ...auth 
             });
@@ -119,6 +137,7 @@ const DeanApproval = () => {
                 department: selectedTT.department,
                 semester: selectedTT.semester,
                 slotPattern: selectedTT.slotPattern,
+                timetableId: selectedTT._id,
                 action,
                 rejectionReason: rejectionReason || undefined
             }, auth);
@@ -221,7 +240,23 @@ const DeanApproval = () => {
                     {/* Selected option timetable view */}
                     {selectedOption ? (
                         <div className="space-y-5 mb-8">
-                            <h3 className="text-sm font-black text-gray-700 uppercase tracking-widest">Selected Option (Option {selectedTT.selectedOptionIndex + 1})</h3>
+                            <div className="flex items-center gap-3 flex-wrap">
+                                <h3 className="text-sm font-black text-gray-700 uppercase tracking-widest">Selected Option (Option {selectedTT.selectedOptionIndex + 1})</h3>
+                                {/* AI score from stored option */}
+                                {selectedOption.score !== undefined && (
+                                    <span className="flex items-center gap-1 px-2.5 py-1 bg-indigo-50 text-indigo-700 rounded-full text-[10px] font-black border border-indigo-200">
+                                        <FaStar size={8} className="text-amber-500" /> {selectedOption.score} pts
+                                    </span>
+                                )}
+                                {(selectedOption.badges || []).map((b, bi) => (
+                                    <span key={bi} className="px-2 py-1 bg-gray-100 text-gray-600 rounded-full text-[9px] font-black uppercase tracking-widest">{b}</span>
+                                ))}
+                                {selectedOption.validationResult?.valid === true && (
+                                    <span className="flex items-center gap-1 px-2.5 py-1 bg-emerald-50 text-emerald-700 rounded-full text-[10px] font-black border border-emerald-200">
+                                        <FaShieldAlt size={8} /> Conflict-Free
+                                    </span>
+                                )}
+                            </div>
                             {(selectedOption.divisions || []).map((divInfo, di) => (
                                 <div key={di} className="border border-gray-100 rounded-2xl overflow-hidden">
                                     <button
@@ -332,8 +367,8 @@ const DeanApproval = () => {
                                                 : `${new Date(tt.updatedAt).toLocaleDateString()} · ${new Date(tt.updatedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
                                         })()}
                                     </div>
-                                    <button onClick={() => openDetail(tt)} className="text-[10px] font-black text-purple-600 uppercase tracking-widest hover:underline">
-                                        Review
+                                    <button onClick={() => openDetail(tt)} className="p-2 text-purple-500 hover:text-purple-700 hover:bg-purple-50 rounded-xl transition-all" title="Review">
+                                        <FaEye size={14} />
                                     </button>
                                 </div>
                                 {tt.status === 'rejected' && tt.rejectionReason && (

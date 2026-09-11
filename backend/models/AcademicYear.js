@@ -2,17 +2,27 @@ const mongoose = require('mongoose');
 
 const semesterSchema = new mongoose.Schema({
     name: { type: String, required: true }, // e.g. "Semester I" or "Semester II"
+    department: { type: String, default: null }, // null = university-wide, or specific department
+    program: { type: String, default: 'UG' },
+    course: { type: String, default: 'B.Tech' },
     startDate: { type: Date },
     endDate: { type: Date },
     status: {
         type: String,
-        enum: ['Draft', 'Under Review', 'Approved', 'Published', 'Archived'],
+        enum: ['Draft', 'Under Review', 'Approved', 'Published', 'Archived', 'Changes-Requested', 'Rejected'],
         default: 'Draft'
     },
+    version: { type: Number, default: 1 },
+    isActive: { type: Boolean, default: false },
     submittedAt: { type: Date },
     submittedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+    submittedByName: { type: String },
+    reviewedAt: { type: Date },
+    reviewedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+    reviewedByName: { type: String },
     approvedAt: { type: Date },
     approvedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+    approvedByName: { type: String },
     rejectionReason: { type: String },
     changesRequested: { type: String },
     isArchived: { type: Boolean, default: false },

@@ -4,17 +4,39 @@
 
 /* Custom Scrollbar */
 ::-webkit-scrollbar {
-  width: 8px;
+  width: 6px;
+  height: 6px;
 }
 ::-webkit-scrollbar-track {
-  background: #f1f1f1; 
+  background: #f8fafc; 
 }
 ::-webkit-scrollbar-thumb {
-  background: #888; 
-  border-radius: 4px;
+  background: #cbd5e1; 
+  border-radius: 9999px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #555; 
+  background: #94a3b8; 
+}
+
+/* Subtle Internal Table Scrollbar */
+.table-scrollbar {
+  scrollbar-width: thin;
+  scrollbar-color: #cbd5e1 #f8fafc;
+}
+.table-scrollbar::-webkit-scrollbar {
+  height: 5px;
+  width: 5px;
+}
+.table-scrollbar::-webkit-scrollbar-track {
+  background: #f8fafc;
+  border-radius: 9999px;
+}
+.table-scrollbar::-webkit-scrollbar-thumb {
+  background: #cbd5e1;
+  border-radius: 9999px;
+}
+.table-scrollbar::-webkit-scrollbar-thumb:hover {
+  background: #94a3b8;
 }
 
 body {

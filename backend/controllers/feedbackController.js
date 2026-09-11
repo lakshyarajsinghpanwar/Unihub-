@@ -196,14 +196,15 @@ const getFacultyFeedback = async (req, res) => {
     }
 };
 
-// @desc    Get full analytical reports for HOD/Admin
+// @desc    Get full analytical reports for HOD/Dean/Admin
 // @route   GET /api/feedback/analytics
-// @access  Private (Admin, HOD)
+// @access  Private (Admin, HOD, Dean)
 const getFeedbackAnalytics = async (req, res) => {
     try {
         const query = {};
         if (req.user.role === 'faculty' && req.user.facultyPosition === 'HOD') {
-            query.division = { $in: req.user.divisions }; // Basic filter for HOD
+            const deptFaculty = await User.find({ department: req.user.department }).select('_id');
+            query.faculty = { $in: deptFaculty.map(f => f._id) };
         }
 
         const feedbacks = await Feedback.find(query)

@@ -1,12 +1,14 @@
 import { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
+import { useNavigate, useLocation } from 'react-router-dom';
 import { 
     FaTimes, FaPaperPlane, FaRobot, FaUser, FaTrashAlt, FaLightbulb, 
     FaShieldAlt, FaSpinner, FaBookOpen, FaGraduationCap, FaCalendarAlt, 
-    FaFileAlt, FaMapMarkerAlt, FaExclamationCircle
+    FaFileAlt, FaMapMarkerAlt, FaExclamationCircle, FaWalking, FaDirections, FaCompass
 } from 'react-icons/fa';
 import axios from 'axios';
 import useAuth from '../../hooks/useAuth';
+import { useNavigation } from '../../context/NavigationContext';
 import ActionConfirmationCard from './ActionConfirmationCard';
 
 // Simple Markdown Renderer for clean formatted responses with table support
@@ -258,16 +260,15 @@ const getRoleSuggestions = (user) => {
 
     if (role === 'student') {
         return [
-            { label: '🎓 My Course & Profile', prompt: 'What course am I enrolled in?' },
-            { label: '📚 My Subjects', prompt: 'What subjects am I studying?' },
+            { label: '📚 My Courses', prompt: 'What course am I enrolled in?' },
             { label: '📊 My Attendance', prompt: 'What is my attendance?' },
-            { label: '🗓️ My Timetable', prompt: 'What is my timetable today?' },
-            { label: '📍 Next Class', prompt: 'Where is my next class?' },
-            { label: '📝 Next Exam', prompt: 'When is my next exam?' },
-            { label: '💳 My Fees', prompt: 'What are my pending fees?' },
+            { label: '🗓️ Today\'s Classes', prompt: 'What classes do I have today?' },
+            { label: '📝 Upcoming Exams', prompt: 'When is my next exam?' },
+            { label: '💰 My Fees', prompt: 'What are my pending fees?' },
+            { label: '🚌 Campus Route', prompt: 'Give me the route from L Block to D Block' },
+            { label: '🏠 Hostel Leave', prompt: 'I want to apply for hostel leave' },
             { label: '📖 My Library Loans', prompt: 'What books do I currently have?' },
-            { label: '🏠 My Hostel', prompt: 'Which hostel and room am I assigned to?' },
-            { label: '✍️ Apply Hostel Leave', prompt: 'Apply for hostel leave' }
+            { label: '📑 Pending Documents', prompt: 'Which documents are still pending?' }
         ];
     }
 
@@ -353,6 +354,10 @@ const AiDrawer = ({ isOpen, onClose }) => {
     const { user } = useAuth();
     const meta = getAssistantMeta(user);
 
+    const navigate = useNavigate();
+    const routerLocation = useLocation();
+    const { setNavigationRoute } = useNavigation();
+
     const [messages, setMessages] = useState([
         {
             id: 'init-1',
@@ -376,6 +381,22 @@ const AiDrawer = ({ isOpen, onClose }) => {
         }
     }, [messages, isOpen]);
 
+    // Helper to get device geolocation if available
+    const getDeviceCoordinates = () => {
+        return new Promise((resolve) => {
+            if (!navigator.geolocation) return resolve(null);
+            navigator.geolocation.getCurrentPosition(
+                (pos) => resolve({
+                    latitude: pos.coords.latitude,
+                    longitude: pos.coords.longitude,
+                    accuracy: Math.round(pos.coords.accuracy)
+                }),
+                () => resolve(null),
+                { timeout: 4000, maximumAge: 60000 }
+            );
+        });
+    };
+
     const handleSendMessage = async (textToSend) => {
         const query = textToSend || inputText;
         if (!query.trim() || loading) return;
@@ -392,9 +413,17 @@ const AiDrawer = ({ isOpen, onClose }) => {
         setLoading(true);
 
         try {
+            // Check if query is navigation-related and fetch coordinates
+            const isNavRelated = /\b(route|directions|walk|navigate|from|to|location|here)\b/i.test(query);
+            let userLocation = null;
+            if (isNavRelated) {
+                userLocation = await getDeviceCoordinates();
+            }
+
             const res = await axios.post('http://localhost:5001/api/ai/chat', {
                 message: query,
                 pendingAction: pendingAction,
+                userLocation: userLocation,
                 conversationHistory: messages.map(m => ({ sender: m.sender, text: m.text }))
             }, authConfig);
 
@@ -403,12 +432,18 @@ const AiDrawer = ({ isOpen, onClose }) => {
                 setPendingAction(res.data.pendingAction);
             }
 
+            // Sync navigation state with Campus Map if AI provided a route
+            if (res.data.navigationRoute) {
+                setNavigationRoute(res.data.navigationRoute);
+            }
+
             const aiMsg = {
                 id: 'ai-' + Date.now(),
                 sender: 'ai',
                 text: res.data.message,
                 intent: res.data.intent,
                 preparedAction: res.data.preparedAction,
+                navigationRoute: res.data.navigationRoute,
                 authorizationResult: res.data.authorizationResult,
                 latencyMs: res.data.latencyMs,
                 timestamp: new Date()
@@ -528,9 +563,70 @@ const AiDrawer = ({ isOpen, onClose }) => {
                                     ) : (
                                         <>
                                             <MarkdownMessage content={msg.text} />
-                                            {msg.preparedAction && (
-                                                <ActionConfirmationCard action={msg.preparedAction} />
+                                            {msg.navigationRoute && (
+                                                <div className="mt-3 p-3.5 bg-gradient-to-r from-blue-50 to-indigo-50 border border-blue-200 rounded-2xl shadow-xs space-y-2.5">
+                                                    <div className="flex items-center justify-between">
+                                                        <div className="flex items-center gap-1.5 text-blue-700 font-black text-xs uppercase tracking-wider">
+                                                            <FaWalking className="text-blue-600" />
+                                                            <span>Campus Route</span>
+                                                        </div>
+                                                        <span className="px-2 py-0.5 bg-blue-600 text-white rounded-full text-[10px] font-black">
+                                                            {msg.navigationRoute.distanceText}
+                                                        </span>
+                                                    </div>
+                                                    <div className="text-xs text-gray-800 space-y-1 font-medium">
+                                                        <div className="flex items-center gap-2">
+                                                            <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0"></span>
+                                                            <span className="text-gray-500">From:</span>
+                                                            <strong className="text-gray-900">{msg.navigationRoute.origin?.name}</strong>
+                                                        </div>
+                                                        <div className="flex items-center gap-2">
+                                                            <span className="w-2 h-2 rounded-full bg-blue-600 shrink-0"></span>
+                                                            <span className="text-gray-500">To:</span>
+                                                            <strong className="text-blue-900">{msg.navigationRoute.destination?.name}</strong>
+                                                        </div>
+                                                    </div>
+                                                    <button
+                                                        onClick={() => {
+                                                            setNavigationRoute(msg.navigationRoute);
+                                                            const mapPath = `/${user?.role || 'student'}/map`;
+                                                            if (routerLocation.pathname !== mapPath) {
+                                                                navigate(mapPath);
+                                                            }
+                                                            onClose();
+                                                        }}
+                                                        className="w-full mt-2 py-2 px-3 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-black text-xs transition flex items-center justify-center gap-1.5 shadow-sm shadow-blue-500/20"
+                                                    >
+                                                        <FaCompass />
+                                                        <span>View on Campus Map</span>
+                                                    </button>
+                                                </div>
                                             )}
+                                            {msg.preparedAction && (
+                                                 <ActionConfirmationCard
+                                                     action={msg.preparedAction}
+                                                     onExecuted={(resData) => {
+                                                         setPendingAction(null);
+                                                         const successMsg = {
+                                                             id: 'ai-exec-' + Date.now(),
+                                                             sender: 'ai',
+                                                             text: resData.message || '### ✅ Action Executed Successfully\n\nYour application has been submitted and your Hostel Warden has been notified.',
+                                                             timestamp: new Date()
+                                                         };
+                                                         setMessages(prev => [...prev, successMsg]);
+                                                     }}
+                                                     onCancelled={() => {
+                                                         setPendingAction(null);
+                                                         const cancelMsg = {
+                                                             id: 'ai-cancel-' + Date.now(),
+                                                             sender: 'ai',
+                                                             text: '❌ **Action cancelled.** How else can I assist you with your campus tasks?',
+                                                             timestamp: new Date()
+                                                         };
+                                                         setMessages(prev => [...prev, cancelMsg]);
+                                                     }}
+                                                 />
+                                             )}
                                         </>
                                     )}
 

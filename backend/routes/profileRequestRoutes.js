@@ -14,11 +14,11 @@ router.use(protect);
 
 router.route('/')
     .post(createProfileRequest)
-    .get(authorize('admin'), getAllProfileRequests);
+    .get(authorize('admin', 'staff'), getAllProfileRequests);
 
 router.get('/my', getMyProfileRequests);
 
 router.route('/:id')
-    .put(authorize('admin'), updateProfileRequestStatus);
+    .put(authorize('admin', 'staff'), updateProfileRequestStatus);
 
 module.exports = router;

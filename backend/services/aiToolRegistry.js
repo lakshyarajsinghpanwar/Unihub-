@@ -83,16 +83,28 @@ const {
  * @param {number} defaultYear 
  * @returns {Date|null}
  */
-const parseUniHubDate = (str, defaultYear = 2026) => {
+const parseUniHubDate = (str, defaultYear = 2026, defaultMonth = 8) => {
     if (!str) return null;
     if (str instanceof Date && !isNaN(str.getTime())) return str;
     if (typeof str !== 'string') return null;
 
     let clean = str.trim()
         .replace(/^(from|to|starting|start|ending|end|till|until|on)\s+/i, '')
+        .replace(/[\.\,\;\!]+$/, '')
         .replace(/(st|nd|rd|th)(?=\s|,|$)/gi, '')
+        .replace(/[\.\,\;\!]+$/, '')
         .replace(/\s+(for|reason|because|due to)\s+.*$/i, '')
         .trim();
+
+    // 0. Single day number (1-31) e.g. "10", "12"
+    const singleDayMatch = clean.match(/^(\d{1,2})$/);
+    if (singleDayMatch) {
+        const day = parseInt(singleDayMatch[1], 10);
+        if (day >= 1 && day <= 31) {
+            const d = new Date(defaultYear, defaultMonth, day, 12, 0, 0);
+            return d;
+        }
+    }
 
     // 1. DD/MM/YYYY or DD-MM-YYYY or DD.MM.YYYY
     const dmyMatch = clean.match(/^(\d{1,2})[\/\-\.](\d{1,2})[\/\-\.](\d{2,4})$/);
@@ -132,10 +144,13 @@ const parseUniHubDate = (str, defaultYear = 2026) => {
         }
     }
 
-    const fallback = new Date(clean);
-    if (!isNaN(fallback.getTime())) {
-        fallback.setHours(12, 0, 0, 0);
-        return fallback;
+    // Fallback: only if clean is at least 4 chars and not a pure number
+    if (clean.length >= 4 && !/^\d+$/.test(clean)) {
+        const fallback = new Date(clean);
+        if (!isNaN(fallback.getTime())) {
+            fallback.setHours(12, 0, 0, 0);
+            return fallback;
+        }
     }
     return null;
 };
@@ -148,6 +163,237 @@ const parseUniHubDate = (str, defaultYear = 2026) => {
 const formatDateDisplay = (d) => {
     if (!d || isNaN(new Date(d).getTime())) return 'N/A';
     return new Date(d).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
+};
+
+const MONTH_NAMES_MAP = {
+    jan: 0, january: 0, feb: 1, february: 1, mar: 2, march: 2, apr: 3, april: 3,
+    may: 4, jun: 5, june: 5, jul: 6, july: 6, aug: 7, august: 7,
+    sep: 8, sept: 8, september: 8, oct: 9, october: 9, nov: 10, november: 10, dec: 11, december: 11
+};
+
+const WEEKDAY_MAP = {
+    sunday: 0, sun: 0, monday: 1, mon: 1, tuesday: 2, tue: 2, tues: 2,
+    wednesday: 3, wed: 3, thursday: 4, thu: 4, thur: 4, thurs: 4,
+    friday: 5, fri: 5, saturday: 6, sat: 6
+};
+
+/**
+ * Structured date interpretation for student leave requests
+ * Distinguishes explicit full dates, relative dates, explicit months, and ambiguous day-only inputs
+ * @param {string} text 
+ * @param {Object} context 
+ * @param {Date} referenceDate 
+ * @returns {Object}
+ */
+const interpretLeaveDates = (text = '', context = {}, referenceDate = new Date()) => {
+    const today = new Date(referenceDate);
+    const todayStart = new Date(today);
+    todayStart.setHours(0, 0, 0, 0);
+
+    const result = {
+        fromDate: null, toDate: null, fromDay: null, toDay: null,
+        month: null, year: null, reason: null, datePrecision: 'none',
+        monthKnown: false, yearKnown: false, isPast: false, isInvalidRange: false,
+        confidence: 0, source: 'none', clarificationNeeded: false, clarificationPrompt: null
+    };
+
+    if (!text || typeof text !== 'string') return result;
+    const clean = text.trim();
+    const cleanLower = clean.toLowerCase();
+
+    // 1. Reason extraction
+    const explicitReasonMatch = clean.match(/(?:for|reason(?:\s+is)?|because|due to)\s+(?:a\s+|an\s+)?(?!(?:hostel\s+)?leave|outpass)(.+)/i);
+    if (explicitReasonMatch) {
+        result.reason = explicitReasonMatch[1].trim().replace(/[\.\,\;\!]+$/, '').trim();
+    }
+
+    // 2. Relative date ranges e.g. "tomorrow to Friday", "next Monday to Wednesday"
+    const getRelativeDayDate = (phrase, refDate) => {
+        const p = phrase.toLowerCase().trim();
+        const d = new Date(refDate);
+        if (p === 'today') { d.setHours(12, 0, 0, 0); return d; }
+        if (p === 'tomorrow' || p === 'tmrw') { d.setDate(d.getDate() + 1); d.setHours(12, 0, 0, 0); return d; }
+        if (p === 'day after tomorrow') { d.setDate(d.getDate() + 2); d.setHours(12, 0, 0, 0); return d; }
+        const isNextWeek = p.startsWith('next ');
+        const dayWord = p.replace(/^next\s+/, '').trim();
+        if (WEEKDAY_MAP[dayWord] !== undefined) {
+            const targetDay = WEEKDAY_MAP[dayWord];
+            const currDay = d.getDay();
+            let diff = targetDay - currDay;
+            if (diff <= 0) diff += 7;
+            if (isNextWeek && diff < 7) diff += 7;
+            d.setDate(d.getDate() + diff);
+            d.setHours(12, 0, 0, 0);
+            return d;
+        }
+        return null;
+    };
+
+    const relativeRangeMatch = cleanLower.match(/\b(tomorrow|tmrw|today|next\s+[a-z]+|[a-z]+day)\s+(?:to|till|until|\-|–)\s+(tomorrow|tmrw|next\s+[a-z]+|[a-z]+day)\b/i);
+    if (relativeRangeMatch) {
+        const d1 = getRelativeDayDate(relativeRangeMatch[1], today);
+        const d2 = getRelativeDayDate(relativeRangeMatch[2], today);
+        if (d1 && d2) {
+            result.fromDate = d1;
+            result.toDate = d2;
+            result.datePrecision = 'full';
+            result.monthKnown = true;
+            result.yearKnown = true;
+            result.source = 'relative';
+            result.confidence = 0.95;
+            if (!result.reason) {
+                const afterRange = clean.slice(relativeRangeMatch.index + relativeRangeMatch[0].length).trim();
+                const cleanAfter = afterRange.replace(/^(?:for|due to|because|reason:?)\s*/i, '').replace(/[\.\,\;\!]+$/, '').trim();
+                if (cleanAfter && !/^(hostel\s+)?leave$/i.test(cleanAfter)) {
+                    result.reason = cleanAfter;
+                }
+            }
+        }
+    }
+
+    // 3. Full explicit dates: DD/MM/YYYY to DD/MM/YYYY or DD-MM-YYYY or DD.MM.YYYY
+    if (!result.fromDate) {
+        const fullDmyRange = clean.match(/(\d{1,2})[\/\-\.](\d{1,2})[\/\-\.](\d{2,4})\s*(?:to|till|until|\-|–)\s*(\d{1,2})[\/\-\.](\d{1,2})[\/\-\.](\d{2,4})/i);
+        if (fullDmyRange) {
+            let y1 = parseInt(fullDmyRange[3], 10); if (y1 < 100) y1 += 2000;
+            let m1 = parseInt(fullDmyRange[2], 10) - 1;
+            let day1 = parseInt(fullDmyRange[1], 10);
+            let y2 = parseInt(fullDmyRange[6], 10); if (y2 < 100) y2 += 2000;
+            let m2 = parseInt(fullDmyRange[5], 10) - 1;
+            let day2 = parseInt(fullDmyRange[4], 10);
+
+            result.fromDate = new Date(y1, m1, day1, 12, 0, 0);
+            result.toDate = new Date(y2, m2, day2, 12, 0, 0);
+            result.datePrecision = 'full';
+            result.monthKnown = true;
+            result.yearKnown = true;
+            result.source = 'explicit';
+            result.confidence = 1.0;
+            if (!result.reason) {
+                const afterRange = clean.slice(fullDmyRange.index + fullDmyRange[0].length).trim();
+                const cleanAfter = afterRange.replace(/^(?:for|due to|because|reason:?)\s*/i, '').replace(/[\.\,\;\!]+$/, '').trim();
+                if (cleanAfter && !/^(hostel\s+)?leave$/i.test(cleanAfter)) {
+                    result.reason = cleanAfter;
+                }
+            }
+        }
+    }
+
+    // 4. Month name dates: e.g. '9 to 10 September 2026' or '9 to 10 September'
+    if (!result.fromDate) {
+        const monthWordRegex = /\b(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b/i;
+        const monthMatch = clean.match(monthWordRegex);
+        if (monthMatch) {
+            const mName = monthMatch[1].toLowerCase();
+            const monthIdx = MONTH_NAMES_MAP[mName] !== undefined ? MONTH_NAMES_MAP[mName] : -1;
+            if (monthIdx >= 0) {
+                const yearMatch = clean.match(/\b(20\d{2})\b/);
+                const yearVal = yearMatch ? parseInt(yearMatch[1], 10) : today.getFullYear();
+                const daysRangeMatch = clean.match(/(\d{1,2})(?:st|nd|rd|th)?\s*(?:to|till|until|\-|–)\s*(\d{1,2})(?:st|nd|rd|th)?/i);
+                if (daysRangeMatch) {
+                    const day1 = parseInt(daysRangeMatch[1], 10);
+                    const day2 = parseInt(daysRangeMatch[2], 10);
+                    result.fromDate = new Date(yearVal, monthIdx, day1, 12, 0, 0);
+                    result.toDate = new Date(yearVal, monthIdx, day2, 12, 0, 0);
+                    result.fromDay = day1;
+                    result.toDay = day2;
+                    result.month = monthIdx + 1;
+                    result.year = yearVal;
+                    result.datePrecision = 'full';
+                    result.monthKnown = true;
+                    result.yearKnown = !!yearMatch;
+                    result.source = 'explicit';
+                    result.confidence = 0.95;
+                    if (!result.reason) {
+                        const afterMonth = clean.replace(daysRangeMatch[0], '').replace(monthMatch[0], '').replace(/\b20\d{2}\b/, '').replace(/[\.\,\;\!]+$/, '').trim();
+                        const cleanAfter = afterMonth.replace(/^(?:for|due to|because|reason:?)\s*/i, '').replace(/[\.\,\;\!]+$/, '').trim();
+                        if (cleanAfter && !/^(hostel\s+)?leave$/i.test(cleanAfter)) {
+                            result.reason = cleanAfter;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // 5. Day numbers only (AMBIGUOUS): '9 to 10 personal', '9-10 personal', 'leave 9 to 10'
+    if (!result.fromDate) {
+        const dayOnlyMatch = clean.match(/(?:(?:leave|outpass)\s+)?(\d{1,2})(?:st|nd|rd|th)?\s*(?:to|till|until|\-|–)\s*(\d{1,2})(?:st|nd|rd|th)?(?:\s+(.+))?/i);
+        if (dayOnlyMatch) {
+            const day1 = parseInt(dayOnlyMatch[1], 10);
+            const day2 = parseInt(dayOnlyMatch[2], 10);
+            if (day1 >= 1 && day1 <= 31 && day2 >= 1 && day2 <= 31) {
+                result.fromDay = day1;
+                result.toDay = day2;
+                result.datePrecision = 'day';
+                result.monthKnown = false;
+                result.yearKnown = false;
+                result.source = 'explicit';
+                result.confidence = 0.7;
+                if (!result.reason && dayOnlyMatch[3]) {
+                    const trailingReason = dayOnlyMatch[3].replace(/^(?:for|due to|because|reason:?)\s*/i, '').replace(/[\.\,\;\!]+$/, '').trim();
+                    if (trailingReason && !/^(hostel\s+)?leave$/i.test(trailingReason)) {
+                        result.reason = trailingReason;
+                    }
+                }
+            }
+        }
+    }
+
+    // 6. Context-Aware Continuation: merge with drafted days from pendingAction
+    const pendingParams = context?.pendingAction?.params || context?.params;
+    if (pendingParams && pendingParams.fromDay && pendingParams.toDay && !result.fromDate) {
+        const monthWordRegex = /\b(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b/i;
+        const monthMatch = clean.match(monthWordRegex);
+        const mmYyyyMatch = clean.match(/(\d{1,2})[\/\-\.](\d{2,4})/);
+        if (monthMatch || mmYyyyMatch) {
+            let monthIdx = -1;
+            let yearVal = today.getFullYear();
+            if (monthMatch) {
+                const mName = monthMatch[1].toLowerCase();
+                monthIdx = MONTH_NAMES_MAP[mName] !== undefined ? MONTH_NAMES_MAP[mName] : -1;
+                const yearMatch = clean.match(/\b(20\d{2})\b/);
+                if (yearMatch) yearVal = parseInt(yearMatch[1], 10);
+            } else if (mmYyyyMatch) {
+                monthIdx = parseInt(mmYyyyMatch[1], 10) - 1;
+                yearVal = parseInt(mmYyyyMatch[2], 10);
+                if (yearVal < 100) yearVal += 2000;
+            }
+            if (monthIdx >= 0) {
+                result.fromDate = new Date(yearVal, monthIdx, pendingParams.fromDay, 12, 0, 0);
+                result.toDate = new Date(yearVal, monthIdx, pendingParams.toDay, 12, 0, 0);
+                result.fromDay = pendingParams.fromDay;
+                result.toDay = pendingParams.toDay;
+                result.month = monthIdx + 1;
+                result.year = yearVal;
+                result.reason = pendingParams.reason || result.reason;
+                result.datePrecision = 'full';
+                result.monthKnown = true;
+                result.yearKnown = true;
+                result.source = 'context';
+                result.confidence = 0.95;
+            }
+        }
+    }
+
+    // 7. Validate resolved dates
+    if (result.fromDate && result.toDate) {
+        if (result.toDate < result.fromDate) {
+            result.isInvalidRange = true;
+        }
+        if (result.toDate < todayStart || result.fromDate < todayStart) {
+            result.isPast = true;
+        }
+    }
+
+    // 8. Determine Clarification Needs
+    if (result.datePrecision === 'day' && (!result.monthKnown || !result.yearKnown)) {
+        result.clarificationNeeded = true;
+        const reasonStr = result.reason ? `, with '${result.reason}' as the reason` : '';
+        result.clarificationPrompt = `Got it — leave from the ${result.fromDay}th to the ${result.toDay}th${reasonStr}. Which month and year should I use?\n\nPlease provide the dates in DD/MM/YYYY format, for example:\n09/09/2026 to 10/09/2026.`;
+    }
+
+    return result;
 };
 
 const TOOL_DEFINITIONS = {
@@ -1557,56 +1803,304 @@ const TOOL_DEFINITIONS = {
     },
 
     getNavigationRoute: async (params, userContext) => {
-        const { originQuery, destinationQuery } = params;
-        const { calculateCampusRoute } = require('./campusNavigationService');
+        const { originQuery, destinationQuery, userLocation } = params;
+        const { calculateCampusRoute, isInsideParulCampus } = require('./campusNavigationService');
 
-        const destRegex = new RegExp(destinationQuery || '', 'i');
-        const destLoc = await CampusLocation.findOne({
-            verificationStatus: 'Approved',
-            $or: [{ name: destRegex }, { aliases: destRegex }, { roomNumbers: destRegex }]
-        }).lean();
+        // Helper to normalize and resolve authoritative campus location
+        const resolveCampusDestination = async (query) => {
+            if (!query || typeof query !== 'string') return { status: 'MISSING' };
+            let clean = query.trim();
+            clean = clean.replace(/^(?:the|my|from|to|towards)\s+/i, '');
+            // Only strip article 'a ' or 'an ' if NOT a single letter building/block like 'A Block'
+            if (!/^a(?:\s*[-_ ]\s*block|\s*[-_])/i.test(clean)) {
+                clean = clean.replace(/^(?:an\s+|a\s+)(?=[a-z]{2,})/i, '');
+            }
+            clean = clean.replace(/[\s,;:!?.'"()]+$/g, '').trim();
 
-        if (!destLoc) {
+            if (!clean) return { status: 'MISSING' };
+
+            // Check if current location
+            if (/^(my\s+(?:current\s+)?location|current\s+location|here|my\s+position|where\s+i\s+am)$/i.test(clean)) {
+                return { status: 'CURRENT_LOCATION' };
+            }
+
+            // Normalize search query variations (e.g., "L Block" -> "L-BLOCK", "A Block" -> "A")
+            const normalizedClean = clean.replace(/[-_]+/g, ' ').trim();
+
+            // Fetch approved, non-archived official campus locations
+            const approvedLocations = await CampusLocation.find({
+                verificationStatus: 'Approved',
+                isArchived: { $ne: true }
+            }).lean();
+
+            // Special Student Context Resolution: "my hostel" or "hostel"
+            if (/^(?:my\s+)?hostel$/i.test(clean) && userContext.role === 'student') {
+                let assignedHostelName = userContext.hostelName;
+                if (!assignedHostelName && userContext.userId) {
+                    const studentUser = await User.findById(userContext.userId).select('hostelName isHostelite').lean();
+                    assignedHostelName = studentUser?.hostelName;
+                }
+                if (assignedHostelName) {
+                    const matchedHostelLoc = approvedLocations.find(l => {
+                        const locName = (l.name || '').toLowerCase();
+                        const aliases = (l.aliases || []).map(a => a.toLowerCase());
+                        const hLower = assignedHostelName.toLowerCase();
+                        return locName.includes(hLower) || aliases.some(a => a.includes(hLower));
+                    });
+                    if (matchedHostelLoc) {
+                        return { status: 'MATCH', location: matchedHostelLoc };
+                    }
+                }
+            }
+
+            // Special Canonical Resolution: "library" or "the library" -> Central Library
+            if (/^(?:the\s+)?library$/i.test(clean)) {
+                const centralLib = approvedLocations.find(l => /central\s+library/i.test(l.name) || (l.aliases || []).some(a => /central\s+library/i.test(a)));
+                if (centralLib) {
+                    return { status: 'MATCH', location: centralLib };
+                }
+            }
+
+            // Special Canonical Resolution: "cafeteria", "canteen", or "food court"
+            if (/^(?:the\s+)?(?:cafeteria|canteen|food\s*court)$/i.test(clean)) {
+                const foodCourt = approvedLocations.find(l => /food\s*court|canteen/i.test(l.name) || (l.aliases || []).some(a => /cafeteria|canteen|food\s*court/i.test(a)));
+                if (foodCourt) {
+                    return { status: 'MATCH', location: foodCourt };
+                }
+            }
+
+            // 1. Exact match by name, code, or alias
+            const exactMatch = approvedLocations.find(loc => {
+                const locName = (loc.name || '').toLowerCase();
+                const locCode = (loc.code || '').toLowerCase();
+                const locAliases = (loc.aliases || []).map(a => a.toLowerCase());
+                const cleanLower = clean.toLowerCase();
+
+                return locName === cleanLower ||
+                    locCode === cleanLower ||
+                    locAliases.includes(cleanLower) ||
+                    locName === normalizedClean.toLowerCase();
+            });
+
+            // Detect broad ambiguity only if not resolved above
+            const isBroadGeneric = /^(gate)$/i.test(clean);
+            if (isBroadGeneric) {
+                const genericMatches = approvedLocations.filter(loc => {
+                    const locName = (loc.name || '').toLowerCase();
+                    const locCat = (loc.category || '').toLowerCase();
+                    const locAliases = (loc.aliases || []).map(a => a.toLowerCase());
+                    const qLower = clean.toLowerCase();
+                    return locName.includes(qLower) || locCat.includes(qLower) || locAliases.some(a => a.includes(qLower));
+                });
+                if (genericMatches.length > 1) {
+                    return { status: 'AMBIGUOUS', choices: genericMatches.map(m => m.name) };
+                }
+            }
+
+            if (exactMatch) {
+                return { status: 'MATCH', location: exactMatch };
+            }
+
+            // 2. Specific block pattern matching (e.g., "l block", "a block", "d block", "n block", or single letters "L", "D", "A", "N")
+            let blockLetter = null;
+            const blockMatch = clean.match(/\b([A-Za-z0-9]+)\s*[-_ ]*\s*block\b/i) || clean.match(/\bblock\s*[-_ ]*\s*([A-Za-z0-9]+)\b/i);
+            if (blockMatch) {
+                blockLetter = blockMatch[1].toUpperCase();
+            } else if (/^[A-Za-z]$/i.test(clean)) {
+                blockLetter = clean.toUpperCase();
+            }
+
+            if (blockLetter) {
+                const matchedByBlock = approvedLocations.filter(loc => {
+                    const code = (loc.code || '').toUpperCase().replace(/[-_ ]+/g, '');
+                    const rawCode = (loc.code || '').toUpperCase().trim();
+                    const name = (loc.name || '').toUpperCase().replace(/[-_ ]+/g, '');
+                    const aliases = (loc.aliases || []).map(a => a.toUpperCase().replace(/[-_ ]+/g, ''));
+                    const targetToken = `${blockLetter}BLOCK`;
+                    const singleLetter = blockLetter;
+
+                    return code === targetToken || rawCode === singleLetter || code === `PIT${blockLetter}` ||
+                        name === `${blockLetter}BLOCK` || name === `BLOCK${blockLetter}` ||
+                        name.includes(`${blockLetter}BLOCK`) || name.includes(`BLOCK${blockLetter}`) ||
+                        aliases.includes(targetToken) || aliases.includes(`BLOCK${blockLetter}`) ||
+                        aliases.includes(`PIT${blockLetter}`) || (loc.aliases || []).some(a => a.toUpperCase().trim() === singleLetter);
+                });
+
+                if (matchedByBlock.length === 1) {
+                    return { status: 'MATCH', location: matchedByBlock[0] };
+                } else if (matchedByBlock.length > 1) {
+                    const exactCodeMatch = matchedByBlock.find(l => (l.code || '').toUpperCase().trim() === blockLetter || (l.code || '').toUpperCase().replace(/[-_ ]+/g, '') === `${blockLetter}BLOCK`);
+                    if (exactCodeMatch) {
+                        return { status: 'MATCH', location: exactCodeMatch };
+                    }
+                    const pitMatch = matchedByBlock.find(l => (l.code || '').toUpperCase().includes(`PIT-${blockLetter}`) || (l.name || '').toUpperCase().includes(`PIT - BLOCK ${blockLetter}`));
+                    if (pitMatch) {
+                        return { status: 'MATCH', location: pitMatch };
+                    }
+                    return { status: 'MATCH', location: matchedByBlock[0] };
+                }
+            }
+
+            // 3. Typo and alias handling (e.g. Cy Raman -> Cv Raman Building)
+            if (/cy\s*raman/i.test(clean) || /cv\s*raman/i.test(clean) || /raman/i.test(clean)) {
+                const raman = approvedLocations.find(l => /raman/i.test(l.name) || (l.aliases || []).some(a => /raman/i.test(a)));
+                if (raman) return { status: 'MATCH', location: raman };
+            }
+
+            // 4. Fuzzy & substring candidate search
+            const cleanRegex = new RegExp(clean.replace(/[-_]/g, '[-_ ]?'), 'i');
+            const candidates = approvedLocations.filter(loc => {
+                return cleanRegex.test(loc.name) ||
+                    cleanRegex.test(loc.code || '') ||
+                    cleanRegex.test(loc.category || '') ||
+                    cleanRegex.test(loc.buildingName || '') ||
+                    (loc.aliases || []).some(a => cleanRegex.test(a)) ||
+                    (loc.roomNumbers || []).some(r => cleanRegex.test(r));
+            });
+
+            // Ambiguity check
+            if (candidates.length > 1) {
+                const nameMatches = candidates.filter(c => cleanRegex.test(c.name));
+                if (nameMatches.length === 1) {
+                    return { status: 'MATCH', location: nameMatches[0] };
+                }
+                return { status: 'AMBIGUOUS', choices: candidates.map(c => c.name) };
+            }
+
+            if (candidates.length === 1) {
+                return { status: 'MATCH', location: candidates[0] };
+            }
+
+            return { status: 'NOT_FOUND', notFoundName: clean };
+        };
+
+        // Resolve destination
+        const destResolution = await resolveCampusDestination(destinationQuery);
+
+        if (destResolution.status === 'NOT_FOUND') {
             return {
                 found: false,
-                message: `Could not find verified destination "${destinationQuery}" on Parul University Main Campus.`
+                notFound: true,
+                notFoundName: destResolution.notFoundName,
+                message: `I couldn't find an official campus location named "${destResolution.notFoundName}". Please check the name or open Campus Map to browse approved locations.`
             };
         }
 
-        // When no origin is specified we do NOT fabricate a campus coordinate.
-        // The user's real GPS (or a selected verified location) must be the start point.
-        if (!originQuery) {
-            return {
-                found: true,
-                hasOrigin: false,
-                destination: {
-                    name: destLoc.name,
-                    category: destLoc.category,
-                    buildingName: destLoc.buildingName,
-                    floor: destLoc.floor,
-                    coordinates: { latitude: destLoc.latitude, longitude: destLoc.longitude }
-                },
-                message: `To get walking directions to "${destLoc.name}", tell me your starting point or use your device's current GPS location on the Campus Map.`
-            };
-        }
-
-        const originLoc = await CampusLocation.findOne({
-            verificationStatus: 'Approved',
-            $or: [{ name: new RegExp(originQuery, 'i') }, { aliases: new RegExp(originQuery, 'i') }]
-        }).lean();
-
-        if (!originLoc) {
+        if (destResolution.status === 'AMBIGUOUS') {
+            const listStr = destResolution.choices.slice(0, 3).join(' or ');
             return {
                 found: false,
-                message: `Could not find verified starting location "${originQuery}" on Parul University Main Campus.`
+                ambiguous: true,
+                choices: destResolution.choices,
+                message: `I found multiple matching locations (${destResolution.choices.join(', ')}). Did you mean ${listStr}?`
             };
         }
 
+        if (destResolution.status !== 'MATCH') {
+            return {
+                found: false,
+                message: 'Please provide a valid campus destination.'
+            };
+        }
+
+        const destLoc = destResolution.location;
+
+        // Resolve origin
+        const isCurrentOrigin = !originQuery || /^(my\s+(?:current\s+)?location|current\s+location|here|my\s+position)$/i.test((originQuery || '').trim());
+        let originLoc = null;
+
+        if (isCurrentOrigin) {
+            // User current location
+            if (userLocation && typeof userLocation.latitude === 'number' && typeof userLocation.longitude === 'number') {
+                originLoc = {
+                    name: isInsideParulCampus(userLocation.latitude, userLocation.longitude)
+                        ? 'My Location (On Campus)'
+                        : 'My Location (Off Campus)',
+                    latitude: userLocation.latitude,
+                    longitude: userLocation.longitude,
+                    accuracy: userLocation.accuracy || null,
+                    isInsideCampus: isInsideParulCampus(userLocation.latitude, userLocation.longitude)
+                };
+            } else {
+                return {
+                    found: true,
+                    hasOrigin: false,
+                    useCurrentLocationPrompt: true,
+                    destination: {
+                        id: destLoc._id,
+                        name: destLoc.name,
+                        code: destLoc.code,
+                        category: destLoc.category,
+                        buildingName: destLoc.buildingName,
+                        floor: destLoc.floor,
+                        coordinates: { latitude: destLoc.latitude, longitude: destLoc.longitude }
+                    },
+                    message: `To show walking directions to **${destLoc.name}**, please allow your device's current location or choose a campus starting point.`
+                };
+            }
+        } else {
+            const originResolution = await resolveCampusDestination(originQuery);
+
+            if (originResolution.status === 'NOT_FOUND') {
+                return {
+                    found: false,
+                    notFound: true,
+                    notFoundName: originResolution.notFoundName,
+                    message: `I couldn't find an official campus location named "${originResolution.notFoundName}" for your starting point. Please check the name or open Campus Map to browse approved locations.`
+                };
+            }
+
+            if (originResolution.status === 'AMBIGUOUS') {
+                const listStr = originResolution.choices.slice(0, 3).join(' or ');
+                return {
+                    found: false,
+                    ambiguous: true,
+                    choices: originResolution.choices,
+                    message: `I found multiple locations for starting point (${originResolution.choices.join(', ')}). Did you mean ${listStr}?`
+                };
+            }
+
+            originLoc = originResolution.location;
+        }
+
+        // Calculate campus walking route
         const route = await calculateCampusRoute(originLoc, destLoc);
+
+        // Structured navigation state for frontend map sync
+        const navigationRoute = {
+            origin: {
+                id: originLoc._id || null,
+                name: originLoc.name,
+                latitude: originLoc.latitude,
+                longitude: originLoc.longitude,
+                isInsideCampus: originLoc.isInsideCampus
+            },
+            destination: {
+                id: destLoc._id,
+                name: destLoc.name,
+                code: destLoc.code,
+                category: destLoc.category,
+                latitude: destLoc.latitude,
+                longitude: destLoc.longitude,
+                buildingName: destLoc.buildingName,
+                floor: destLoc.floor
+            },
+            mode: 'walking',
+            distanceMeters: route.distanceMeters,
+            distanceText: route.distanceText,
+            walkingMinutes: route.walkingMinutes,
+            walkingTimeText: route.walkingTimeText,
+            pathCoordinates: route.pathCoordinates,
+            steps: route.steps,
+            geofenceStatus: route.geofenceStatus,
+            source: 'ai'
+        };
+
         return {
             found: true,
             hasOrigin: true,
-            route
+            route,
+            navigationRoute
         };
     },
 
@@ -1691,14 +2185,19 @@ const TOOL_DEFINITIONS = {
             };
         }
 
-        // Step 3: Validate dates using parseUniHubDate
+        // Step 3: Validate dates using parseUniHubDate and check against past dates
         const from = parseUniHubDate(fromDate);
         const to = parseUniHubDate(toDate);
         if (!from || !to || isNaN(from.getTime()) || isNaN(to.getTime())) {
-            return { isComplete: false, error: 'Invalid date format. Please use valid dates like "1/09/2026", "1 September 2026", or "2026-09-01".' };
+            return { isComplete: false, error: 'Invalid date format. Please use valid dates like "09/09/2026 to 10/09/2026" or "9 to 10 September 2026".' };
         }
         if (to < from) {
-            return { isComplete: false, error: 'End date cannot be before start date.' };
+            return { isComplete: false, error: 'The start date cannot be after the end date. Please check your dates and try again.' };
+        }
+        const todayStart = new Date();
+        todayStart.setHours(0, 0, 0, 0);
+        if (to < todayStart || from < todayStart) {
+            return { isComplete: false, error: 'Those dates have already passed. Please provide a future leave period.' };
         }
 
         const leaveType = type === 'Outpass' ? 'Outpass' : 'Leave';
@@ -2984,7 +3483,7 @@ const TOOL_DEFINITIONS = {
                 if (rec.status === 'Present') totalAttended++;
             }
         });
-        const subjectAttendancePct = totalHeld > 0 ? Number(((totalAttended / totalHeld) * 100).toFixed(1)) : 81.5;
+        const subjectAttendancePct = totalHeld > 0 ? Number(((totalAttended / totalHeld) * 100).toFixed(1)) : null;
 
         // 3. Query study materials
         const notes = await Note.find({
@@ -2995,19 +3494,43 @@ const TOOL_DEFINITIONS = {
             ]
         }).limit(3).lean();
 
+        // 4. Query student's existing marks/results for this subject if available
+        let subjectMarks = null;
+        const resultDoc = await Result.findOne({
+            student: studentId,
+            $or: [
+                { 'subjects.subjectName': { $regex: new RegExp(nextExam.subject.split(' ')[0], 'i') } },
+                { 'subjects.subject': { $regex: new RegExp(nextExam.subject.split(' ')[0], 'i') } }
+            ]
+        }).lean();
+        if (resultDoc && resultDoc.subjects) {
+            const subjMark = resultDoc.subjects.find(s => new RegExp(nextExam.subject.split(' ')[0], 'i').test(s.subjectName || s.subject || ''));
+            if (subjMark) {
+                subjectMarks = `${subjMark.marksObtained || subjMark.internalMarks || subjMark.totalMarks || 'Graded'} (${subjMark.grade || 'Recorded'})`;
+            }
+        }
+
+        const attendanceDisplay = totalHeld > 0
+            ? `${subjectAttendancePct}% (${totalAttended}/${totalHeld} lectures attended)`
+            : 'No lectures recorded yet for this subject';
+        const attendanceStatus = totalHeld > 0
+            ? (subjectAttendancePct >= 75 ? 'Optimal' : 'Low Attendance Alert (< 75%)')
+            : 'No Recorded Lectures';
+
         return {
             subject: nextExam.subject,
             examDate: formatDateDisplay(new Date(nextExam.examDate)),
             daysRemaining,
-            subjectAttendance: `${subjectAttendancePct}% (${totalAttended}/${totalHeld} lectures attended)`,
-            attendanceStatus: subjectAttendancePct >= 75 ? 'Optimal' : 'Low Attendance Alert',
+            subjectAttendance: attendanceDisplay,
+            attendanceStatus,
+            subjectMarks: subjectMarks || null,
             recommendedNotes: notes.map(n => ({ title: n.title, subject: n.subject })),
             suggestedTimeline: [
                 { day: 'Days 1-2', focus: 'Core Concepts, Definitions, and Lecture Notes Revision' },
                 { day: 'Days 3-4', focus: 'Past Year Exam Questions & Problem Sets' },
                 { day: 'Days 5-6', focus: 'Formula Cheat Sheet & Timed Practice Test' }
             ],
-            evidence: `Composed across verified Exam Schedule, ${totalHeld} recorded attendance sessions (${subjectAttendancePct}%), and ${notes.length} uploaded study guides.`
+            evidence: `Composed across verified Exam Schedule, ${totalHeld} recorded attendance sessions (${totalHeld > 0 ? `${subjectAttendancePct}%` : 'N/A'}), and ${notes.length} uploaded study guides.`
         };
     },
 
@@ -3628,5 +4151,6 @@ module.exports = {
     TOOL_DEFINITIONS,
     executeTool,
     parseUniHubDate,
-    formatDateDisplay
+    formatDateDisplay,
+    interpretLeaveDates
 };

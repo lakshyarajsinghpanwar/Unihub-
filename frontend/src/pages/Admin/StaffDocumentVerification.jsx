@@ -6,6 +6,7 @@ import {
     FaSearch, FaCheckCircle, FaTimesCircle, FaExclamationTriangle,
     FaEye, FaUserTie, FaChalkboardTeacher, FaClock
 } from 'react-icons/fa';
+import AdminPageHeader from '../../components/Admin/AdminPageHeader';
 
 const StaffDocumentVerification = () => {
     const [loading, setLoading] = useState(true);
@@ -93,16 +94,11 @@ const StaffDocumentVerification = () => {
             <ToastContainer />
 
             {/* Header */}
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-6">
-                <div>
-                    <h1 className="text-2xl md:text-3xl font-extrabold text-gray-900 flex items-center gap-3">
-                        <span>👔</span> Teaching & Non-Teaching Staff Document Verification
-                    </h1>
-                    <p className="text-gray-500 text-sm mt-1">
-                        Admin workspace for validating faculty and staff employment credentials, appointment letters, and qualification records.
-                    </p>
-                </div>
-            </div>
+            <AdminPageHeader
+                category="DOCUMENT COMPLIANCE"
+                title="Staff Document Verification"
+                subtitle="Admin workspace for validating faculty and staff employment credentials, appointment letters, and qualification records."
+            />
 
             {/* Filters */}
             <div className="bg-white rounded-2xl p-4 shadow-sm border border-gray-200 mb-6 flex flex-col md:flex-row gap-4 justify-between items-center">

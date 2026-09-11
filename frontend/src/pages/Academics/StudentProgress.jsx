@@ -11,10 +11,10 @@ import {
 const API = 'http://localhost:5001/api/academic';
 
 const statusConfig = {
-    'Excellent':         { bg: 'bg-emerald-50',   text: 'text-emerald-700',  dot: 'bg-emerald-500',  border: 'border-emerald-100' },
-    'Good':              { bg: 'bg-blue-50',       text: 'text-blue-700',     dot: 'bg-blue-500',     border: 'border-blue-100' },
-    'Average':           { bg: 'bg-amber-50',      text: 'text-amber-700',    dot: 'bg-amber-500',    border: 'border-amber-100' },
-    'Needs Improvement': { bg: 'bg-rose-50',       text: 'text-rose-700',     dot: 'bg-rose-500',     border: 'border-rose-100' },
+    'Excellent':         { bg: 'bg-emerald-50',   text: 'text-emerald-700',  dot: 'bg-emerald-500',  border: 'border-emerald-200' },
+    'Good':              { bg: 'bg-blue-50',       text: 'text-blue-700',     dot: 'bg-blue-500',     border: 'border-blue-200' },
+    'Average':           { bg: 'bg-amber-50',      text: 'text-amber-700',    dot: 'bg-amber-500',    border: 'border-amber-200' },
+    'Needs Improvement': { bg: 'bg-rose-50',       text: 'text-rose-700',     dot: 'bg-rose-500',     border: 'border-rose-200' },
 };
 
 const attendanceColor = (pct) => {
@@ -32,31 +32,22 @@ const attendanceBg = (pct) => {
 };
 
 const assignmentStatusConfig = {
-    'Evaluated':      { bg: 'bg-emerald-50', text: 'text-emerald-700', border: 'border-emerald-100' },
-    'Submitted':      { bg: 'bg-blue-50',    text: 'text-blue-700',    border: 'border-blue-100'    },
-    'Pending':        { bg: 'bg-rose-50',    text: 'text-rose-700',    border: 'border-rose-100'    },
-    'No Assignment':  { bg: 'bg-gray-50',    text: 'text-gray-400',    border: 'border-gray-100'    },
+    'Evaluated':      { bg: 'bg-emerald-50', text: 'text-emerald-700', border: 'border-emerald-200' },
+    'Submitted':      { bg: 'bg-blue-50',    text: 'text-blue-700',    border: 'border-blue-200'    },
+    'Pending':        { bg: 'bg-rose-50',    text: 'text-rose-700',    border: 'border-rose-200'    },
+    'No Assignment':  { bg: 'bg-gray-50',    text: 'text-gray-400',    border: 'border-gray-200'    },
 };
 
 const labStatusConfig = {
-    'Checked':   { bg: 'bg-emerald-50', text: 'text-emerald-700', border: 'border-emerald-100' },
-    'Unchecked': { bg: 'bg-amber-50',   text: 'text-amber-700',   border: 'border-amber-100'   },
-    'N/A':       { bg: 'bg-gray-50',    text: 'text-gray-400',    border: 'border-gray-100'    },
-};
-
-const Pill = ({ label, config }) => {
-    const c = config?.[label] || { bg: 'bg-gray-50', text: 'text-gray-400', border: 'border-gray-100' };
-    return (
-        <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider border ${c.bg} ${c.text} ${c.border}`}>
-            {label}
-        </span>
-    );
+    'Checked':   { bg: 'bg-emerald-50', text: 'text-emerald-700', border: 'border-emerald-200' },
+    'Unchecked': { bg: 'bg-amber-50',   text: 'text-amber-700',   border: 'border-amber-200'   },
+    'N/A':       { bg: 'bg-gray-50',    text: 'text-gray-400',    border: 'border-gray-200'    },
 };
 
 const StatusBadge = ({ status }) => {
     const c = statusConfig[status] || statusConfig['Needs Improvement'];
     return (
-        <span className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-[11px] font-bold border ${c.bg} ${c.text} ${c.border}`}>
+        <span className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${c.bg} ${c.text} ${c.border}`}>
             <span className={`w-1.5 h-1.5 rounded-full ${c.dot}`} />
             {status}
         </span>
@@ -65,10 +56,10 @@ const StatusBadge = ({ status }) => {
 
 const Avatar = ({ name, size = 'md' }) => {
     const initials = (name || '?').split(' ').map(n => n[0]).slice(0, 2).join('').toUpperCase();
-    const sizes = { sm: 'w-8 h-8 text-xs', md: 'w-10 h-10 text-sm', lg: 'w-16 h-16 text-xl' };
+    const sizes = { sm: 'w-8 h-8 text-xs', md: 'w-9 h-9 text-xs', lg: 'w-12 h-12 text-base' };
     const sizeClass = sizes[size] || sizes.md;
     return (
-        <div className={`${sizeClass} rounded-full bg-gradient-to-br from-emerald-500 to-emerald-700 flex items-center justify-center text-white font-bold shadow-sm flex-shrink-0`}>
+        <div className={`${sizeClass} rounded-full bg-gradient-to-br from-indigo-600 to-blue-700 flex items-center justify-center text-white font-bold shadow-xs shrink-0`}>
             {initials}
         </div>
     );
@@ -109,11 +100,11 @@ const exportToHTML = (rows) => {
 
     const html = `<html><head><title>Student Progress</title><style>
         body{font-family:Arial,sans-serif;padding:20px}
-        h1{color:#059669}table{width:100%;border-collapse:collapse;font-size:12px}
+        h1{color:#4f46e5}table{width:100%;border-collapse:collapse;font-size:12px}
         th,td{border:1px solid #e5e7eb;padding:8px 12px;text-align:left}
         th{background:#f9fafb;font-weight:700}tr:nth-child(even){background:#f9fafb}
     </style></head><body>
-    <h1>Student Progress Report</h1>
+    <h1>Student Academic Progress Report</h1>
     <p>Generated: ${new Date().toLocaleString('en-IN')}</p>
     <table><thead><tr>
         <th>Roll</th><th>Enrollment</th><th>Name</th><th>Division</th><th>Sem</th>
@@ -133,7 +124,6 @@ const TABS = [
     { key: 'assignments', label: 'Assignments', icon: FaClipboardList },
     { key: 'attendance', label: 'Attendance', icon: FaCalendarCheck },
     { key: 'personal', label: 'Personal Information', icon: FaUser },
-    { key: 'timeline', label: 'Activity Timeline', icon: FaClock },
 ];
 
 const StudentProgress = () => {
@@ -141,7 +131,6 @@ const StudentProgress = () => {
     const config = { headers: { Authorization: `Bearer ${token}` } };
 
     const [rows, setRows] = useState([]);
-    const [combos, setCombos] = useState([]);
     const [students, setStudents] = useState([]);
     const [loading, setLoading] = useState(true);
 
@@ -151,7 +140,6 @@ const StudentProgress = () => {
     const [filterSubject, setFilterSubject] = useState('');
     const [filterStatus, setFilterStatus] = useState('');
     const [filterAttendanceMin, setFilterAttendanceMin] = useState('');
-    const [filterAttendanceMax, setFilterAttendanceMax] = useState('');
     const [filterAssignmentStatus, setFilterAssignmentStatus] = useState('');
 
     const [selectedRow, setSelectedRow] = useState(null);
@@ -166,10 +154,9 @@ const StudentProgress = () => {
                     axios.get(`${API}/faculty/students`, config)
                 ]);
                 setRows(progressRes.data.rows || []);
-                setCombos(progressRes.data.combos || []);
                 setStudents(studentsRes.data.students || []);
             } catch (err) {
-                toast.error('Failed to load student data');
+                toast.error('Failed to load student progress data');
             } finally {
                 setLoading(false);
             }
@@ -239,7 +226,6 @@ const StudentProgress = () => {
             (g.enrollmentNo || '').toLowerCase().includes(term);
 
         const matchAttendanceMin = !filterAttendanceMin || g.attendancePct >= Number(filterAttendanceMin);
-        const matchAttendanceMax = !filterAttendanceMax || g.attendancePct <= Number(filterAttendanceMax);
 
         const worstAssignment = g._details
             .filter(d => !d.isLab)
@@ -250,7 +236,7 @@ const StudentProgress = () => {
         const matchAssignment = !filterAssignmentStatus || worstAssignment === filterAssignmentStatus;
 
         return (
-            matchSearch && matchAttendanceMin && matchAttendanceMax && matchAssignment &&
+            matchSearch && matchAttendanceMin && matchAssignment &&
             (!filterSubject  || g.subjects.includes(filterSubject)) &&
             (!filterDivision || g.division  === filterDivision) &&
             (!filterSemester || String(g.semester) === filterSemester) &&
@@ -279,643 +265,469 @@ const StudentProgress = () => {
     const clearFilters = () => {
         setSearchTerm(''); setFilterDivision(''); setFilterSemester('');
         setFilterSubject(''); setFilterStatus('');
-        setFilterAttendanceMin(''); setFilterAttendanceMax('');
-        setFilterAssignmentStatus('');
+        setFilterAttendanceMin(''); setFilterAssignmentStatus('');
     };
 
-    const getWorstAssignment = (details) => {
-        return details.filter(d => !d.isLab).reduce((worst, d) => {
-            const rank = { 'Evaluated': 0, 'Submitted': 1, 'Pending': 2, 'No Assignment': 3 };
-            return (!worst || rank[d.assignmentStatus] > rank[worst]) ? d.assignmentStatus : worst;
-        }, null);
-    };
-
-    const hasActiveFilters = searchTerm || filterDivision || filterSemester || filterSubject || filterStatus || filterAttendanceMin || filterAttendanceMax || filterAssignmentStatus;
+    const hasActiveFilters = searchTerm || filterDivision || filterSemester || filterSubject || filterStatus || filterAttendanceMin || filterAssignmentStatus;
 
     if (loading) return (
-        <div className="p-6 md:p-8 max-w-[1400px] mx-auto min-h-screen">
-            <div className="mb-8 flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
-                <div>
-                    <div className="w-64 h-10 bg-gray-200 rounded-xl animate-pulse" />
-                    <div className="w-80 h-4 bg-gray-100 rounded-lg mt-3 animate-pulse" />
-                </div>
-                <div className="flex gap-2">
-                    <div className="w-28 h-10 bg-gray-200 rounded-xl animate-pulse" />
-                    <div className="w-28 h-10 bg-gray-200 rounded-xl animate-pulse" />
-                </div>
-            </div>
-            <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4 mb-8">
-                {[...Array(6)].map((_, i) => (
-                    <div key={i} className="bg-white rounded-2xl p-5 border border-gray-100 shadow-sm">
-                        <div className="w-16 h-3 bg-gray-100 rounded animate-pulse mb-3" />
-                        <div className="w-12 h-8 bg-gray-200 rounded animate-pulse mb-2" />
-                        <div className="w-full h-1.5 bg-gray-100 rounded-full animate-pulse" />
-                    </div>
-                ))}
-            </div>
-            <div className="bg-white rounded-3xl border border-gray-100 shadow-sm overflow-hidden">
-                <div className="px-6 py-4 border-b border-gray-50">
-                    <div className="w-40 h-4 bg-gray-100 rounded animate-pulse" />
-                </div>
-                {[...Array(5)].map((_, i) => (
-                    <div key={i} className="flex items-center gap-4 px-6 py-5 border-b border-gray-50">
-                        <div className="w-10 h-10 bg-gray-100 rounded-full animate-pulse flex-shrink-0" />
-                        <div className="flex-1 space-y-2">
-                            <div className="w-48 h-4 bg-gray-100 rounded animate-pulse" />
-                            <div className="w-24 h-3 bg-gray-50 rounded animate-pulse" />
-                        </div>
-                        <div className="w-16 h-4 bg-gray-50 rounded animate-pulse" />
-                        <div className="w-20 h-4 bg-gray-50 rounded animate-pulse" />
-                        <div className="w-20 h-6 bg-gray-100 rounded-full animate-pulse" />
-                        <div className="w-8 h-8 bg-gray-100 rounded-lg animate-pulse" />
-                    </div>
-                ))}
-            </div>
+        <div className="flex flex-col items-center justify-center min-h-[60vh] gap-4">
+            <div className="w-12 h-12 border-4 border-indigo-600 border-t-transparent rounded-full animate-spin" />
+            <p className="text-gray-400 font-bold text-xs uppercase tracking-wider animate-pulse">Loading Student Performance Data...</p>
         </div>
     );
 
     return (
         <div className="p-6 md:p-8 max-w-[1400px] mx-auto min-h-screen space-y-6">
-
-            <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
-                <div>
-                    <h1 className="text-3xl md:text-4xl font-black text-gray-900 flex items-center gap-3">
-                        <span className="p-3 bg-gradient-to-br from-emerald-600 to-emerald-500 rounded-2xl shadow-lg shadow-emerald-200">
-                            <FaChartLine className="text-white" size={22} />
-                        </span>
-                        Student Progress
-                    </h1>
-                    <p className="text-gray-400 mt-2 ml-1 font-medium text-sm">
-                        Monitor academic performance, attendance, assignments and student records.
-                    </p>
+            {/* Header */}
+            <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bg-white p-6 rounded-3xl border border-gray-100 shadow-sm">
+                <div className="flex items-center gap-3">
+                    <div className="w-12 h-12 rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center text-xl shadow-xs">
+                        <FaChartLine />
+                    </div>
+                    <div>
+                        <h1 className="text-2xl font-black text-gray-900">Student Academic Progress</h1>
+                        <p className="text-xs text-gray-500 font-medium mt-0.5">
+                            Monitor student attendance compliance, coursework evaluation, and overall academic status
+                        </p>
+                    </div>
                 </div>
+
                 {enrichedRows.length > 0 && (
-                    <div className="flex gap-2">
-                        <button onClick={() => exportToCSV(filtered)}
-                            className="flex items-center gap-2 px-4 py-2.5 bg-emerald-600 text-white rounded-xl font-bold text-xs hover:bg-emerald-700 transition-all shadow-sm shadow-emerald-200 hover:shadow-md">
+                    <div className="flex items-center gap-2.5 self-end sm:self-auto">
+                        <button
+                            onClick={() => exportToCSV(filtered)}
+                            className="inline-flex items-center gap-2 px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-bold text-xs transition-colors shadow-xs"
+                        >
                             <FaFileExcel size={13} /> Export CSV
                         </button>
-                        <button onClick={() => exportToHTML(filtered)}
-                            className="flex items-center gap-2 px-4 py-2.5 bg-rose-600 text-white rounded-xl font-bold text-xs hover:bg-rose-700 transition-all shadow-sm shadow-rose-200 hover:shadow-md">
-                            <FaFilePdf size={13} /> Export PDF
+                        <button
+                            onClick={() => exportToHTML(filtered)}
+                            className="inline-flex items-center gap-2 px-3.5 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-xl font-bold text-xs transition-colors shadow-xs"
+                        >
+                            <FaFilePdf size={13} /> Export Report
                         </button>
                     </div>
                 )}
             </div>
 
+            {/* KPI Summary Cards */}
             {enrichedRows.length > 0 && (
-                <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">
-                    {[
-                        { label: 'Total Students', value: stats.total, icon: FaUserGraduate, color: 'text-gray-900', bg: 'bg-white', border: 'border-gray-100', barColor: 'bg-gray-400', barPct: 100 },
-                        { label: 'Excellent', value: stats.excellent, icon: FaTrophy, color: 'text-emerald-700', bg: 'bg-emerald-50', border: 'border-emerald-100', barColor: 'bg-emerald-500', barPct: stats.total ? (stats.excellent / stats.total) * 100 : 0 },
-                        { label: 'Good', value: stats.good, icon: FaStar, color: 'text-blue-700', bg: 'bg-blue-50', border: 'border-blue-100', barColor: 'bg-blue-500', barPct: stats.total ? (stats.good / stats.total) * 100 : 0 },
-                        { label: 'Needs Improvement', value: stats.needsHelp, icon: FaExclamationTriangle, color: 'text-rose-700', bg: 'bg-rose-50', border: 'border-rose-100', barColor: 'bg-rose-500', barPct: stats.total ? (stats.needsHelp / stats.total) * 100 : 0 },
-                        { label: 'Avg Attendance', value: `${stats.avgAttendance}%`, icon: FaPercentage, color: attendanceColor(stats.avgAttendance), bg: 'bg-blue-50', border: 'border-blue-100', barColor: attendanceBg(stats.avgAttendance), barPct: stats.avgAttendance },
-                        { label: 'Assignment Completion', value: `${stats.avgAssignmentCompletion}%`, icon: FaClipboardList, color: stats.avgAssignmentCompletion >= 70 ? 'text-emerald-700' : stats.avgAssignmentCompletion >= 50 ? 'text-amber-700' : 'text-rose-700', bg: 'bg-amber-50', border: 'border-amber-100', barColor: stats.avgAssignmentCompletion >= 70 ? 'bg-emerald-500' : stats.avgAssignmentCompletion >= 50 ? 'bg-amber-500' : 'bg-rose-500', barPct: stats.avgAssignmentCompletion },
-                    ].map(stat => {
-                        const Icon = stat.icon;
-                        return (
-                            <div key={stat.label} className={`${stat.bg} rounded-2xl p-5 border ${stat.border} shadow-sm hover:shadow-md transition-shadow`}>
-                                <div className="flex items-center justify-between mb-3">
-                                    <p className="text-[10px] font-bold text-gray-400 uppercase tracking-wider">{stat.label}</p>
-                                    <Icon className="text-gray-300" size={16} />
-                                </div>
-                                <p className={`text-2xl font-black ${stat.color}`}>{stat.value}</p>
-                                <div className="mt-3 w-full h-1.5 bg-gray-100 rounded-full overflow-hidden">
-                                    <div className={`h-full rounded-full ${stat.barColor} transition-all duration-500`} style={{ width: `${Math.min(stat.barPct, 100)}%` }} />
-                                </div>
-                            </div>
-                        );
-                    })}
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+                    <div className="bg-white p-4 rounded-2xl border border-gray-100 shadow-xs">
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-gray-400 block">Total Students</span>
+                        <span className="text-xl font-black text-gray-900 mt-1 block">{stats.total}</span>
+                    </div>
+                    <div className="bg-white p-4 rounded-2xl border border-gray-100 shadow-xs">
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-600 block">Excellent Standing</span>
+                        <span className="text-xl font-black text-emerald-600 mt-1 block">{stats.excellent}</span>
+                    </div>
+                    <div className="bg-white p-4 rounded-2xl border border-gray-100 shadow-xs">
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-blue-600 block">Good Standing</span>
+                        <span className="text-xl font-black text-blue-600 mt-1 block">{stats.good}</span>
+                    </div>
+                    <div className="bg-white p-4 rounded-2xl border border-gray-100 shadow-xs">
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-rose-600 block">Needs Attention</span>
+                        <span className="text-xl font-black text-rose-600 mt-1 block">{stats.needsHelp}</span>
+                    </div>
+                    <div className="bg-white p-4 rounded-2xl border border-gray-100 shadow-xs">
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-indigo-600 block">Avg Attendance</span>
+                        <span className={`text-xl font-black mt-1 block ${attendanceColor(stats.avgAttendance)}`}>
+                            {stats.avgAttendance}%
+                        </span>
+                    </div>
+                    <div className="bg-white p-4 rounded-2xl border border-gray-100 shadow-xs">
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-amber-600 block">Assignments Done</span>
+                        <span className="text-xl font-black text-gray-900 mt-1 block">{stats.avgAssignmentCompletion}%</span>
+                    </div>
                 </div>
             )}
 
-            <div className="bg-white rounded-2xl p-5 shadow-sm border border-gray-100">
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-8 gap-3">
-                    <div className="relative xl:col-span-2">
-                        <FaSearch className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-300" size={12} />
-                        <input type="text" value={searchTerm} onChange={e => setSearchTerm(e.target.value)}
-                            placeholder="Search name, roll, enrollment..."
-                            className="w-full pl-9 pr-3 py-2.5 bg-gray-50 rounded-xl text-sm font-medium outline-none focus:ring-2 focus:ring-emerald-500 ring-1 ring-gray-100 transition" />
-                    </div>
-                    <select value={filterDivision} onChange={e => setFilterDivision(e.target.value)}
-                        className="px-3 py-2.5 bg-gray-50 rounded-xl text-sm font-bold ring-1 ring-gray-100 outline-none focus:ring-2 focus:ring-emerald-500 transition">
+            {/* Filter Bar */}
+            <div className="bg-white p-4 rounded-2xl border border-gray-100 shadow-sm flex flex-col md:flex-row gap-3">
+                <div className="relative flex-1">
+                    <FaSearch className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400 text-xs pointer-events-none" />
+                    <input
+                        type="text"
+                        value={searchTerm}
+                        onChange={e => setSearchTerm(e.target.value)}
+                        placeholder="Search student name, roll number, or enrollment..."
+                        className="w-full pl-9 pr-8 py-2 bg-gray-50 border border-gray-200 rounded-xl text-xs font-semibold text-gray-800 placeholder:text-gray-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
+                    />
+                    {searchTerm && (
+                        <button onClick={() => setSearchTerm('')} className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600">
+                            <FaTimes size={12} />
+                        </button>
+                    )}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2.5">
+                    <select
+                        value={filterDivision}
+                        onChange={e => setFilterDivision(e.target.value)}
+                        className="bg-gray-50 border border-gray-200 text-gray-700 text-xs font-bold rounded-xl px-3 py-2 outline-none focus:ring-2 focus:ring-indigo-500/20 cursor-pointer"
+                    >
                         <option value="">Division</option>
                         {uniqueDivisions.map(d => <option key={d} value={d}>{d}</option>)}
                     </select>
-                    <select value={filterSemester} onChange={e => setFilterSemester(e.target.value)}
-                        className="px-3 py-2.5 bg-gray-50 rounded-xl text-sm font-bold ring-1 ring-gray-100 outline-none focus:ring-2 focus:ring-emerald-500 transition">
+
+                    <select
+                        value={filterSemester}
+                        onChange={e => setFilterSemester(e.target.value)}
+                        className="bg-gray-50 border border-gray-200 text-gray-700 text-xs font-bold rounded-xl px-3 py-2 outline-none focus:ring-2 focus:ring-indigo-500/20 cursor-pointer"
+                    >
                         <option value="">Semester</option>
                         {uniqueSemesters.map(s => <option key={s} value={s}>Sem {s}</option>)}
                     </select>
-                    <select value={filterSubject} onChange={e => setFilterSubject(e.target.value)}
-                        className="px-3 py-2.5 bg-gray-50 rounded-xl text-sm font-bold ring-1 ring-gray-100 outline-none focus:ring-2 focus:ring-emerald-500 transition">
+
+                    <select
+                        value={filterSubject}
+                        onChange={e => setFilterSubject(e.target.value)}
+                        className="bg-gray-50 border border-gray-200 text-gray-700 text-xs font-bold rounded-xl px-3 py-2 outline-none focus:ring-2 focus:ring-indigo-500/20 cursor-pointer"
+                    >
                         <option value="">Subject</option>
                         {uniqueSubjects.map(s => <option key={s} value={s}>{s}</option>)}
                     </select>
-                    <select value={filterStatus} onChange={e => setFilterStatus(e.target.value)}
-                        className="px-3 py-2.5 bg-gray-50 rounded-xl text-sm font-bold ring-1 ring-gray-100 outline-none focus:ring-2 focus:ring-emerald-500 transition">
-                        <option value="">Status</option>
+
+                    <select
+                        value={filterStatus}
+                        onChange={e => setFilterStatus(e.target.value)}
+                        className="bg-gray-50 border border-gray-200 text-gray-700 text-xs font-bold rounded-xl px-3 py-2 outline-none focus:ring-2 focus:ring-indigo-500/20 cursor-pointer"
+                    >
+                        <option value="">Standing</option>
                         {['Excellent', 'Good', 'Average', 'Needs Improvement'].map(s => <option key={s} value={s}>{s}</option>)}
                     </select>
-                    <select value={filterAttendanceMin} onChange={e => setFilterAttendanceMin(e.target.value)}
-                        className="px-3 py-2.5 bg-gray-50 rounded-xl text-sm font-bold ring-1 ring-gray-100 outline-none focus:ring-2 focus:ring-emerald-500 transition">
-                        <option value="">Attend &ge;</option>
-                        {[0, 25, 50, 65, 75, 85].map(v => <option key={v} value={v}>{v}%</option>)}
+
+                    <select
+                        value={filterAttendanceMin}
+                        onChange={e => setFilterAttendanceMin(e.target.value)}
+                        className="bg-gray-50 border border-gray-200 text-gray-700 text-xs font-bold rounded-xl px-3 py-2 outline-none focus:ring-2 focus:ring-indigo-500/20 cursor-pointer"
+                    >
+                        <option value="">Attendance &ge;</option>
+                        {[50, 65, 75, 85].map(v => <option key={v} value={v}>{v}%</option>)}
                     </select>
-                    <select value={filterAssignmentStatus} onChange={e => setFilterAssignmentStatus(e.target.value)}
-                        className="px-3 py-2.5 bg-gray-50 rounded-xl text-sm font-bold ring-1 ring-gray-100 outline-none focus:ring-2 focus:ring-emerald-500 transition">
-                        <option value="">Assignment</option>
-                        {['Evaluated', 'Submitted', 'Pending', 'No Assignment'].map(s => <option key={s} value={s}>{s}</option>)}
-                    </select>
+
                     {hasActiveFilters && (
-                        <button onClick={clearFilters}
-                            className="px-3 py-2.5 bg-gray-100 text-gray-500 rounded-xl text-sm font-bold hover:bg-rose-50 hover:text-rose-600 transition-all flex items-center justify-center gap-1.5">
+                        <button
+                            onClick={clearFilters}
+                            className="px-3 py-2 bg-gray-100 hover:bg-rose-50 hover:text-rose-600 text-gray-600 rounded-xl text-xs font-bold transition-colors flex items-center gap-1 cursor-pointer"
+                        >
                             <FaTimes size={10} /> Reset
                         </button>
                     )}
                 </div>
             </div>
 
-            {enrichedRows.length === 0 ? (
-                <div className="bg-white rounded-3xl border border-gray-100 shadow-sm flex flex-col items-center justify-center py-24 gap-4">
-                    <FaChartLine className="text-gray-200" size={56} />
-                    <h3 className="text-xl font-bold text-gray-400">No student data</h3>
-                    <p className="text-sm text-gray-300">Ensure the timetable is published with your subject assignments.</p>
-                </div>
-            ) : (
-                <div className="bg-white rounded-3xl shadow-sm border border-gray-100 overflow-hidden">
-                    <div className="px-6 py-4 border-b border-gray-50 flex justify-between items-center">
-                        <p className="text-sm font-bold text-gray-400">
-                            Showing <span className="text-gray-800">{filtered.length}</span> of {enrichedRows.length} students
-                        </p>
-                    </div>
-                    <div className="overflow-x-auto">
-                        <table className="w-full">
-                            <thead>
-                                <tr className="bg-gray-50/50 border-b border-gray-100">
-                                    {['', 'Roll No', 'Enrollment', 'Student Name', 'Division', 'Sem', 'Subjects', 'Attendance', 'Assignment', 'Status', ''].map(h => (
-                                        <th key={h} className="px-4 py-3.5 text-[10px] font-bold text-gray-400 uppercase tracking-wider text-left whitespace-nowrap">{h}</th>
-                                    ))}
+            {/* Students Performance Table */}
+            <div className="bg-white rounded-3xl border border-gray-100 shadow-sm overflow-hidden">
+                <div className="w-full overflow-x-auto">
+                    <table className="w-full text-left text-xs border-collapse">
+                        <thead>
+                            <tr className="bg-gray-50/80 border-b border-gray-100 text-gray-400 uppercase text-[10px] font-bold tracking-wider">
+                                <th className="px-5 py-3.5 w-32">Identifier</th>
+                                <th className="px-5 py-3.5 min-w-[200px]">Student Name</th>
+                                <th className="px-5 py-3.5 w-36">Division</th>
+                                <th className="px-5 py-3.5 w-44">Attendance Compliance</th>
+                                <th className="px-5 py-3.5 w-36">Assignments</th>
+                                <th className="px-5 py-3.5 w-36">Overall Standing</th>
+                                <th className="px-5 py-3.5 w-28 text-right">Actions</th>
+                            </tr>
+                        </thead>
+                        <tbody className="divide-y divide-gray-100 font-medium">
+                            {filtered.length === 0 ? (
+                                <tr>
+                                    <td colSpan="7" className="px-6 py-16 text-center text-gray-400">
+                                        <div className="w-12 h-12 bg-gray-50 rounded-full flex items-center justify-center mx-auto mb-2 text-gray-300">
+                                            <FaUserGraduate size={20} />
+                                        </div>
+                                        <p className="font-bold text-gray-500 text-xs">No students match your filter criteria</p>
+                                    </td>
                                 </tr>
-                            </thead>
-                            <tbody className="divide-y divide-gray-50">
-                                {filtered.length === 0 ? (
-                                    <tr><td colSpan={11} className="text-center py-16 text-gray-300 font-bold text-sm">No records match the filters</td></tr>
-                                ) : filtered.map(g => {
-                                    const nonLabCount = g._details.filter(d => !d.isLab).length;
-                                    const worstAssignment = getWorstAssignment(g._details);
+                            ) : (
+                                filtered.map((g) => {
+                                    const worstAssignment = g._details
+                                        .filter(d => !d.isLab)
+                                        .reduce((worst, d) => {
+                                            const rank = { 'Evaluated': 0, 'Submitted': 1, 'Pending': 2, 'No Assignment': 3 };
+                                            return (!worst || rank[d.assignmentStatus] > rank[worst]) ? d.assignmentStatus : worst;
+                                        }, null) || 'N/A';
+
                                     return (
-                                        <tr key={g.studentId} className="hover:bg-emerald-50/20 transition-colors group cursor-pointer" onClick={() => { setSelectedRow(g); setActiveTab('overview'); }}>
-                                            <td className="px-4 py-3"><Avatar name={g.name} size="sm" /></td>
-                                            <td className="px-4 py-3 font-bold text-gray-500 text-sm">{g.rollNumber ?? '—'}</td>
-                                            <td className="px-4 py-3 text-xs font-medium text-gray-400">{g.enrollmentNo || '—'}</td>
-                                            <td className="px-4 py-3 min-w-[180px]">
-                                                <div className="font-bold text-gray-900 text-sm leading-tight">{g.name}</div>
-                                                {g.email && <div className="text-[10px] text-gray-400 font-medium mt-0.5">{g.email}</div>}
-                                            </td>
-                                            <td className="px-4 py-3">
-                                                <span className="px-2 py-0.5 bg-gray-100 text-gray-600 rounded-md text-[10px] font-bold">{g.division}</span>
-                                            </td>
-                                            <td className="px-4 py-3 text-xs font-bold text-gray-500">{g.semester}</td>
-                                            <td className="px-4 py-3">
-                                                <span className="inline-flex items-center justify-center w-7 h-7 rounded-lg bg-emerald-50 text-emerald-700 text-xs font-bold">{g.subjects.length}</span>
-                                            </td>
-                                            <td className="px-4 py-3 min-w-[100px]">
-                                                <div className="flex items-center gap-2">
-                                                    <span className={`text-sm font-bold ${attendanceColor(g.attendancePct)}`}>{g.attendancePct}%</span>
-                                                    <div className="w-12 h-1.5 bg-gray-100 rounded-full overflow-hidden">
-                                                        <div className={`h-full rounded-full ${attendanceBg(g.attendancePct)}`} style={{ width: `${g.attendancePct}%` }} />
-                                                    </div>
+                                        <tr key={g.studentId} className="hover:bg-indigo-50/20 transition-colors">
+                                            <td className="px-5 py-3.5">
+                                                <div className="font-mono font-bold text-gray-900 text-xs">
+                                                    Roll {g.rollNumber || '—'}
+                                                </div>
+                                                <div className="text-[11px] text-gray-400 font-mono mt-0.5 truncate max-w-[120px]">
+                                                    {g.enrollmentNo || '—'}
                                                 </div>
                                             </td>
-                                            <td className="px-4 py-3">
-                                                {nonLabCount > 0 ? <Pill label={worstAssignment} config={assignmentStatusConfig} /> : <span className="text-[10px] text-gray-300 font-bold">—</span>}
+                                            <td className="px-5 py-3.5">
+                                                <div>
+                                                    <span className="font-bold text-gray-900 text-xs block">{g.name}</span>
+                                                    <span className="text-[11px] text-gray-400 font-normal truncate block max-w-[180px]">
+                                                        {g.email || g.department || 'Enrolled'}
+                                                    </span>
+                                                </div>
                                             </td>
-                                            <td className="px-4 py-3"><StatusBadge status={g.status} /></td>
-                                            <td className="px-4 py-3">
-                                                <button onClick={e => { e.stopPropagation(); setSelectedRow(g); setActiveTab('overview'); }}
-                                                    className="p-2 bg-gray-50 text-gray-400 rounded-xl hover:bg-emerald-50 hover:text-emerald-600 transition-all opacity-0 group-hover:opacity-100" title="View Details">
-                                                    <FaEye size={14} />
+                                            <td className="px-5 py-3.5">
+                                                <span className="px-2 py-0.5 bg-blue-50 text-blue-700 border border-blue-200 rounded font-bold text-[10px] inline-block whitespace-nowrap">
+                                                    {g.division}
+                                                </span>
+                                            </td>
+                                            <td className="px-5 py-3.5">
+                                                <div className="flex items-center gap-2.5">
+                                                    <div className="w-20 bg-gray-100 rounded-full h-2 overflow-hidden">
+                                                        <div
+                                                            className={`h-full rounded-full ${attendanceBg(g.attendancePct)}`}
+                                                            style={{ width: `${Math.min(g.attendancePct, 100)}%` }}
+                                                        />
+                                                    </div>
+                                                    <span className={`font-bold font-mono text-xs ${attendanceColor(g.attendancePct)}`}>
+                                                        {g.attendancePct}%
+                                                    </span>
+                                                </div>
+                                            </td>
+                                            <td className="px-5 py-3.5">
+                                                <span className={`px-2 py-0.5 rounded text-[10px] font-bold border ${
+                                                    (assignmentStatusConfig[worstAssignment] || assignmentStatusConfig['No Assignment']).bg
+                                                } ${
+                                                    (assignmentStatusConfig[worstAssignment] || assignmentStatusConfig['No Assignment']).text
+                                                } ${
+                                                    (assignmentStatusConfig[worstAssignment] || assignmentStatusConfig['No Assignment']).border
+                                                }`}>
+                                                    {worstAssignment}
+                                                </span>
+                                            </td>
+                                            <td className="px-5 py-3.5">
+                                                <StatusBadge status={g.status} />
+                                            </td>
+                                            <td className="px-5 py-3.5 text-right">
+                                                <button
+                                                    onClick={() => { setSelectedRow(g); setActiveTab('overview'); }}
+                                                    className="p-2 bg-gray-50 hover:bg-blue-50 hover:text-blue-600 text-gray-700 rounded-xl transition-colors border border-gray-200 cursor-pointer"
+                                                    aria-label="View student progress dossier"
+                                                    title="View student progress dossier"
+                                                >
+                                                    <FaEye size={13} />
                                                 </button>
                                             </td>
                                         </tr>
                                     );
-                                })}
-                            </tbody>
-                        </table>
-                    </div>
+                                })
+                            )}
+                        </tbody>
+                    </table>
                 </div>
-            )}
+            </div>
 
+            {/* Student Details Modal - Light Professional University Dossier */}
             {selectedRow && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm" onClick={() => setSelectedRow(null)}>
-                    <div className="bg-white rounded-3xl w-full max-w-5xl shadow-2xl max-h-[90vh] flex flex-col overflow-hidden" onClick={e => e.stopPropagation()} style={{ width: 'min(95vw, 1200px)' }}>
-                        <div className="bg-gradient-to-br from-emerald-700 via-emerald-600 to-emerald-500 px-8 pt-8 pb-6 flex-shrink-0">
-                            <div className="flex justify-between items-start">
-                                <div className="flex items-center gap-5">
-                                    <Avatar name={selectedRow.name} size="lg" />
+                <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-gray-900/40 backdrop-blur-xs">
+                    <div className="bg-white rounded-2xl shadow-xl border border-gray-200 w-full max-w-3xl max-h-[90vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+                        {/* Light Professional Header */}
+                        <div className="px-6 py-4 bg-white border-b border-gray-100 flex items-center justify-between shrink-0">
+                            <div className="flex items-center gap-3.5">
+                                <Avatar name={selectedRow.name} size="lg" />
+                                <div>
+                                    <h3 className="text-base font-black text-gray-900">{selectedRow.name}</h3>
+                                    <p className="text-xs text-gray-500 font-medium mt-0.5 flex items-center gap-2 flex-wrap">
+                                        <span className="font-bold text-blue-700 bg-blue-50 border border-blue-100 px-2 py-0.5 rounded text-[10px]">
+                                            Division {selectedRow.division}
+                                        </span>
+                                        <span className="text-gray-300">•</span>
+                                        <span className="font-semibold text-gray-700">Semester {selectedRow.semester}</span>
+                                        <span className="text-gray-300">•</span>
+                                        <span className="font-mono text-gray-400">Roll: {selectedRow.rollNumber || 'N/A'}</span>
+                                    </p>
+                                </div>
+                            </div>
+                            <button
+                                onClick={() => setSelectedRow(null)}
+                                className="p-2 rounded-xl text-gray-400 hover:text-gray-700 hover:bg-gray-100 transition-colors cursor-pointer"
+                                aria-label="Close modal"
+                            >
+                                <FaTimes size={15} />
+                            </button>
+                        </div>
+
+                        {/* Segmented Tab Navigation */}
+                        <div className="px-6 pt-3 pb-2 border-b border-gray-100 flex gap-1 overflow-x-auto shrink-0 bg-gray-50/50">
+                            {TABS.map(tab => (
+                                <button
+                                    key={tab.key}
+                                    onClick={() => setActiveTab(tab.key)}
+                                    className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all whitespace-nowrap cursor-pointer ${
+                                        activeTab === tab.key
+                                            ? 'bg-white text-indigo-600 shadow-2xs'
+                                            : 'text-gray-500 hover:text-gray-800'
+                                    }`}
+                                >
+                                    {tab.label}
+                                </button>
+                            ))}
+                        </div>
+
+                        {/* Tab Content */}
+                        <div className="p-6 overflow-y-auto space-y-4 flex-1 text-xs">
+                            {activeTab === 'overview' && (
+                                <div className="space-y-4">
+                                    <div className="grid grid-cols-3 gap-3">
+                                        <div className="bg-gray-50/80 p-3.5 rounded-xl border border-gray-200/70">
+                                            <span className="text-[10px] font-bold uppercase text-gray-400 block">Attendance</span>
+                                            <span className={`text-xl font-black ${attendanceColor(selectedRow.attendancePct)} block mt-1`}>
+                                                {selectedRow.attendancePct}%
+                                            </span>
+                                            <span className="text-[11px] text-gray-400">
+                                                {selectedRow.attendedClasses} / {selectedRow.totalClasses} classes attended
+                                            </span>
+                                        </div>
+                                        <div className="bg-gray-50/80 p-3.5 rounded-xl border border-gray-200/70">
+                                            <span className="text-[10px] font-bold uppercase text-gray-400 block">Active Subjects</span>
+                                            <span className="text-xl font-black text-gray-900 block mt-1">
+                                                {selectedRow.subjects.length} Courses
+                                            </span>
+                                            <span className="text-[11px] text-gray-400">In current semester</span>
+                                        </div>
+                                        <div className="bg-gray-50/80 p-3.5 rounded-xl border border-gray-200/70">
+                                            <span className="text-[10px] font-bold uppercase text-gray-400 block">Academic Standing</span>
+                                            <div className="mt-1">
+                                                <StatusBadge status={selectedRow.status} />
+                                            </div>
+                                        </div>
+                                    </div>
+
                                     <div>
-                                        <h2 className="text-2xl font-black text-white">{selectedRow.name}</h2>
-                                        <p className="text-emerald-100 text-sm font-semibold mt-1">{selectedRow.enrollmentNo}</p>
-                                        <div className="flex flex-wrap gap-2 mt-3">
-                                            <span className="px-3 py-1 bg-white/15 text-white rounded-full text-[10px] font-bold backdrop-blur border border-white/10">{selectedRow.department}</span>
-                                            <span className="px-3 py-1 bg-white/15 text-white rounded-full text-[10px] font-bold backdrop-blur border border-white/10">{selectedRow.division}</span>
-                                            <span className="px-3 py-1 bg-white/15 text-white rounded-full text-[10px] font-bold backdrop-blur border border-white/10">Sem {selectedRow.semester}</span>
+                                        <div className="flex items-center justify-between pb-2 mb-2 border-b border-gray-100">
+                                            <h4 className="font-bold text-gray-900 text-xs uppercase tracking-wider text-gray-400">Course</h4>
+                                            <span className="font-bold text-gray-900 text-xs uppercase tracking-wider text-gray-400">Attendance</span>
+                                        </div>
+                                        <div className="space-y-2">
+                                            {selectedRow._details.map((d, i) => (
+                                                <div key={i} className="p-3 bg-gray-50/80 rounded-xl border border-gray-200/70 flex items-center justify-between gap-4">
+                                                    <div className="min-w-0 flex-1">
+                                                        <span className="font-bold text-gray-900 text-xs block leading-tight">{d.subject}</span>
+                                                        <span className="text-[11px] text-gray-500 mt-0.5 block">
+                                                            {d.attendedClasses}/{d.totalClasses} sessions • {d.assignmentStatus === 'No Assignment' ? 'No assignment' : `Assignment: ${d.assignmentStatus}`}
+                                                        </span>
+                                                    </div>
+                                                    <div className="flex items-center gap-3 shrink-0">
+                                                        <div className="w-20 bg-gray-200/80 rounded-full h-1.5 overflow-hidden hidden sm:block">
+                                                            <div
+                                                                className={`h-full rounded-full ${attendanceBg(d.attendancePct)}`}
+                                                                style={{ width: `${Math.min(d.attendancePct, 100)}%` }}
+                                                            />
+                                                        </div>
+                                                        <span className={`font-mono font-bold text-xs min-w-[38px] text-right ${attendanceColor(d.attendancePct)}`}>
+                                                            {d.attendancePct}%
+                                                        </span>
+                                                    </div>
+                                                </div>
+                                            ))}
                                         </div>
                                     </div>
                                 </div>
-                                <button onClick={() => setSelectedRow(null)} className="p-2 bg-white/10 rounded-xl hover:bg-white/20 transition-all text-white"><FaTimes size={16} /></button>
-                            </div>
-                            <div className="flex flex-wrap items-center gap-3 mt-4">
-                                <StatusBadge status={selectedRow.status} />
-                                <span className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-[11px] font-bold border ${selectedRow.attendancePct >= 75 ? 'bg-emerald-500/20 text-emerald-100 border-emerald-400/30' : 'bg-amber-500/20 text-amber-100 border-amber-400/30'}`}>
-                                    <FaCalendarCheck size={11} /> {selectedRow.attendancePct}% Attendance
-                                </span>
-                                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-[11px] font-bold bg-white/10 text-white border border-white/10">
-                                    <FaBookOpen size={11} /> {selectedRow.subjects.length} Subject{selectedRow.subjects.length !== 1 ? 's' : ''}
-                                </span>
-                            </div>
+                            )}
+
+                            {activeTab === 'academic' && (
+                                <div className="space-y-3">
+                                    <h4 className="font-bold text-gray-900 uppercase tracking-wider text-gray-400 text-xs">Course Assessment Breakdown</h4>
+                                    <div className="space-y-2">
+                                        {selectedRow._details.map((d, i) => (
+                                            <div key={i} className="p-3 bg-gray-50 rounded-xl border border-gray-100 flex items-center justify-between">
+                                                <div>
+                                                    <span className="font-bold text-gray-900 text-xs block">{d.subject}</span>
+                                                    <span className="text-[11px] text-gray-400">
+                                                        Mid-Sem Marks: {d.midSemMarks !== null ? `${d.midSemMarks}/${d.midSemMaxMarks || 50}` : 'Pending'}
+                                                    </span>
+                                                </div>
+                                                <span className={`px-2 py-0.5 rounded text-[10px] font-bold border ${
+                                                    (labStatusConfig[d.labManualStatus] || labStatusConfig['N/A']).bg
+                                                }`}>
+                                                    Lab: {d.labManualStatus}
+                                                </span>
+                                            </div>
+                                        ))}
+                                    </div>
+                                </div>
+                            )}
+
+                            {activeTab === 'assignments' && (
+                                <div className="space-y-3">
+                                    <h4 className="font-bold text-gray-900 uppercase tracking-wider text-gray-400 text-xs">Assignment Submissions</h4>
+                                    <div className="space-y-2">
+                                        {selectedRow._details.filter(d => !d.isLab).map((d, i) => (
+                                            <div key={i} className="p-3 bg-gray-50 rounded-xl border border-gray-100 flex items-center justify-between">
+                                                <div>
+                                                    <span className="font-bold text-gray-900 text-xs block">{d.subject}</span>
+                                                    <span className="text-[11px] text-gray-400">
+                                                        Status: {d.assignmentStatus}
+                                                    </span>
+                                                </div>
+                                                <span className="font-mono font-bold text-indigo-600">
+                                                    {d.assignmentMarks !== null ? `${d.assignmentMarks}/${d.assignmentMaxMarks}` : '—'}
+                                                </span>
+                                            </div>
+                                        ))}
+                                    </div>
+                                </div>
+                            )}
+
+                            {activeTab === 'attendance' && (
+                                <div className="space-y-3">
+                                    <h4 className="font-bold text-gray-900 uppercase tracking-wider text-gray-400 text-xs">Attendance Compliance Roster</h4>
+                                    <div className="space-y-2">
+                                        {selectedRow._details.map((d, i) => (
+                                            <div key={i} className="p-3 bg-gray-50 rounded-xl border border-gray-100 flex items-center justify-between">
+                                                <div>
+                                                    <span className="font-bold text-gray-900 text-xs block">{d.subject}</span>
+                                                    <span className="text-[11px] text-gray-400">Attended {d.attendedClasses} of {d.totalClasses} total lectures</span>
+                                                </div>
+                                                <span className={`font-mono font-bold text-xs ${attendanceColor(d.attendancePct)}`}>
+                                                    {d.attendancePct}%
+                                                </span>
+                                            </div>
+                                        ))}
+                                    </div>
+                                </div>
+                            )}
+
+                            {activeTab === 'personal' && (
+                                <div className="space-y-3">
+                                    <div className="grid grid-cols-2 gap-3">
+                                        <div className="p-3 bg-gray-50 rounded-xl border border-gray-100">
+                                            <span className="text-[10px] font-bold text-gray-400 uppercase block">University Email</span>
+                                            <span className="font-semibold text-gray-800 text-xs mt-0.5 block">{selectedRow.email || 'Not registered'}</span>
+                                        </div>
+                                        <div className="p-3 bg-gray-50 rounded-xl border border-gray-100">
+                                            <span className="text-[10px] font-bold text-gray-400 uppercase block">Phone Number</span>
+                                            <span className="font-semibold text-gray-800 text-xs mt-0.5 block">{selectedRow.phoneNumber || 'Not provided'}</span>
+                                        </div>
+                                        <div className="p-3 bg-gray-50 rounded-xl border border-gray-100">
+                                            <span className="text-[10px] font-bold text-gray-400 uppercase block">Enrollment Number</span>
+                                            <span className="font-mono font-semibold text-gray-800 text-xs mt-0.5 block">{selectedRow.enrollmentNo || 'N/A'}</span>
+                                        </div>
+                                        <div className="p-3 bg-gray-50 rounded-xl border border-gray-100">
+                                            <span className="text-[10px] font-bold text-gray-400 uppercase block">Accommodation</span>
+                                            <span className="font-semibold text-gray-800 text-xs mt-0.5 block">{selectedRow.hostelStatus || 'Day Scholar'}</span>
+                                        </div>
+                                    </div>
+                                </div>
+                            )}
                         </div>
 
-                        <div className="flex border-b border-gray-100 bg-gray-50/50 px-8 flex-shrink-0 overflow-x-auto">
-                            {TABS.map(tab => {
-                                const Icon = tab.icon;
-                                return (
-                                    <button key={tab.key} onClick={() => setActiveTab(tab.key)}
-                                        className={`flex items-center gap-2 px-4 py-3 text-xs font-bold border-b-2 transition-all whitespace-nowrap ${activeTab === tab.key ? 'text-emerald-700 border-emerald-600 bg-emerald-50/50' : 'text-gray-400 border-transparent hover:text-gray-600 hover:border-gray-200'}`}>
-                                        <Icon size={12} /> {tab.label}
-                                    </button>
-                                );
-                            })}
-                        </div>
-
-                        <div className="flex-1 overflow-y-auto p-8">
-                            {activeTab === 'overview' && <OverviewTab student={selectedRow} />}
-                            {activeTab === 'academic' && <AcademicTab student={selectedRow} />}
-                            {activeTab === 'assignments' && <AssignmentsTab student={selectedRow} />}
-                            {activeTab === 'attendance' && <AttendanceTab student={selectedRow} />}
-                            {activeTab === 'personal' && <PersonalTab student={selectedRow} />}
-                            {activeTab === 'timeline' && <TimelineTab student={selectedRow} />}
+                        {/* Modal Footer */}
+                        <div className="px-6 py-3.5 bg-gray-50 border-t border-gray-100 flex justify-end shrink-0">
+                            <button
+                                onClick={() => setSelectedRow(null)}
+                                className="px-5 py-2 bg-white border border-gray-200 rounded-xl text-xs font-bold text-gray-700 hover:bg-gray-100 cursor-pointer"
+                            >
+                                Close Details
+                            </button>
                         </div>
                     </div>
                 </div>
             )}
-        </div>
-    );
-};
-
-const OverviewTab = ({ student }) => {
-    const nonLab = student._details.filter(d => !d.isLab);
-    const lab = student._details.filter(d => d.isLab);
-    const completedAssignments = nonLab.filter(d => d.assignmentStatus === 'Evaluated' || d.assignmentStatus === 'Submitted').length;
-    const midSemEntered = nonLab.filter(d => d.midSemMarks !== null).length;
-
-    return (
-        <div className="space-y-6">
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-                <div className="bg-emerald-50 rounded-2xl p-5 border border-emerald-100">
-                    <p className="text-[10px] font-bold text-emerald-600 uppercase tracking-wider mb-1">Attendance</p>
-                    <p className={`text-3xl font-black ${attendanceColor(student.attendancePct)}`}>{student.attendancePct}%</p>
-                    <p className="text-[11px] text-gray-400 font-medium mt-1">{student.attendedClasses}/{student.totalClasses} classes</p>
-                </div>
-                <div className="bg-blue-50 rounded-2xl p-5 border border-blue-100">
-                    <p className="text-[10px] font-bold text-blue-600 uppercase tracking-wider mb-1">Subjects</p>
-                    <p className="text-3xl font-black text-blue-700">{student.subjects.length}</p>
-                    <p className="text-[11px] text-gray-400 font-medium mt-1">{nonLab.length} theory &middot; {lab.length} lab</p>
-                </div>
-                <div className="bg-amber-50 rounded-2xl p-5 border border-amber-100">
-                    <p className="text-[10px] font-bold text-amber-600 uppercase tracking-wider mb-1">Assignments</p>
-                    <p className="text-3xl font-black text-amber-700">{completedAssignments}/{nonLab.length}</p>
-                    <p className="text-[11px] text-gray-400 font-medium mt-1">Completed</p>
-                </div>
-                <div className="bg-purple-50 rounded-2xl p-5 border border-purple-100">
-                    <p className="text-[10px] font-bold text-purple-600 uppercase tracking-wider mb-1">Mid-Sem</p>
-                    <p className="text-3xl font-black text-purple-700">{midSemEntered}/{nonLab.length}</p>
-                    <p className="text-[11px] text-gray-400 font-medium mt-1">Subjects entered</p>
-                </div>
-            </div>
-
-            <div>
-                <h4 className="text-xs font-bold text-gray-400 uppercase tracking-wider mb-3">Current Semester Subjects</h4>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                    {student._details.map(d => (
-                        <div key={d.subject} className="bg-gray-50 rounded-xl p-4 border border-gray-100 flex items-center justify-between">
-                            <div className="flex items-center gap-2.5">
-                                {d.isLab ? <FaFlask className="text-purple-400" size={12} /> : <FaBookOpen className="text-blue-400" size={12} />}
-                                <div>
-                                    <p className="text-sm font-bold text-gray-900">{d.subject}</p>
-                                    <p className="text-[10px] text-gray-400 font-medium">{d.isLab ? 'Lab' : 'Theory'}</p>
-                                </div>
-                            </div>
-                            <StatusBadge status={d.status} />
-                        </div>
-                    ))}
-                </div>
-            </div>
-
-            <div className="bg-gradient-to-r from-emerald-50 to-emerald-50/30 rounded-2xl p-6 border border-emerald-100">
-                <div className="flex items-center justify-between">
-                    <div>
-                        <p className="text-[10px] font-bold text-emerald-600 uppercase tracking-wider">Overall Performance</p>
-                        <p className="text-2xl font-black text-gray-900 mt-1">{student.status}</p>
-                        <p className="text-sm text-gray-500 mt-1">
-                            {student.status === 'Excellent' ? 'Outstanding performance across all subjects' :
-                             student.status === 'Good' ? 'Good performance with room for improvement' :
-                             student.status === 'Average' ? 'Average performance, needs more attention' :
-                             'Significant improvement needed across multiple areas'}
-                        </p>
-                    </div>
-                    <span className={`p-4 rounded-2xl ${statusConfig[student.status]?.bg || 'bg-gray-50'}`}>
-                        <FaTrophy className={`text-3xl ${statusConfig[student.status]?.text || 'text-gray-400'}`} />
-                    </span>
-                </div>
-            </div>
-        </div>
-    );
-};
-
-const AcademicTab = ({ student }) => {
-    return (
-        <div className="space-y-4">
-            {student._details.map(d => {
-                const sCfg = statusConfig[d.status] || statusConfig['Needs Improvement'];
-                return (
-                    <div key={d.subject} className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
-                        <div className={`px-6 py-3 flex items-center justify-between border-b ${sCfg.bg}`}>
-                            <div className="flex items-center gap-2.5">
-                                {d.isLab ? <FaFlask className="text-purple-500" size={14} /> : <FaBookOpen className="text-blue-500" size={14} />}
-                                <span className="font-bold text-gray-900">{d.subject}</span>
-                                {d.isLab && <span className="text-[10px] font-bold text-purple-600 bg-purple-100 px-2 py-0.5 rounded-full">Lab</span>}
-                            </div>
-                            <StatusBadge status={d.status} />
-                        </div>
-                        <div className="p-6 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
-                            <div className="bg-gray-50 rounded-xl p-4">
-                                <div className="flex items-center gap-1.5 mb-2">
-                                    <FaCalendarCheck className="text-emerald-500" size={11} />
-                                    <span className="text-[10px] font-bold text-gray-400 uppercase">Attendance</span>
-                                </div>
-                                <p className={`text-xl font-black ${attendanceColor(d.attendancePct)}`}>{d.attendancePct}%</p>
-                                <p className="text-[11px] text-gray-400 font-medium">{d.attendedClasses}/{d.totalClasses} classes</p>
-                                <div className="w-full h-1.5 bg-gray-200 rounded-full mt-2 overflow-hidden">
-                                    <div className={`h-full rounded-full ${attendanceBg(d.attendancePct)}`} style={{ width: `${d.attendancePct}%` }} />
-                                </div>
-                            </div>
-                            {!d.isLab && (
-                                <div className="bg-gray-50 rounded-xl p-4">
-                                    <div className="flex items-center gap-1.5 mb-2">
-                                        <FaGraduationCap className="text-blue-500" size={11} />
-                                        <span className="text-[10px] font-bold text-gray-400 uppercase">Mid-Sem Marks</span>
-                                    </div>
-                                    <p className={`text-xl font-black ${d.midSemMarks !== null ? 'text-blue-600' : 'text-gray-300'}`}>
-                                        {d.midSemMarks !== null ? `${d.midSemMarks}/${d.midSemMaxMarks}` : '—'}
-                                    </p>
-                                    {d.midSemMarks !== null && (
-                                        <p className="text-[11px] text-gray-400 font-medium mt-1">
-                                            {Math.round((d.midSemMarks / d.midSemMaxMarks) * 100)}% score
-                                        </p>
-                                    )}
-                                </div>
-                            )}
-                            {!d.isLab && (
-                                <div className="bg-gray-50 rounded-xl p-4">
-                                    <div className="flex items-center gap-1.5 mb-2">
-                                        <FaClipboardList className="text-amber-500" size={11} />
-                                        <span className="text-[10px] font-bold text-gray-400 uppercase">Assignment</span>
-                                    </div>
-                                    <div className="mb-1"><Pill label={d.assignmentStatus} config={assignmentStatusConfig} /></div>
-                                    {d.assignmentMarks !== null && (
-                                        <p className="text-xs font-bold text-emerald-600 mt-1">{d.assignmentMarks}/{d.assignmentMaxMarks} marks</p>
-                                    )}
-                                </div>
-                            )}
-                            {d.isLab && (
-                                <div className="bg-gray-50 rounded-xl p-4">
-                                    <div className="flex items-center gap-1.5 mb-2">
-                                        <FaFlask className="text-purple-500" size={11} />
-                                        <span className="text-[10px] font-bold text-gray-400 uppercase">Lab Manual</span>
-                                    </div>
-                                    <Pill label={d.labManualStatus} config={labStatusConfig} />
-                                </div>
-                            )}
-                            <div className="bg-gray-50 rounded-xl p-4">
-                                <div className="flex items-center gap-1.5 mb-2">
-                                    <FaIdCard className="text-indigo-500" size={11} />
-                                    <span className="text-[10px] font-bold text-gray-400 uppercase">Internal Marks</span>
-                                </div>
-                                <p className="text-xl font-black text-gray-300">—</p>
-                                <p className="text-[11px] text-gray-300 font-medium mt-1">Faculty remarks</p>
-                            </div>
-                        </div>
-                    </div>
-                );
-            })}
-        </div>
-    );
-};
-
-const AssignmentsTab = ({ student }) => {
-    const nonLab = student._details.filter(d => !d.isLab);
-    if (nonLab.length === 0) {
-        return (
-            <div className="flex flex-col items-center justify-center py-16 gap-3">
-                <FaClipboardList className="text-gray-200" size={48} />
-                <p className="text-gray-400 font-bold">No theory subjects with assignments</p>
-            </div>
-        );
-    }
-    return (
-        <div className="space-y-3">
-            {nonLab.map(d => (
-                <div key={d.subject} className="bg-gray-50 rounded-xl p-5 border border-gray-100">
-                    <div className="flex items-center justify-between mb-3">
-                        <div className="flex items-center gap-2">
-                            <FaBookOpen className="text-blue-400" size={12} />
-                            <span className="font-bold text-gray-900 text-sm">{d.subject}</span>
-                        </div>
-                        <Pill label={d.assignmentStatus} config={assignmentStatusConfig} />
-                    </div>
-                    <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-                        <div>
-                            <p className="text-[10px] font-bold text-gray-400 uppercase">Status</p>
-                            <p className="text-sm font-bold text-gray-700">{d.assignmentStatus}</p>
-                        </div>
-                        <div>
-                            <p className="text-[10px] font-bold text-gray-400 uppercase">Marks</p>
-                            <p className="text-sm font-bold text-gray-700">{d.assignmentMarks !== null ? `${d.assignmentMarks}/${d.assignmentMaxMarks}` : '—'}</p>
-                        </div>
-                        <div>
-                            <p className="text-[10px] font-bold text-gray-400 uppercase">Deadline</p>
-                            <p className="text-sm font-bold text-gray-300">—</p>
-                        </div>
-                        <div>
-                            <p className="text-[10px] font-bold text-gray-400 uppercase">Late Submission</p>
-                            <p className="text-sm font-bold text-gray-300">—</p>
-                        </div>
-                    </div>
-                </div>
-            ))}
-        </div>
-    );
-};
-
-const AttendanceTab = ({ student }) => {
-    return (
-        <div className="space-y-6">
-            <div className="bg-gradient-to-r from-blue-50 to-blue-50/30 rounded-2xl p-6 border border-blue-100">
-                <div className="flex items-center justify-between mb-4">
-                    <div>
-                        <p className="text-[10px] font-bold text-blue-600 uppercase tracking-wider">Overall Attendance</p>
-                        <p className={`text-4xl font-black mt-1 ${attendanceColor(student.attendancePct)}`}>{student.attendancePct}%</p>
-                        <p className="text-sm text-gray-500 mt-1">{student.attendedClasses} attended out of {student.totalClasses} total classes</p>
-                    </div>
-                    <span className="p-4 bg-white/50 rounded-2xl">
-                        <FaCalendarCheck className={`text-4xl ${attendanceColor(student.attendancePct)}`} />
-                    </span>
-                </div>
-                <div className="w-full h-2.5 bg-white/50 rounded-full overflow-hidden">
-                    <div className={`h-full rounded-full ${attendanceBg(student.attendancePct)} transition-all duration-500`} style={{ width: `${student.attendancePct}%` }} />
-                </div>
-            </div>
-
-            <div>
-                <h4 className="text-xs font-bold text-gray-400 uppercase tracking-wider mb-3">Subject-wise Attendance</h4>
-                <div className="space-y-3">
-                    {student._details.map(d => (
-                        <div key={d.subject} className="bg-gray-50 rounded-xl p-4 border border-gray-100">
-                            <div className="flex items-center justify-between mb-2">
-                                <div className="flex items-center gap-2">
-                                    {d.isLab ? <FaFlask className="text-purple-400" size={11} /> : <FaBookOpen className="text-blue-400" size={11} />}
-                                    <span className="text-sm font-bold text-gray-900">{d.subject}</span>
-                                </div>
-                                <span className={`text-sm font-bold ${attendanceColor(d.attendancePct)}`}>{d.attendancePct}%</span>
-                            </div>
-                            <div className="w-full h-1.5 bg-gray-200 rounded-full overflow-hidden">
-                                <div className={`h-full rounded-full ${attendanceBg(d.attendancePct)}`} style={{ width: `${d.attendancePct}%` }} />
-                            </div>
-                            <p className="text-[10px] text-gray-400 font-medium mt-1">{d.attendedClasses}/{d.totalClasses} classes</p>
-                        </div>
-                    ))}
-                </div>
-            </div>
-        </div>
-    );
-};
-
-const PersonalTab = ({ student }) => {
-    const fields = [
-        { label: 'Enrollment No', value: student.enrollmentNo, icon: FaIdCard },
-        { label: 'Roll Number', value: student.rollNumber, icon: FaUser },
-        { label: 'Department', value: student.department, icon: FaUniversity },
-        { label: 'Course', value: student.course, icon: FaGraduationCap },
-        { label: 'Program', value: student.programs, icon: FaBookOpen },
-        { label: 'Semester', value: student.semester, icon: FaCalendarCheck },
-        { label: 'Division', value: student.division, icon: FaClipboardList },
-    ];
-
-    return (
-        <div className="space-y-6">
-            <div>
-                <h4 className="text-xs font-bold text-gray-400 uppercase tracking-wider mb-3">Academic Information</h4>
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-                    {fields.map(f => {
-                        const Icon = f.icon;
-                        return (
-                            <div key={f.label} className="bg-gray-50 rounded-xl p-4 flex items-center gap-3 border border-gray-100">
-                                <div className="w-9 h-9 rounded-lg bg-emerald-50 flex items-center justify-center flex-shrink-0">
-                                    <Icon className="text-emerald-600" size={14} />
-                                </div>
-                                <div>
-                                    <p className="text-[9px] font-bold text-gray-400 uppercase tracking-wider">{f.label}</p>
-                                    <p className="text-sm font-bold text-gray-900 mt-0.5">{f.value || '—'}</p>
-                                </div>
-                            </div>
-                        );
-                    })}
-                </div>
-            </div>
-
-            <div>
-                <h4 className="text-xs font-bold text-gray-400 uppercase tracking-wider mb-3">Contact Information</h4>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                    <div className="bg-gray-50 rounded-xl p-4 flex items-center gap-3 border border-gray-100">
-                        <div className="w-9 h-9 rounded-lg bg-blue-50 flex items-center justify-center flex-shrink-0">
-                            <FaEnvelope className="text-blue-600" size={14} />
-                        </div>
-                        <div>
-                            <p className="text-[9px] font-bold text-gray-400 uppercase tracking-wider">University Email</p>
-                            <p className="text-sm font-bold text-gray-900 mt-0.5">{student.email || 'Not provided'}</p>
-                        </div>
-                    </div>
-                    <div className="bg-gray-50 rounded-xl p-4 flex items-center gap-3 border border-gray-100">
-                        <div className="w-9 h-9 rounded-lg bg-amber-50 flex items-center justify-center flex-shrink-0">
-                            <FaPhone className="text-amber-600" size={14} />
-                        </div>
-                        <div>
-                            <p className="text-[9px] font-bold text-gray-400 uppercase tracking-wider">Phone Number</p>
-                            <p className="text-sm font-bold text-gray-900 mt-0.5">{student.phoneNumber || 'Not provided'}</p>
-                        </div>
-                    </div>
-                    <div className="bg-gray-50 rounded-xl p-4 flex items-center gap-3 border border-gray-100 md:col-span-2">
-                        <div className="w-9 h-9 rounded-lg bg-rose-50 flex items-center justify-center flex-shrink-0">
-                            <FaMapMarkerAlt className="text-rose-600" size={14} />
-                        </div>
-                        <div>
-                            <p className="text-[9px] font-bold text-gray-400 uppercase tracking-wider">Current Address</p>
-                            <p className="text-sm font-bold text-gray-900 mt-0.5">{student.currentAddress || 'Not provided'}</p>
-                        </div>
-                    </div>
-                </div>
-            </div>
-        </div>
-    );
-};
-
-const TimelineTab = ({ student }) => {
-    const items = [];
-    student._details.forEach(d => {
-        items.push({ type: 'enrolled', subject: d.subject, detail: `${d.isLab ? 'Lab' : 'Theory'} subject enrolled`, icon: FaBookOpen, color: 'blue' });
-        if (d.attendedClasses > 0) items.push({ type: 'attendance', subject: d.subject, detail: `Attendance recorded: ${d.attendedClasses}/${d.totalClasses} classes`, icon: FaCalendarCheck, color: 'emerald' });
-        if (d.midSemMarks !== null) items.push({ type: 'marks', subject: d.subject, detail: `Mid-sem marks updated: ${d.midSemMarks}/${d.midSemMaxMarks}`, icon: FaGraduationCap, color: 'purple' });
-        if (d.assignmentStatus === 'Submitted' || d.assignmentStatus === 'Evaluated') items.push({ type: 'assignment', subject: d.subject, detail: `Assignment ${d.assignmentStatus.toLowerCase()}${d.assignmentMarks !== null ? `: ${d.assignmentMarks}/${d.assignmentMaxMarks} marks` : ''}`, icon: FaClipboardList, color: 'amber' });
-        if (d.labManualStatus === 'Checked') items.push({ type: 'lab', subject: d.subject, detail: 'Lab manual checked', icon: FaFlask, color: 'purple' });
-    });
-
-    items.sort((a, b) => {
-        const order = { marks: 0, assignment: 1, lab: 2, attendance: 3, enrolled: 4 };
-        return (order[a.type] || 0) - (order[b.type] || 0);
-    });
-
-    if (items.length === 0) {
-        return (
-            <div className="flex flex-col items-center justify-center py-16 gap-3">
-                <FaClock className="text-gray-200" size={48} />
-                <p className="text-gray-400 font-bold">No activity data available</p>
-            </div>
-        );
-    }
-
-    return (
-        <div className="relative">
-            <div className="absolute left-4 top-0 bottom-0 w-0.5 bg-gray-100" />
-            <div className="space-y-0">
-                {items.map((item, i) => {
-                    const Icon = item.icon;
-                    const colorMap = { blue: 'bg-blue-500', emerald: 'bg-emerald-500', purple: 'bg-purple-500', amber: 'bg-amber-500', rose: 'bg-rose-500' };
-                    return (
-                        <div key={i} className="relative flex items-start gap-4 pb-6 pl-0">
-                            <div className={`relative z-10 w-8 h-8 rounded-full ${colorMap[item.color] || 'bg-gray-400'} flex items-center justify-center flex-shrink-0 shadow-sm`}>
-                                <Icon className="text-white" size={12} />
-                            </div>
-                            <div className="flex-1 pt-1">
-                                <p className="text-sm font-bold text-gray-900">{item.subject}</p>
-                                <p className="text-xs text-gray-500">{item.detail}</p>
-                            </div>
-                        </div>
-                    );
-                })}
-            </div>
         </div>
     );
 };

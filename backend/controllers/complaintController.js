@@ -1,8 +1,10 @@
 const mongoose = require('mongoose');
 const Complaint = require('../models/Complaint');
 const User = require('../models/User');
+const Notification = require('../models/Notification');
 const HostelAllocation = require('../models/HostelAllocation');
 const HostelWardenAssignment = require('../models/HostelWardenAssignment');
+const { classifyComplaint } = require('../services/aiAnalyticsService');
 
 const asyncHandler = fn => (req, res, next) => {
     Promise.resolve(fn(req, res, next)).catch(next);
@@ -27,27 +29,27 @@ const createComplaint = asyncHandler(async (req, res) => {
         throw new Error('Please add category, subject, description, and recipient');
     }
 
-    // Build AI classification metadata if provided
-    let aiMeta;
-    if (aiClassification && aiClassification.suggestedPriority) {
-        const submittedPriority = priority || 'Low';
-        const submittedCategory = category;
-        const submittedRecipient = recipient;
-        aiMeta = {
-            suggestedCategory: aiClassification.suggestedCategory || null,
-            suggestedPriority: aiClassification.suggestedPriority || null,
-            suggestedRecipient: aiClassification.suggestedRecipient || null,
-            aiSummary: aiClassification.aiSummary || null,
-            aiReason: aiClassification.aiReason || null,
-            confidence: aiClassification.confidence || 'medium',
-            wasOverridden: (
-                submittedPriority !== aiClassification.suggestedPriority ||
-                submittedCategory !== aiClassification.suggestedCategory ||
-                submittedRecipient !== aiClassification.suggestedRecipient
-            ),
-            classifiedAt: new Date()
-        };
-    }
+    // Run grounded UniHub AI classification
+    const aiResult = classifyComplaint(subject, description, category);
+
+    // AI priority is automatically determined unless student/caller explicitly overrode it
+    const effectivePriority = priority || aiClassification?.suggestedPriority || aiResult.suggestedPriority || 'Medium';
+
+    // Build rich AI classification metadata
+    const aiMeta = {
+        suggestedCategory: aiClassification?.suggestedCategory || aiResult.suggestedCategory,
+        suggestedPriority: aiClassification?.suggestedPriority || aiResult.suggestedPriority,
+        suggestedRecipient: aiClassification?.suggestedRecipient || aiResult.suggestedRecipient,
+        recommendedRecipient: aiResult.recommendedRecipient,
+        urgency: aiResult.urgency,
+        aiSummary: aiClassification?.aiSummary || aiResult.aiSummary,
+        aiReason: aiClassification?.aiReason || aiResult.aiReason,
+        confidence: aiClassification?.confidence || aiResult.confidence,
+        confidenceScore: aiResult.confidenceScore,
+        wasOverridden: Boolean(priority && priority !== aiResult.suggestedPriority),
+        originalAiPriority: aiResult.suggestedPriority,
+        classifiedAt: new Date()
+    };
 
     const complaintData = {
         student: req.user.id,
@@ -59,19 +61,16 @@ const createComplaint = asyncHandler(async (req, res) => {
         subject,
         description,
         recipient,
-        priority: priority || 'Low',
+        priority: effectivePriority,
+        aiClassification: aiMeta,
         timeline: [{
-            action: 'Complaint Filed',
+            action: `Complaint Filed (AI Priority: ${effectivePriority})`,
             time: new Date(),
             user: req.user.name
         }]
     };
 
-    if (aiMeta) complaintData.aiClassification = aiMeta;
-
-
     // Auto-assign Hostel-warden complaints to the warden assigned to the student's floor.
-    // A warden may be assigned multiple floors (from HostelWardenAssignment).
     if (recipient === 'Hostel Warden' && req.user.isHostelite) {
         const assignment = await HostelAllocation.findOne({ student: req.user.id, isActive: true }).select('floor hostel');
         let warden = null;
@@ -95,9 +94,85 @@ const createComplaint = asyncHandler(async (req, res) => {
 
     const complaint = await Complaint.create(complaintData);
 
+    // Position-aware notification dispatch based on priority and category
+    try {
+        const notifPayloads = [];
+
+        if (effectivePriority === 'Critical') {
+            // Critical grievance escalation: always notify Administration
+            notifPayloads.push({
+                title: `🚨 CRITICAL Complaint: ${subject}`,
+                message: `Immediate intervention required: [${category}] ${description.substring(0, 120)}... (Student: ${req.user.name})`,
+                targetRole: 'admin',
+                createdBy: req.user._id,
+                source: 'complaint_critical'
+            });
+
+            // If security/theft: also notify Security Officer
+            if (category === 'Security Issues' || /theft|stolen|assault|violence|ragging|harassment/i.test(subject + ' ' + description)) {
+                notifPayloads.push({
+                    title: `🚨 Security Incident: ${subject}`,
+                    message: `Security incident reported: ${description.substring(0, 120)}...`,
+                    targetRole: 'staff',
+                    targetPosition: 'Security Officer',
+                    createdBy: req.user._id,
+                    source: 'complaint_security'
+                });
+            }
+
+            // If hostel-related: also notify Hostel Warden
+            if (recipient === 'Hostel Warden' || category === 'Hostel Issues' || /hostel|mess|dorm|room/i.test(description)) {
+                notifPayloads.push({
+                    title: `🚨 Critical Hostel Incident: ${subject}`,
+                    message: `Critical hostel report from ${req.user.name}: ${description.substring(0, 120)}...`,
+                    targetRole: 'staff',
+                    targetPosition: 'Hostel Warden',
+                    createdBy: req.user._id,
+                    source: 'complaint_hostel'
+                });
+            }
+        } else if (recipient === 'HOD' || category.includes('Academic') || category.includes('Faculty') || category.includes('Marks')) {
+            // Academic complaint: scoped strictly to HOD of the student's department
+            notifPayloads.push({
+                title: `Academic Grievance: ${subject}`,
+                message: `New student complaint submitted for ${req.user.department}: ${description.substring(0, 120)}...`,
+                targetRole: 'faculty',
+                targetPosition: 'HOD',
+                targetDepartment: req.user.department,
+                createdBy: req.user._id,
+                source: 'complaint_academic'
+            });
+        } else if (recipient === 'Hostel Warden' || category === 'Hostel Issues') {
+            // Hostel complaint: scoped strictly to Hostel Warden
+            notifPayloads.push({
+                title: `Hostel Grievance: ${subject}`,
+                message: `New hostel complaint submitted by ${req.user.name}: ${description.substring(0, 120)}...`,
+                targetRole: 'staff',
+                targetPosition: 'Hostel Warden',
+                createdBy: req.user._id,
+                source: 'complaint_hostel'
+            });
+        } else {
+            // General admin grievance
+            notifPayloads.push({
+                title: `New Grievance [${category}]: ${subject}`,
+                message: `${req.user.name} filed a grievance (${effectivePriority} Priority): ${description.substring(0, 120)}...`,
+                targetRole: 'admin',
+                createdBy: req.user._id,
+                source: 'complaint_admin'
+            });
+        }
+
+        for (const np of notifPayloads) {
+            await Notification.create(np);
+        }
+    } catch (notifErr) {
+        console.error('Error dispatching position-aware complaint notifications:', notifErr.message);
+    }
+
     // Emit socket event
     const io = req.app.get('io');
-    io.emit('new_complaint', complaint);
+    if (io) io.emit('new_complaint', complaint);
 
     res.status(201).json(complaint);
 });
@@ -160,11 +235,13 @@ const getComplaints = asyncHandler(async (req, res) => {
             createdAt: -1 
         });
 
-    // Custom sort for priority: High > Medium > Low
-    const priorityMap = { 'High': 1, 'Medium': 2, 'Low': 3 };
+    // Custom sort for priority: Critical > High > Medium > Low
+    const priorityMap = { 'Critical': 0, 'High': 1, 'Medium': 2, 'Low': 3 };
     const sortedComplaints = complaints.sort((a, b) => {
-        if (priorityMap[a.priority] !== priorityMap[b.priority]) {
-            return priorityMap[a.priority] - priorityMap[b.priority];
+        const pA = priorityMap[a.priority] !== undefined ? priorityMap[a.priority] : 4;
+        const pB = priorityMap[b.priority] !== undefined ? priorityMap[b.priority] : 4;
+        if (pA !== pB) {
+            return pA - pB;
         }
         return new Date(b.createdAt) - new Date(a.createdAt);
     });
@@ -250,11 +327,11 @@ const updateComplaint = asyncHandler(async (req, res) => {
     res.json(updatedComplaint);
 });
 
-// @desc    Update complaint status
+// @desc    Update complaint status / Admin override triage
 // @route   PUT /api/complaints/:id
 // @access  Private (Admin/Staff/HOD)
 const updateComplaintStatus = asyncHandler(async (req, res) => {
-    const { status, adminResponse } = req.body;
+    const { status, adminResponse, priority, category, recipient, overrideReason } = req.body;
     
     if (!mongoose.isValidObjectId(req.params.id)) {
         res.status(400);
@@ -286,24 +363,66 @@ const updateComplaintStatus = asyncHandler(async (req, res) => {
         }
     }
 
-    // Prevent updates to closed complaints
-    if (['Resolved', 'Rejected'].includes(complaint.status)) {
+    // Prevent updates to closed complaints unless reopening or changing status
+    if (['Resolved', 'Rejected'].includes(complaint.status) && !status) {
         res.status(400);
         throw new Error('This complaint is closed and cannot be modified');
     }
 
     const oldStatus = complaint.status;
-    complaint.status = status || complaint.status;
-    complaint.adminResponse = adminResponse || complaint.adminResponse;
+    const oldPriority = complaint.priority;
+    const oldCategory = complaint.category;
+    const oldRecipient = complaint.recipient;
 
-    // Timeline Log
+    if (status) complaint.status = status;
+    if (adminResponse !== undefined) complaint.adminResponse = adminResponse;
+
+    // Admin priority review and override
+    if (priority && priority !== oldPriority) {
+        complaint.priority = priority;
+        if (!complaint.aiClassification) complaint.aiClassification = {};
+        complaint.aiClassification.wasOverridden = true;
+        complaint.aiClassification.originalAiPriority = complaint.aiClassification.originalAiPriority || complaint.aiClassification.suggestedPriority || oldPriority;
+        complaint.aiClassification.finalAdminPriority = priority;
+        complaint.aiClassification.overrideReason = overrideReason || '';
+        complaint.aiClassification.overriddenBy = req.user._id;
+        complaint.aiClassification.overriddenAt = new Date();
+
+        complaint.timeline.push({
+            action: `Priority overridden from ${oldPriority} to ${priority} by ${req.user.name}${overrideReason ? ` (${overrideReason})` : ''}`,
+            time: new Date(),
+            user: req.user.name
+        });
+    }
+
+    // Category correction
+    if (category && category !== oldCategory) {
+        complaint.category = category;
+        complaint.timeline.push({
+            action: `Category updated from ${oldCategory} to ${category} by ${req.user.name}`,
+            time: new Date(),
+            user: req.user.name
+        });
+    }
+
+    // Recipient reassignment
+    if (recipient && recipient !== oldRecipient) {
+        complaint.recipient = recipient;
+        complaint.timeline.push({
+            action: `Recipient reassigned from ${oldRecipient} to ${recipient} by ${req.user.name}`,
+            time: new Date(),
+            user: req.user.name
+        });
+    }
+
+    // Timeline Log for status / response
     if (oldStatus !== status && status) {
         complaint.timeline.push({
             action: `Status updated to ${status}`,
             time: new Date(),
             user: req.user.name
         });
-    } else if (adminResponse) {
+    } else if (adminResponse && adminResponse !== complaint.adminResponse) {
         const responder = req.user.role === 'admin' ? 'Admin'
             : req.user.role === 'staff' && req.user.staffPosition === 'Hostel Warden' ? 'Hostel Warden'
             : 'HOD';
@@ -318,7 +437,6 @@ const updateComplaintStatus = asyncHandler(async (req, res) => {
 
     // Create notification if status changed
     if (oldStatus !== status && status) {
-        const Notification = require('../models/Notification');
         const notificationMessage = `Your complaint regarding "${complaint.subject}" has been updated to "${status}". ${adminResponse ? 'Response: ' + adminResponse : ''}`;
 
         await Notification.create({
@@ -332,7 +450,7 @@ const updateComplaintStatus = asyncHandler(async (req, res) => {
 
     // Notify student via socket
     const io = req.app.get('io');
-    io.emit(`complaint_update_${complaint.student._id}`, updatedComplaint);
+    if (io) io.emit(`complaint_update_${complaint.student._id}`, updatedComplaint);
 
     res.json(updatedComplaint);
 });

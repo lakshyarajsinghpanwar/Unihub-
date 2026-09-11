@@ -9,7 +9,9 @@ const userSchema = mongoose.Schema({
     email: {
         type: String,
         required: [true, 'Please add an email'],
-        unique: true
+        unique: true,
+        lowercase: true,
+        trim: true
     },
     password: {
         type: String,
@@ -388,6 +390,16 @@ const userSchema = mongoose.Schema({
     profilePicture: {
         type: String,
         default: ''
+    },
+
+    // Security & Session Lockout
+    failedLoginAttempts: {
+        type: Number,
+        default: 0
+    },
+    lockUntil: {
+        type: Date,
+        default: null
     }
 }, {
     timestamps: true

@@ -1,6 +1,9 @@
 import { useState, useEffect } from 'react';
 import axios from 'axios';
-import { FaCommentDots, FaStar, FaChevronLeft, FaRegClock, FaCheckCircle } from 'react-icons/fa';
+import { 
+    FaCommentDots, FaStar, FaRegClock, FaCheckCircle, 
+    FaTimes, FaUserTie, FaGraduationCap, FaPaperPlane 
+} from 'react-icons/fa';
 import { toast } from 'react-toastify';
 import useAuth from '../../hooks/useAuth';
 
@@ -8,7 +11,8 @@ const StudentFeedback = () => {
     const [subjects, setSubjects] = useState([]);
     const [loading, setLoading] = useState(true);
     const [selectedSubject, setSelectedSubject] = useState(null);
-    const [showForm, setShowForm] = useState(false);
+    const [showModal, setShowModal] = useState(false);
+    const [submitting, setSubmitting] = useState(false);
     const [ratings, setRatings] = useState({
         teachingQuality: { clarity: 5, preparation: 5, participation: 5 },
         subjectUnderstanding: { support: 5, pace: 5 },
@@ -19,14 +23,14 @@ const StudentFeedback = () => {
     const { user } = useAuth();
 
     const questions = [
-        { section: 'teachingQuality', key: 'clarity', text: 'The teacher explains concepts clearly.' },
-        { section: 'teachingQuality', key: 'preparation', text: 'The teacher is well prepared for the class.' },
-        { section: 'teachingQuality', key: 'participation', text: 'The teacher encourages student participation.' },
-        { section: 'subjectUnderstanding', key: 'support', text: 'The teacher helps students understand difficult topics.' },
-        { section: 'subjectUnderstanding', key: 'pace', text: 'The pace of teaching is appropriate.' },
-        { section: 'interaction', key: 'responsiveness', text: 'The teacher responds to student questions.' },
-        { section: 'interaction', key: 'environment', text: 'The teacher maintains a good classroom environment.' },
-        { section: 'overall', key: null, text: 'Overall teaching effectiveness of the faculty.' }
+        { section: 'teachingQuality', key: 'clarity', label: 'Clarity of Concepts', text: 'Explains concepts clearly with real-world examples.' },
+        { section: 'teachingQuality', key: 'preparation', label: 'Class Preparation', text: 'Well-prepared and organized for the class.' },
+        { section: 'teachingQuality', key: 'participation', label: 'Student Engagement', text: 'Encourages questions and active participation.' },
+        { section: 'subjectUnderstanding', key: 'support', label: 'Doubt Resolution', text: 'Provides timely support for difficult topics.' },
+        { section: 'subjectUnderstanding', key: 'pace', label: 'Teaching Pace', text: 'Maintains an appropriate and comprehensible pace.' },
+        { section: 'interaction', key: 'responsiveness', label: 'Responsiveness', text: 'Receptive and approachable inside and outside class.' },
+        { section: 'interaction', key: 'environment', label: 'Classroom Conduct', text: 'Maintains a supportive, positive learning environment.' },
+        { section: 'overall', key: null, label: 'Overall Effectiveness', text: 'Overall rating of the faculty member\'s course delivery.' }
     ];
 
     useEffect(() => {
@@ -39,9 +43,21 @@ const StudentFeedback = () => {
             setSubjects(res.data);
             setLoading(false);
         } catch (error) {
-            toast.error(error.response?.data?.message || 'Failed to fetch subjects');
+            toast.error(error.response?.data?.message || 'Failed to fetch eligible feedback subjects');
             setLoading(false);
         }
+    };
+
+    const handleOpenFeedback = (item) => {
+        setSelectedSubject(item);
+        setRatings({
+            teachingQuality: { clarity: 5, preparation: 5, participation: 5 },
+            subjectUnderstanding: { support: 5, pace: 5 },
+            interaction: { responsiveness: 5, environment: 5 },
+            overall: 5
+        });
+        setRemarks('');
+        setShowModal(true);
     };
 
     const handleRatingChange = (section, key, val) => {
@@ -57,6 +73,8 @@ const StudentFeedback = () => {
 
     const handleSubmit = async (e) => {
         e.preventDefault();
+        if (!selectedSubject) return;
+        setSubmitting(true);
         try {
             await axios.post('http://localhost:5001/api/feedback/submit', {
                 facultyId: selectedSubject.facultyId,
@@ -65,152 +83,250 @@ const StudentFeedback = () => {
                 remarks
             });
             toast.success('Feedback submitted successfully!');
-            setShowForm(false);
+            setShowModal(false);
             fetchEligibleSubjects();
         } catch (error) {
             toast.error(error.response?.data?.message || 'Submission failed');
+        } finally {
+            setSubmitting(false);
         }
     };
 
-    if (loading) return <div className="flex justify-center p-12">Loading...</div>;
+    const currentCycleString = new Date().toLocaleString('default', { month: 'long', year: 'numeric' }) + ' Cycle';
 
-    if (showForm) {
+    const getScoreLabel = (score) => {
+        switch (score) {
+            case 5: return { text: 'Excellent', color: 'bg-emerald-50 text-emerald-700 border-emerald-200' };
+            case 4: return { text: 'Good', color: 'bg-blue-50 text-blue-700 border-blue-200' };
+            case 3: return { text: 'Average', color: 'bg-amber-50 text-amber-700 border-amber-200' };
+            case 2: return { text: 'Fair', color: 'bg-orange-50 text-orange-700 border-orange-200' };
+            default: return { text: 'Poor', color: 'bg-rose-50 text-rose-700 border-rose-200' };
+        }
+    };
+
+    const submittedCount = subjects.filter(s => s.isSubmitted).length;
+    const pendingCount = subjects.filter(s => !s.isSubmitted).length;
+
+    if (loading) {
         return (
-            <div className="max-w-4xl mx-auto">
-                <button 
-                    onClick={() => setShowForm(false)}
-                    className="flex items-center text-gray-500 hover:text-blue-600 mb-6 transition-colors"
-                >
-                    <FaChevronLeft className="mr-2" /> Back to Subjects
-                </button>
-
-                <div className="bg-white rounded-3xl shadow-xl overflow-hidden border border-gray-100">
-                    <div className="bg-blue-600 p-8 text-white">
-                        <h2 className="text-2xl font-black">{selectedSubject.subject}</h2>
-                        <p className="opacity-90 mt-1 uppercase text-xs tracking-widest font-bold">Feedback for Prof. {selectedSubject.facultyName}</p>
-                    </div>
-
-                    <form onSubmit={handleSubmit} className="p-8 space-y-8">
-                        {questions.map((q, idx) => {
-                            const currentVal = q.key === null ? ratings.overall : ratings[q.section][q.key];
-                            return (
-                                <div key={idx} className="space-y-4">
-                                    <div className="flex justify-between items-start">
-                                        <p className="font-bold text-gray-800 leading-tight pr-4">
-                                            <span className="text-blue-600 mr-2">{idx + 1}.</span>
-                                            {q.text}
-                                        </p>
-                                        <span className={`px-3 py-1 rounded-full text-xs font-black uppercase tracking-widest ${
-                                            currentVal >= 4 ? 'bg-green-100 text-green-700' : 
-                                            currentVal >= 3 ? 'bg-yellow-100 text-yellow-700' : 'bg-red-100 text-red-700'
-                                        }`}>
-                                            {currentVal === 5 ? 'Excellent' : currentVal === 4 ? 'Good' : currentVal === 3 ? 'Average' : currentVal === 2 ? 'Poor' : 'Very Poor'}
-                                        </span>
-                                    </div>
-                                    <div className="flex gap-4">
-                                        {[1, 2, 3, 4, 5].map(star => (
-                                            <button
-                                                key={star}
-                                                type="button"
-                                                onClick={() => handleRatingChange(q.section, q.key, star)}
-                                                className={`flex-1 py-3 rounded-2xl border-2 transition-all flex flex-col items-center gap-1 ${
-                                                    currentVal === star 
-                                                    ? 'border-blue-600 bg-blue-50 text-blue-600 shadow-lg shadow-blue-200/50' 
-                                                    : 'border-gray-100 bg-white text-gray-300 hover:border-gray-300'
-                                                }`}
-                                            >
-                                                <FaStar size={20} />
-                                                <span className="text-[10px] font-black">{star}</span>
-                                            </button>
-                                        ))}
-                                    </div>
-                                </div>
-                            );
-                        })}
-
-                        <div className="space-y-4">
-                            <p className="font-bold text-gray-800">Additional Remarks (Optional)</p>
-                            <textarea
-                                value={remarks}
-                                onChange={(e) => setRemarks(e.target.value)}
-                                placeholder="Any specific comments about teaching methodology, materials, or general interaction..."
-                                className="w-full p-4 bg-gray-50 border-2 border-gray-100 rounded-2xl focus:border-blue-500 outline-none transition-all h-32 resize-none"
-                            />
-                        </div>
-
-                        <button
-                            type="submit"
-                            className="w-full py-5 bg-blue-600 text-white font-black rounded-[24px] hover:bg-blue-700 transition-all shadow-xl shadow-blue-500/30 flex items-center justify-center gap-3 active:scale-[0.98]"
-                        >
-                            Submit Monthly Feedback
-                        </button>
-                    </form>
-                </div>
+            <div className="flex flex-col items-center justify-center py-24">
+                <div className="w-10 h-10 border-4 border-blue-600 border-t-transparent rounded-full animate-spin"></div>
+                <p className="mt-4 text-xs font-bold text-gray-400 uppercase tracking-widest">Loading Feedback Portal...</p>
             </div>
         );
     }
 
     return (
-        <div className="max-w-6xl mx-auto">
-            <div className="flex justify-between items-end mb-10">
+        <div className="max-w-6xl mx-auto space-y-6">
+            {/* Header with Stats */}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-6 rounded-2xl border border-gray-100 shadow-sm">
                 <div>
-                    <h1 className="text-4xl font-black text-gray-900 tracking-tight">Monthly Feedback</h1>
-                    <p className="text-gray-500 mt-2 font-medium">Share your experience with the teaching staff for your current subjects.</p>
+                    <h1 className="text-2xl font-black text-gray-900 tracking-tight flex items-center gap-2">
+                        <div className="p-2 bg-blue-50 text-blue-600 rounded-xl">
+                            <FaCommentDots size={20} />
+                        </div>
+                        Monthly Faculty Feedback
+                    </h1>
+                    <p className="text-gray-500 text-xs font-medium mt-1">
+                        Provide confidential ratings and constructive feedback for each course faculty.
+                    </p>
                 </div>
-                <div className="px-5 py-3 bg-blue-50 text-blue-700 rounded-2xl flex items-center gap-3 border border-blue-100">
-                    <FaRegClock className="animate-pulse" />
-                    <span className="text-sm font-black uppercase tracking-widest">March 2026 Cycle</span>
+                
+                <div className="flex items-center gap-3">
+                    <div className="px-3.5 py-1.5 bg-blue-50 text-blue-700 rounded-xl flex items-center gap-2 border border-blue-100 text-xs font-bold">
+                        <FaRegClock className="text-blue-500" />
+                        <span>{currentCycleString}</span>
+                    </div>
+                    <div className="px-3 py-1.5 bg-gray-50 text-gray-600 rounded-xl text-xs font-bold border border-gray-200/60">
+                        <span className="text-blue-600 font-extrabold">{submittedCount}</span>
+                        <span className="text-gray-400">/{subjects.length} Submitted</span>
+                    </div>
                 </div>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
+            {/* Subjects Grid */}
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                 {subjects.map((item, idx) => (
                     <div 
                         key={idx} 
-                        className={`group bg-white p-8 rounded-[32px] shadow-xl transition-all border border-gray-100 flex flex-col justify-between ${
-                            item.isSubmitted ? 'opacity-75 grayscale-[0.5]' : 'hover:scale-[1.02] hover:shadow-2xl hover:shadow-blue-500/10'
+                        className={`bg-white rounded-2xl p-5 border transition-all duration-200 flex flex-col justify-between ${
+                            item.isSubmitted 
+                                ? 'border-gray-200 bg-gray-50/40 opacity-80' 
+                                : 'border-gray-100 shadow-sm hover:border-blue-300 hover:shadow-md'
                         }`}
                     >
                         <div>
-                            <div className="flex justify-between items-start mb-6">
-                                <div className={`p-4 rounded-3xl ${item.isSubmitted ? 'bg-gray-100 text-gray-400' : 'bg-blue-50 text-blue-600'}`}>
-                                    <FaCommentDots size={28} />
-                                </div>
-                                {item.isSubmitted && (
-                                    <span className="px-4 py-1.5 bg-green-100 text-green-700 text-[10px] font-black uppercase tracking-widest rounded-full flex items-center gap-2">
-                                        <FaCheckCircle /> Submitted
+                            {/* Card Top: Subject badge & status */}
+                            <div className="flex items-center justify-between gap-2 mb-3">
+                                <span className="px-2.5 py-1 bg-blue-50 text-blue-700 text-[10px] font-black uppercase tracking-wider rounded-lg border border-blue-100/80">
+                                    Course
+                                </span>
+                                {item.isSubmitted ? (
+                                    <span className="px-2.5 py-1 bg-emerald-50 text-emerald-700 text-[10px] font-bold uppercase tracking-wider rounded-lg border border-emerald-100 flex items-center gap-1">
+                                        <FaCheckCircle size={10} /> Submitted
+                                    </span>
+                                ) : (
+                                    <span className="px-2.5 py-1 bg-amber-50 text-amber-700 text-[10px] font-bold uppercase tracking-wider rounded-lg border border-amber-100">
+                                        Pending
                                     </span>
                                 )}
                             </div>
-                            <h3 className="text-2xl font-black text-gray-900 mb-2">{item.subject}</h3>
-                            <p className="text-gray-400 font-bold uppercase text-[10px] tracking-widest flex items-center gap-2 mb-6">
-                                <span className="w-2 h-2 rounded-full bg-blue-500"></span>
-                                Prof. {item.facultyName}
-                            </p>
+
+                            {/* Subject Title */}
+                            <h3 className="text-base font-bold text-gray-900 leading-snug mb-1 line-clamp-2">
+                                {item.subject}
+                            </h3>
+
+                            {/* Faculty Name */}
+                            <div className="flex items-center gap-2 text-gray-500 text-xs font-medium mb-4">
+                                <FaUserTie className="text-blue-500 flex-shrink-0" size={12} />
+                                <span className="truncate">Prof. {item.facultyName}</span>
+                            </div>
                         </div>
 
-                        {item.isSubmitted ? (
-                            <div className="p-4 bg-gray-50 rounded-2xl text-center border-2 border-dashed border-gray-200">
-                                <p className="text-gray-400 text-xs font-medium">Feedback already submitted for this subject this month.</p>
-                            </div>
-                        ) : (
-                            <button
-                                onClick={() => {
-                                    setSelectedSubject(item);
-                                    setShowForm(true);
-                                }}
-                                className="w-full py-4 bg-gray-900 text-white rounded-[20px] font-black text-sm uppercase tracking-widest hover:bg-blue-600 transition-all active:scale-[0.98] shadow-lg shadow-gray-900/10"
-                            >
-                                Give Feedback
-                            </button>
-                        )}
+                        {/* Card Bottom CTA */}
+                        <div className="pt-3 border-t border-gray-100/80 mt-2">
+                            {item.isSubmitted ? (
+                                <div className="py-2 text-center text-xs font-bold text-gray-400 bg-gray-100/60 rounded-xl">
+                                    Completed for this cycle
+                                </div>
+                            ) : (
+                                <button
+                                    type="button"
+                                    onClick={() => handleOpenFeedback(item)}
+                                    className="w-full py-2.5 px-4 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white rounded-xl font-bold text-xs shadow-md shadow-blue-500/15 hover:shadow-lg hover:shadow-blue-500/25 transition-all duration-200 flex items-center justify-center gap-2 active:scale-[0.98]"
+                                >
+                                    <FaCommentDots size={12} />
+                                    <span>Give Feedback</span>
+                                </button>
+                            )}
+                        </div>
                     </div>
                 ))}
+
+                {subjects.length === 0 && (
+                    <div className="col-span-full text-center py-16 bg-white rounded-2xl border-2 border-dashed border-gray-200 p-8">
+                        <FaGraduationCap size={36} className="text-gray-300 mx-auto mb-3" />
+                        <h3 className="text-sm font-bold text-gray-700 uppercase tracking-wider">No Eligible Subjects</h3>
+                        <p className="text-gray-400 text-xs mt-1">There are currently no course feedback cycles open for your enrolled subjects.</p>
+                    </div>
+                )}
             </div>
 
-            {subjects.length === 0 && (
-                <div className="text-center py-20 bg-gray-50 rounded-[40px] border-2 border-dashed border-gray-200">
-                    <p className="text-gray-400 font-bold">No eligible subjects found for feedback.</p>
+            {/* Feedback Modal */}
+            {showModal && selectedSubject && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-gray-900/60 backdrop-blur-sm animate-in fade-in duration-200">
+                    <div className="bg-white w-full max-w-2xl rounded-2xl shadow-2xl border border-gray-100 flex flex-col max-h-[90vh] overflow-hidden">
+                        {/* Modal Header */}
+                        <div className="px-6 py-4 bg-gradient-to-r from-blue-600 to-indigo-700 text-white flex items-center justify-between">
+                            <div>
+                                <div className="text-[10px] uppercase font-black tracking-widest text-blue-200">
+                                    {currentCycleString} Feedback
+                                </div>
+                                <h2 className="text-lg font-bold leading-tight">{selectedSubject.subject}</h2>
+                                <p className="text-xs text-blue-100 mt-0.5">Faculty: Prof. {selectedSubject.facultyName}</p>
+                            </div>
+                            <button
+                                type="button"
+                                onClick={() => setShowModal(false)}
+                                className="p-2 text-white/80 hover:text-white hover:bg-white/10 rounded-xl transition-colors"
+                            >
+                                <FaTimes size={16} />
+                            </button>
+                        </div>
+
+                        {/* Modal Body */}
+                        <form onSubmit={handleSubmit} className="p-6 overflow-y-auto space-y-5 flex-1 divide-y divide-gray-100">
+                            <div className="pb-2">
+                                <p className="text-xs font-semibold text-gray-500">
+                                    Rate each metric from 1 (Poor) to 5 (Excellent). Your evaluation is recorded confidentially.
+                                </p>
+                            </div>
+
+                            {questions.map((q, idx) => {
+                                const currentVal = q.key === null ? ratings.overall : ratings[q.section][q.key];
+                                const scoreInfo = getScoreLabel(currentVal);
+                                return (
+                                    <div key={idx} className="pt-4 first:pt-0">
+                                        <div className="flex items-center justify-between mb-1.5 gap-2">
+                                            <div>
+                                                <span className="text-xs font-bold text-gray-900">{idx + 1}. {q.label}</span>
+                                                <p className="text-[11px] text-gray-500 leading-tight">{q.text}</p>
+                                            </div>
+                                            <span className={`px-2 py-0.5 text-[10px] font-extrabold uppercase rounded-md border shrink-0 ${scoreInfo.color}`}>
+                                                {scoreInfo.text} ({currentVal}/5)
+                                            </span>
+                                        </div>
+
+                                        {/* 5-Star Row */}
+                                        <div className="flex items-center gap-2 mt-2">
+                                            {[1, 2, 3, 4, 5].map(star => {
+                                                const isSelected = currentVal >= star;
+                                                return (
+                                                    <button
+                                                        key={star}
+                                                        type="button"
+                                                        onClick={() => handleRatingChange(q.section, q.key, star)}
+                                                        className={`flex-1 py-2 rounded-xl border text-xs font-bold transition-all flex items-center justify-center gap-1.5 ${
+                                                            currentVal === star
+                                                                ? 'border-blue-600 bg-blue-50 text-blue-700 shadow-sm ring-2 ring-blue-500/20'
+                                                                : isSelected
+                                                                ? 'border-blue-200 bg-blue-50/40 text-blue-600'
+                                                                : 'border-gray-200 bg-gray-50/50 text-gray-400 hover:border-gray-300 hover:bg-white'
+                                                        }`}
+                                                    >
+                                                        <FaStar size={12} className={isSelected ? 'text-amber-400' : 'text-gray-300'} />
+                                                        <span>{star}</span>
+                                                    </button>
+                                                );
+                                            })}
+                                        </div>
+                                    </div>
+                                );
+                            })}
+
+                            {/* Remarks */}
+                            <div className="pt-4">
+                                <label className="block text-xs font-bold text-gray-900 mb-1.5">
+                                    Additional Remarks (Optional)
+                                </label>
+                                <textarea
+                                    value={remarks}
+                                    onChange={(e) => setRemarks(e.target.value)}
+                                    placeholder="Share constructive feedback or specific suggestions..."
+                                    className="w-full p-3 bg-gray-50 border border-gray-200 rounded-xl text-xs font-medium text-gray-800 placeholder-gray-400 focus:bg-white focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 outline-none transition-all h-20 resize-none"
+                                />
+                            </div>
+
+                            {/* Modal Footer */}
+                            <div className="pt-4 flex items-center justify-end gap-3">
+                                <button
+                                    type="button"
+                                    onClick={() => setShowModal(false)}
+                                    className="px-4 py-2 text-xs font-bold text-gray-600 hover:bg-gray-100 rounded-xl transition-colors"
+                                >
+                                    Cancel
+                                </button>
+                                <button
+                                    type="submit"
+                                    disabled={submitting}
+                                    className="px-5 py-2.5 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white text-xs font-bold rounded-xl shadow-md shadow-blue-500/20 transition-all flex items-center gap-2 active:scale-95 disabled:opacity-50"
+                                >
+                                    {submitting ? (
+                                        <>
+                                            <div className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin"></div>
+                                            <span>Submitting...</span>
+                                        </>
+                                    ) : (
+                                        <>
+                                            <FaPaperPlane size={11} />
+                                            <span>Submit Feedback</span>
+                                        </>
+                                    )}
+                                </button>
+                            </div>
+                        </form>
+                    </div>
                 </div>
             )}
         </div>

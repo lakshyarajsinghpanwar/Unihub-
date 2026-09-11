@@ -2,7 +2,9 @@ const express = require('express');
 const router = express.Router();
 const {
     getUsers,
+    getUserSummaryCounts,
     getUserById,
+    getMyProfile,
     deleteUser,
     updateUser,
     changePassword,
@@ -23,8 +25,12 @@ const { requirePermission } = require('../middleware/permissionMiddleware');
 // Protect all routes
 router.use(protect);
 
+router.get('/profile', getMyProfile);
+
 router.route('/')
     .get(authorize('admin', 'staff'), getUsers);
+
+router.get('/counts', authorize('admin', 'staff'), getUserSummaryCounts);
 
 router.put('/change-password', changePassword);
 router.get('/students/:division', authorize('faculty', 'admin'), getStudentsByDivision);

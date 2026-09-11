@@ -3,31 +3,29 @@ import axios from 'axios';
 import { toast } from 'react-toastify';
 import {
     FaUserTie, FaSearch, FaTimes, FaEye, FaFilePdf, FaFileExcel,
-    FaChalkboardTeacher, FaUniversity, FaCalendarCheck, FaBookOpen, FaUsers
+    FaUniversity, FaCalendarCheck, FaBookOpen, FaUsers, FaEnvelope, FaPhone
 } from 'react-icons/fa';
 
 const API = 'http://localhost:5001/api/academic';
 
-// ── Helpers ──────────────────────────────────────────────────────────────
 const positionColorConfig = {
-    'Professor': { bg: 'bg-purple-50', text: 'text-purple-700', border: 'border-purple-100' },
-    'Associate Professor': { bg: 'bg-indigo-50', text: 'text-indigo-700', border: 'border-indigo-100' },
-    'Assistant Professor': { bg: 'bg-blue-50', text: 'text-blue-700', border: 'border-blue-100' },
-    'Lecturer': { bg: 'bg-emerald-50', text: 'text-emerald-700', border: 'border-emerald-100' },
-    'Lab Instructor': { bg: 'bg-amber-50', text: 'text-amber-700', border: 'border-amber-100' },
-    'Teaching Assistant': { bg: 'bg-rose-50', text: 'text-rose-700', border: 'border-rose-100' }
+    'Professor': { bg: 'bg-purple-50', text: 'text-purple-700', border: 'border-purple-200' },
+    'Associate Professor': { bg: 'bg-indigo-50', text: 'text-indigo-700', border: 'border-indigo-200' },
+    'Assistant Professor': { bg: 'bg-blue-50', text: 'text-blue-700', border: 'border-blue-200' },
+    'Lecturer': { bg: 'bg-emerald-50', text: 'text-emerald-700', border: 'border-emerald-200' },
+    'Lab Instructor': { bg: 'bg-amber-50', text: 'text-amber-700', border: 'border-amber-200' },
+    'Teaching Assistant': { bg: 'bg-rose-50', text: 'text-rose-700', border: 'border-rose-200' }
 };
 
 const Pill = ({ label, config }) => {
     const c = config?.[label] || { bg: 'bg-gray-50', text: 'text-gray-600', border: 'border-gray-200' };
     return (
-        <span className={`px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wider border ${c.bg} ${c.text} ${c.border}`}>
+        <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${c.bg} ${c.text} ${c.border}`}>
             {label}
         </span>
     );
 };
 
-// ── Export helpers ────────────────────────────────────────────────────────
 const exportToCSV = (rows) => {
     const headers = ['Staff ID', 'Name', 'Position', 'Department', 'Specialization', 'Subjects Assigned', 'Divisions Assigned', 'Total Weekly Classes', 'Email', 'Phone Number', 'Date of Joining'];
     const csvRows = [
@@ -75,7 +73,6 @@ const exportToHTML = (rows) => {
     URL.revokeObjectURL(url);
 };
 
-// ── Main Component ────────────────────────────────────────────────────────
 const FacultyList = () => {
     const token = localStorage.getItem('token');
     const config = { headers: { Authorization: `Bearer ${token}` } };
@@ -107,14 +104,10 @@ const FacultyList = () => {
         load();
     }, []);
 
-    // ── Derived filter options ────────────────────────────────────────────
     const uniquePositions = ['Professor', 'Associate Professor', 'Assistant Professor', 'Lecturer', 'Lab Instructor', 'Teaching Assistant'];
-    
-    // Aggregate unique subjects and divisions from all rows
     const uniqueSubjects = [...new Set(rows.flatMap(r => r.workload.subjectsAssigned))].sort();
     const uniqueDivisions = [...new Set(rows.flatMap(r => r.workload.divisionsAssigned))].sort();
 
-    // ── Filtered rows ─────────────────────────────────────────────────────
     const filtered = rows.filter(r => {
         const term = searchTerm.toLowerCase();
         const matchSearch = !searchTerm ||
@@ -124,109 +117,102 @@ const FacultyList = () => {
             
         return (
             matchSearch &&
-            (!filterPosition || r.position  === filterPosition) &&
+            (!filterPosition || r.position === filterPosition) &&
             (!filterSubject  || r.workload.subjectsAssigned.includes(filterSubject)) &&
             (!filterDivision || r.workload.divisionsAssigned.includes(filterDivision))
         );
     });
 
-    // ── Loading ───────────────────────────────────────────────────────────
     if (loading) return (
         <div className="flex flex-col items-center justify-center min-h-[60vh] gap-4">
-            <div className="w-14 h-14 border-4 border-indigo-500 border-t-transparent rounded-full animate-spin" />
-            <p className="text-gray-400 font-bold animate-pulse text-sm uppercase tracking-wider">Loading departmental faculty...</p>
+            <div className="w-12 h-12 border-4 border-indigo-600 border-t-transparent rounded-full animate-spin" />
+            <p className="text-gray-400 font-bold text-xs uppercase tracking-wider animate-pulse">Loading Department Faculty...</p>
         </div>
     );
 
     return (
-        <div className="p-6 md:p-8 max-w-[1400px] mx-auto min-h-screen">
-
-            {/* ── PAGE HEADER ── */}
-            <div className="mb-8 flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
+        <div className="p-6 md:p-8 max-w-[1400px] mx-auto min-h-screen space-y-6">
+            {/* Header */}
+            <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bg-white p-6 rounded-3xl border border-gray-100 shadow-sm">
                 <div>
-                    <h1 className="text-3xl font-black text-gray-900 flex items-center gap-3">
-                        <span className="p-3 bg-indigo-600 rounded-2xl shadow-lg shadow-indigo-200">
-                            <FaUserTie className="text-white" size={22} />
-                        </span>
-                        Faculty List
-                    </h1>
-                    <p className="text-gray-400 mt-2 ml-1 font-medium text-sm">
-                        {rows.length === 0
-                            ? 'No faculty members found in your department.'
-                            : `${rows.length} faculty member(s) found in your department`}
-                    </p>
+                    <div className="flex items-center gap-3">
+                        <div className="w-12 h-12 rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center text-xl shadow-xs">
+                            <FaUserTie />
+                        </div>
+                        <div>
+                            <h1 className="text-2xl font-black text-gray-900">Faculty Roster</h1>
+                            <p className="text-xs text-gray-500 font-medium mt-0.5">
+                                {rows.length === 0
+                                    ? 'No faculty members found in department.'
+                                    : `${rows.length} faculty member${rows.length === 1 ? '' : 's'} registered in your department`}
+                            </p>
+                        </div>
+                    </div>
                 </div>
 
-                {/* Export buttons */}
                 {filtered.length > 0 && (
-                    <div className="flex gap-2">
+                    <div className="flex items-center gap-2.5 self-end sm:self-auto">
                         <button
                             onClick={() => exportToCSV(filtered)}
-                            className="flex items-center gap-2 px-4 py-2.5 bg-emerald-600 text-white rounded-xl font-black text-xs hover:bg-emerald-700 transition-all shadow-sm shadow-emerald-200"
+                            className="inline-flex items-center gap-2 px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-bold text-xs transition-colors shadow-xs"
                         >
                             <FaFileExcel size={13} /> Export CSV
                         </button>
                         <button
                             onClick={() => exportToHTML(filtered)}
-                            className="flex items-center gap-2 px-4 py-2.5 bg-rose-600 text-white rounded-xl font-black text-xs hover:bg-rose-700 transition-all shadow-sm shadow-rose-200"
+                            className="inline-flex items-center gap-2 px-3.5 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-xl font-bold text-xs transition-colors shadow-xs"
                         >
-                            <FaFilePdf size={13} /> Export Excel View
+                            <FaFilePdf size={13} /> Export PDF
                         </button>
                     </div>
                 )}
             </div>
 
-            {/* ── FILTERS & SEARCH ── */}
+            {/* Search & Filters */}
             {rows.length > 0 && (
-                <div className="bg-white p-5 rounded-[24px] shadow-sm border border-gray-100 mb-6 flex flex-col lg:flex-row gap-4">
-                    {/* Search Component */}
-                    <div className="relative flex-1 group">
-                        <div className="absolute inset-y-0 left-4 flex items-center pointer-events-none text-gray-400 group-focus-within:text-indigo-500 transition-colors">
-                            <FaSearch />
-                        </div>
+                <div className="bg-white p-4 rounded-2xl border border-gray-100 shadow-sm flex flex-col md:flex-row gap-3">
+                    <div className="relative flex-1">
+                        <FaSearch className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400 text-xs pointer-events-none" />
                         <input
                             type="text"
-                            placeholder="Search by Faculty Name, Staff ID, or Subject..."
+                            placeholder="Search by faculty name, staff ID, or subject..."
                             value={searchTerm}
                             onChange={(e) => setSearchTerm(e.target.value)}
-                            className="w-full pl-12 pr-10 py-3.5 bg-gray-50 border-none rounded-2xl text-sm font-bold text-gray-700 focus:ring-2 focus:ring-indigo-500/20 focus:bg-white transition-all placeholder:font-medium"
+                            className="w-full pl-9 pr-8 py-2 bg-gray-50 border border-gray-200 rounded-xl text-xs font-semibold text-gray-800 placeholder:text-gray-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
                         />
                         {searchTerm && (
                             <button
                                 onClick={() => setSearchTerm('')}
-                                className="absolute inset-y-0 right-4 flex items-center text-gray-400 hover:text-gray-600"
+                                className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600"
                             >
-                                <FaTimes />
+                                <FaTimes size={12} />
                             </button>
                         )}
                     </div>
 
-                    <div className="flex flex-wrap gap-3">
-                        {/* Position Filter */}
+                    <div className="flex flex-wrap items-center gap-2.5">
                         <select
                             value={filterPosition}
                             onChange={(e) => setFilterPosition(e.target.value)}
-                            className="bg-gray-50 border-none text-gray-600 text-sm rounded-xl px-4 py-3 font-bold focus:ring-2 focus:ring-indigo-500/20 outline-none appearance-none min-w-[160px] cursor-pointer"
+                            className="bg-gray-50 border border-gray-200 text-gray-700 text-xs font-bold rounded-xl px-3 py-2 outline-none focus:ring-2 focus:ring-indigo-500/20 cursor-pointer"
                         >
                             <option value="">All Positions</option>
                             {uniquePositions.map(pos => <option key={pos} value={pos}>{pos}</option>)}
                         </select>
 
-                        {/* Subject Filter */}
                         <select
                             value={filterSubject}
                             onChange={(e) => setFilterSubject(e.target.value)}
-                            className="bg-gray-50 border-none text-gray-600 text-sm rounded-xl px-4 py-3 font-bold focus:ring-2 focus:ring-indigo-500/20 outline-none appearance-none min-w-[160px] cursor-pointer"
+                            className="bg-gray-50 border border-gray-200 text-gray-700 text-xs font-bold rounded-xl px-3 py-2 outline-none focus:ring-2 focus:ring-indigo-500/20 cursor-pointer"
                         >
                             <option value="">All Subjects</option>
                             {uniqueSubjects.map(sub => <option key={sub} value={sub}>{sub}</option>)}
                         </select>
 
-                        {/* Division Filter */}
                         <select
                             value={filterDivision}
                             onChange={(e) => setFilterDivision(e.target.value)}
-                            className="bg-gray-50 border-none text-gray-600 text-sm rounded-xl px-4 py-3 font-bold focus:ring-2 focus:ring-indigo-500/20 outline-none appearance-none min-w-[160px] cursor-pointer"
+                            className="bg-gray-50 border border-gray-200 text-gray-700 text-xs font-bold rounded-xl px-3 py-2 outline-none focus:ring-2 focus:ring-indigo-500/20 cursor-pointer"
                         >
                             <option value="">All Divisions</option>
                             {uniqueDivisions.map(div => <option key={div} value={div}>{div}</option>)}
@@ -235,70 +221,71 @@ const FacultyList = () => {
                 </div>
             )}
 
-            {/* ── MAIN DATA TABLE ── */}
-            <div className="bg-white rounded-[32px] shadow-sm border border-gray-100 overflow-hidden">
-                <div className="overflow-x-auto">
-                    <table className="w-full text-left border-collapse">
+            {/* Faculty Table - Compact & No Horizontal Overflow */}
+            <div className="bg-white rounded-3xl border border-gray-100 shadow-sm overflow-hidden">
+                <div className="w-full overflow-x-auto">
+                    <table className="w-full text-left text-xs border-collapse">
                         <thead>
-                            <tr className="bg-gray-50/50">
-                                <th className="px-8 py-5 text-[10px] font-black text-gray-400 uppercase tracking-widest whitespace-nowrap">Staff ID</th>
-                                <th className="px-8 py-5 text-[10px] font-black text-gray-400 uppercase tracking-widest whitespace-nowrap">Faculty Name</th>
-                                <th className="px-8 py-5 text-[10px] font-black text-gray-400 uppercase tracking-widest whitespace-nowrap">Position</th>
-                                <th className="px-8 py-5 text-[10px] font-black text-gray-400 uppercase tracking-widest whitespace-nowrap">Subjects Assigned</th>
-                                <th className="px-8 py-5 text-[10px] font-black text-gray-400 uppercase tracking-widest whitespace-nowrap">Weekly Classes</th>
-                                <th className="px-8 py-5 text-[10px] font-black text-gray-400 uppercase tracking-widest text-center whitespace-nowrap">Action</th>
+                            <tr className="bg-gray-50/80 border-b border-gray-100 text-gray-400 uppercase text-[10px] font-bold tracking-wider">
+                                <th className="px-5 py-3.5 w-28">Staff ID</th>
+                                <th className="px-5 py-3.5 min-w-[200px]">Faculty Member</th>
+                                <th className="px-5 py-3.5 w-44">Designation</th>
+                                <th className="px-5 py-3.5 min-w-[240px]">Assigned Subjects</th>
+                                <th className="px-5 py-3.5 w-28 text-center">Weekly Load</th>
+                                <th className="px-5 py-3.5 w-24 text-right">Action</th>
                             </tr>
                         </thead>
-                        <tbody className="divide-y divide-gray-50 text-sm">
+                        <tbody className="divide-y divide-gray-100 font-medium">
                             {filtered.length > 0 ? filtered.map((row) => (
-                                <tr key={row._id} className="hover:bg-indigo-50/30 transition-colors group">
-                                    <td className="px-8 py-5 text-gray-500 font-bold whitespace-nowrap">{row.staffId}</td>
-                                    <td className="px-8 py-5">
+                                <tr key={row._id} className="hover:bg-indigo-50/20 transition-colors">
+                                    <td className="px-5 py-3.5 font-mono font-bold text-gray-500">
+                                        {row.staffId}
+                                    </td>
+                                    <td className="px-5 py-3.5">
                                         <div className="flex flex-col">
-                                            <span className="font-black text-gray-900">{row.name}</span>
-                                            <span className="text-xs text-gray-400 font-medium">{row.email}</span>
+                                            <span className="font-bold text-gray-900 text-xs">{row.name}</span>
+                                            <span className="text-[11px] text-gray-400 font-normal truncate max-w-[200px]">{row.email}</span>
                                         </div>
                                     </td>
-                                    <td className="px-8 py-5 whitespace-nowrap">
+                                    <td className="px-5 py-3.5">
                                         <Pill label={row.position} config={positionColorConfig} />
                                     </td>
-                                    <td className="px-8 py-5">
-                                        <div className="flex flex-wrap gap-1 max-w-[200px]">
+                                    <td className="px-5 py-3.5">
+                                        <div className="flex flex-wrap gap-1.5 max-w-[340px]">
                                             {row.workload.subjectsAssigned.length > 0 ? (
                                                 row.workload.subjectsAssigned.map((sub, i) => (
-                                                    <span key={i} className="text-xs font-bold text-gray-600 bg-gray-100 px-2 py-0.5 rounded-md truncate max-w-[150px]">
+                                                    <span key={i} className="text-[11px] font-medium text-gray-700 bg-gray-100 border border-gray-200/60 px-2 py-0.5 rounded-md whitespace-normal leading-tight">
                                                         {sub}
                                                     </span>
                                                 ))
                                             ) : (
-                                                <span className="text-xs text-gray-400 italic">None</span>
+                                                <span className="text-[11px] text-gray-400 italic">No assigned subjects</span>
                                             )}
                                         </div>
                                     </td>
-                                    <td className="px-8 py-5">
-                                        <div className="flex items-center gap-2">
-                                            <span className="font-black text-indigo-600 bg-indigo-50 px-3 py-1 rounded-lg">
-                                                {row.workload.totalWeeklyClasses}
-                                            </span>
-                                            <span className="text-xs text-gray-400 font-bold">Slots</span>
-                                        </div>
+                                    <td className="px-5 py-3.5 text-center">
+                                        <span className="inline-flex items-center gap-1 font-bold text-indigo-700 bg-indigo-50 px-2.5 py-1 rounded-lg">
+                                            {row.workload.totalWeeklyClasses} <span className="text-[10px] text-indigo-400 font-normal">slots</span>
+                                        </span>
                                     </td>
-                                    <td className="px-8 py-5 text-center">
+                                    <td className="px-5 py-3.5 text-right">
                                         <button
                                             onClick={() => setSelectedRow(row)}
-                                            className="inline-flex items-center gap-2 px-4 py-2 bg-white border-2 border-gray-100 rounded-xl text-xs font-black text-indigo-600 uppercase tracking-wider hover:border-indigo-100 hover:bg-indigo-50 transition-all focus:ring-4 focus:ring-indigo-50"
+                                            className="p-2 bg-gray-50 hover:bg-indigo-50 hover:text-indigo-600 text-gray-600 rounded-xl transition-colors border border-gray-200 cursor-pointer"
+                                            aria-label="View faculty profile and workload"
+                                            title="View faculty profile and workload"
                                         >
-                                            <FaEye /> View
+                                            <FaEye size={13} />
                                         </button>
                                     </td>
                                 </tr>
                             )) : (
                                 <tr>
-                                    <td colSpan="6" className="px-8 py-16 text-center">
-                                        <div className="w-16 h-16 bg-gray-50 rounded-full flex items-center justify-center mx-auto mb-4 text-gray-300">
-                                            <FaUsers size={24} />
+                                    <td colSpan="6" className="px-6 py-16 text-center text-gray-400">
+                                        <div className="w-12 h-12 bg-gray-50 rounded-full flex items-center justify-center mx-auto mb-2 text-gray-300">
+                                            <FaUsers size={20} />
                                         </div>
-                                        <div className="text-gray-400 font-bold text-sm">No faculty matching your filters</div>
+                                        <p className="font-bold text-gray-500 text-xs">No faculty matching search filters</p>
                                     </td>
                                 </tr>
                             )}
@@ -307,107 +294,145 @@ const FacultyList = () => {
                 </div>
             </div>
 
-            {/* ── DETAIL MODAL ── */}
+            {/* Profile Dossier Modal — Light Professional University Styling */}
             {selectedRow && (
                 <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-                    <div className="absolute inset-0 bg-gray-900/40 backdrop-blur-sm" onClick={() => setSelectedRow(null)} />
-                    <div className="bg-white rounded-[32px] shadow-2xl w-full max-w-2xl overflow-hidden relative z-10 animate-in fade-in zoom-in-95 duration-200">
-                        
-                        {/* Header */}
-                        <div className="px-8 py-6 bg-indigo-600 flex justify-between items-start">
-                            <div>
-                                <h3 className="text-2xl font-black text-white">{selectedRow.name}</h3>
-                                <div className="flex items-center gap-3 mt-2">
-                                    <span className="px-2.5 py-1 bg-white/20 rounded-md text-[10px] font-black text-white uppercase tracking-wider">
-                                        {selectedRow.position}
-                                    </span>
-                                    <span className="text-indigo-100 text-sm font-medium">{selectedRow.staffId}</span>
+                    <div className="absolute inset-0 bg-gray-900/40 backdrop-blur-xs" onClick={() => setSelectedRow(null)} />
+                    <div className="bg-white rounded-2xl shadow-xl w-full max-w-2xl overflow-hidden relative z-10 animate-in fade-in zoom-in-95 duration-150 border border-gray-200">
+                        {/* Compact Professional Modal Header */}
+                        <div className="px-6 py-4 bg-white border-b border-gray-100 flex justify-between items-center shrink-0">
+                            <div className="flex items-center gap-3.5">
+                                <div className="w-11 h-11 rounded-xl bg-blue-50 text-blue-700 font-black text-lg border border-blue-100 flex items-center justify-center shrink-0">
+                                    {selectedRow.name.charAt(0)}
+                                </div>
+                                <div>
+                                    <h3 className="text-base font-black text-gray-900">{selectedRow.name}</h3>
+                                    <div className="flex items-center gap-2 mt-0.5 flex-wrap">
+                                        <span className="text-xs font-bold text-gray-600">{selectedRow.position}</span>
+                                        <span className="text-gray-300">•</span>
+                                        <span className="text-xs font-mono text-gray-500">ID: {selectedRow.staffId}</span>
+                                        <span className="text-gray-300">•</span>
+                                        <span className="text-xs text-blue-600 font-semibold">{selectedRow.department}</span>
+                                    </div>
                                 </div>
                             </div>
-                            <button onClick={() => setSelectedRow(null)} className="w-8 h-8 flex items-center justify-center bg-white/10 hover:bg-white/20 rounded-full text-white transition-colors">
-                                <FaTimes />
+                            <button
+                                onClick={() => setSelectedRow(null)}
+                                className="p-2 rounded-xl text-gray-400 hover:text-gray-700 hover:bg-gray-100 transition-colors cursor-pointer"
+                                aria-label="Close modal"
+                            >
+                                <FaTimes size={15} />
                             </button>
                         </div>
 
-                        {/* Body */}
-                        <div className="p-8">
-                            <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
-                                {/* Left Col */}
-                                <div className="space-y-6">
-                                    <div>
-                                        <p className="text-[10px] font-black text-gray-400 uppercase tracking-widest mb-1">Department</p>
-                                        <p className="text-sm font-bold text-gray-900 flex items-center gap-2">
-                                            <FaUniversity className="text-gray-400" /> {selectedRow.department}
-                                        </p>
-                                    </div>
-                                    <div>
-                                        <p className="text-[10px] font-black text-gray-400 uppercase tracking-widest mb-1">Specialization</p>
-                                        <p className="text-sm font-bold text-gray-900 flex items-center gap-2">
-                                            <FaBookOpen className="text-gray-400" /> {selectedRow.specialization}
-                                        </p>
-                                    </div>
-                                    <div>
-                                        <p className="text-[10px] font-black text-gray-400 uppercase tracking-widest mb-1">Contact Info</p>
-                                        <div className="space-y-1 mt-2 bg-gray-50 rounded-xl p-3 border border-gray-100">
-                                            <p className="text-sm font-bold text-gray-700 truncate">{selectedRow.email}</p>
-                                            <p className="text-sm font-bold text-gray-700">{selectedRow.phoneNumber}</p>
+                        {/* Modal Body — Clean Two-Column Layout */}
+                        <div className="p-6 space-y-4 max-h-[75vh] overflow-y-auto">
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                                {/* Left Column: Professional Info & Contact */}
+                                <div className="space-y-3">
+                                    <div className="bg-gray-50/80 p-4 rounded-xl border border-gray-200/70 space-y-3">
+                                        <h4 className="text-[11px] font-black uppercase tracking-wider text-gray-500 flex items-center gap-1.5">
+                                            <FaUniversity className="text-blue-600" /> Professional Information
+                                        </h4>
+                                        <div className="space-y-2 text-xs">
+                                            <div>
+                                                <span className="text-gray-400 text-[10px] font-bold uppercase block">Department</span>
+                                                <span className="font-semibold text-gray-800">{selectedRow.department}</span>
+                                            </div>
+                                            <div>
+                                                <span className="text-gray-400 text-[10px] font-bold uppercase block">Specialization</span>
+                                                <span className="font-semibold text-gray-800">{selectedRow.specialization || 'General Academic Focus'}</span>
+                                            </div>
+                                            <div>
+                                                <span className="text-gray-400 text-[10px] font-bold uppercase block">Joining Date</span>
+                                                <span className="font-semibold text-gray-800">
+                                                    {new Date(selectedRow.joiningDate).toLocaleDateString('en-IN', { year: 'numeric', month: 'short', day: 'numeric' })}
+                                                </span>
+                                            </div>
                                         </div>
                                     </div>
-                                    <div>
-                                        <p className="text-[10px] font-black text-gray-400 uppercase tracking-widest mb-1">Date of Joining</p>
-                                        <p className="text-sm font-bold text-gray-900 block">
-                                            {new Date(selectedRow.joiningDate).toLocaleDateString('en-IN', { year: 'numeric', month: 'long', day: 'numeric' })}
-                                        </p>
+
+                                    <div className="bg-gray-50/80 p-4 rounded-xl border border-gray-200/70 space-y-2.5">
+                                        <h4 className="text-[11px] font-black uppercase tracking-wider text-gray-500 flex items-center gap-1.5">
+                                            <FaEnvelope className="text-blue-600" /> Contact Details
+                                        </h4>
+                                        <div className="space-y-1.5 text-xs font-medium text-gray-700">
+                                            <p className="flex items-center gap-2">
+                                                <FaEnvelope className="text-gray-400 shrink-0" /> 
+                                                <span className="break-all">{selectedRow.email}</span>
+                                            </p>
+                                            <p className="flex items-center gap-2">
+                                                <FaPhone className="text-gray-400 shrink-0" /> 
+                                                <span>{selectedRow.phoneNumber || 'Not provided'}</span>
+                                            </p>
+                                        </div>
                                     </div>
                                 </div>
 
-                                {/* Right Col: Workload */}
-                                <div>
-                                    <div className="bg-indigo-50 border border-indigo-100 rounded-2xl p-6 h-full">
-                                        <h4 className="flex items-center gap-2 text-indigo-800 font-black mb-6">
-                                            <FaCalendarCheck /> Workload Summary
-                                        </h4>
-                                        <div className="space-y-5">
-                                            <div>
-                                                <p className="text-[10px] font-black text-indigo-400 uppercase tracking-widest flex justify-between">
-                                                    Subjects Assigned
-                                                    <span className="bg-indigo-200 text-indigo-800 px-1.5 py-0.5 rounded text-[9px]">{selectedRow.workload.subjectsAssigned.length}</span>
-                                                </p>
-                                                <div className="mt-2 flex flex-wrap gap-1.5">
-                                                    {selectedRow.workload.subjectsAssigned.length > 0 ? (
-                                                        selectedRow.workload.subjectsAssigned.map((sub, i) => (
-                                                            <span key={i} className="text-xs font-bold bg-white text-indigo-700 border border-indigo-100 px-2 py-1 rounded-md">
-                                                                {sub}
-                                                            </span>
-                                                        ))
-                                                    ) : <span className="text-xs text-indigo-300 italic">No assigned subjects</span>}
-                                                </div>
-                                            </div>
-                                            <div>
-                                                <p className="text-[10px] font-black text-indigo-400 uppercase tracking-widest flex justify-between">
-                                                    Divisions Assigned
-                                                    <span className="bg-indigo-200 text-indigo-800 px-1.5 py-0.5 rounded text-[9px]">{selectedRow.workload.divisionsAssigned.length}</span>
-                                                </p>
-                                                <div className="mt-2 flex flex-wrap gap-1.5">
-                                                    {selectedRow.workload.divisionsAssigned.length > 0 ? (
-                                                        selectedRow.workload.divisionsAssigned.map((div, i) => (
-                                                            <span key={i} className="text-xs font-bold bg-white text-indigo-700 border border-indigo-100 px-2 py-1 rounded-md">
-                                                                {div}
-                                                            </span>
-                                                        ))
-                                                    ) : <span className="text-xs text-indigo-300 italic">No assigned divisions</span>}
-                                                </div>
-                                            </div>
-                                            <div className="pt-4 border-t border-indigo-200/60 flex items-center justify-between">
-                                                <p className="text-[10px] font-black text-indigo-500 uppercase tracking-widest">Total Weekly Classes</p>
-                                                <p className="text-2xl font-black text-indigo-700">{selectedRow.workload.totalWeeklyClasses}</p>
+                                {/* Right Column: Teaching Assignment */}
+                                <div className="bg-gray-50/80 p-4 rounded-xl border border-gray-200/70 flex flex-col justify-between space-y-3">
+                                    <div className="space-y-3">
+                                        <div className="flex items-center justify-between pb-2.5 border-b border-gray-200/60">
+                                            <h4 className="text-[11px] font-black uppercase tracking-wider text-gray-500 flex items-center gap-1.5">
+                                                <FaCalendarCheck className="text-blue-600" /> Teaching Assignment
+                                            </h4>
+                                            <span className="text-xs font-black text-blue-700 bg-blue-50 border border-blue-200 px-2.5 py-0.5 rounded-full">
+                                                {selectedRow.workload.totalWeeklyClasses} Classes/Wk
+                                            </span>
+                                        </div>
+
+                                        <div>
+                                            <span className="text-[10px] font-bold text-gray-400 uppercase tracking-wider block mb-1.5">
+                                                Assigned Subjects
+                                            </span>
+                                            <div className="flex flex-wrap gap-1.5">
+                                                {selectedRow.workload.subjectsAssigned.length > 0 ? (
+                                                    selectedRow.workload.subjectsAssigned.map((s, i) => (
+                                                        <span key={i} className="text-[11px] font-semibold bg-white text-gray-800 border border-gray-200/80 px-2 py-0.5 rounded-md whitespace-normal leading-tight shadow-2xs">
+                                                            {s}
+                                                        </span>
+                                                    ))
+                                                ) : (
+                                                    <span className="text-xs text-gray-400 italic">No assigned subjects</span>
+                                                )}
                                             </div>
                                         </div>
+
+                                        <div>
+                                            <span className="text-[10px] font-bold text-gray-400 uppercase tracking-wider block mb-1.5">
+                                                Assigned Divisions
+                                            </span>
+                                            <div className="flex flex-wrap gap-1.5">
+                                                {selectedRow.workload.divisionsAssigned.length > 0 ? (
+                                                    selectedRow.workload.divisionsAssigned.map((d, i) => (
+                                                        <span key={i} className="text-[11px] font-bold bg-white text-blue-700 border border-blue-200 px-2 py-0.5 rounded-md shadow-2xs">
+                                                            Division {d}
+                                                        </span>
+                                                    ))
+                                                ) : (
+                                                    <span className="text-xs text-gray-400 italic">No assigned divisions</span>
+                                                )}
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    <div className="pt-3 border-t border-gray-200/60 text-[11px] text-gray-500 flex items-center justify-between">
+                                        <span>Status: <strong className="text-gray-700">Active Faculty</strong></span>
+                                        <span className="font-mono text-gray-400">AY 2026-27</span>
                                     </div>
                                 </div>
                             </div>
                         </div>
 
+                        {/* Modal Footer */}
+                        <div className="px-6 py-3.5 bg-gray-50 border-t border-gray-100 flex justify-end shrink-0">
+                            <button
+                                onClick={() => setSelectedRow(null)}
+                                className="px-5 py-2 bg-white border border-gray-200 hover:bg-gray-100 rounded-xl text-xs font-bold text-gray-700 transition-colors cursor-pointer"
+                            >
+                                Close Details
+                            </button>
+                        </div>
                     </div>
                 </div>
             )}

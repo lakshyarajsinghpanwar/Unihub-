@@ -98,129 +98,165 @@ const calculateAttendanceMetrics = (attended, total, targetPercentage = 75) => {
 const classifyComplaint = (title = '', description = '', category = '') => {
     const text = `${title} ${description} ${category}`.toLowerCase();
 
-    // 1. Safety & Critical keyword detection
+    // 1. Grounded Safety & Severity Detection
+    // Critical: physical safety threats, violence, harassment, medical emergencies, fire, theft, electrocution, structural hazard
+    const criticalRiskKeywords = [
+        'fire', 'smoke', 'electric wire', 'spark', 'short circuit', 'exposed wire', 'electrocution',
+        'gas leak', 'medical emergency', 'injury', 'assault', 'harassment', 'ragging', 'abuse',
+        'theft', 'stolen', 'robbery', 'break-in', 'burglary', 'laptop stolen', 'phone stolen',
+        'violence', 'attack', 'attacked', 'threat', 'threat to life', 'dangerous', 'unconscious',
+        'ceiling fall', 'structural crack', 'building collapse', 'flood'
+    ];
+
     const highRiskKeywords = [
-        'fire', 'smoke', 'electric wire', 'spark', 'short circuit', 'exposed wire',
-        'gas leak', 'medical emergency', 'injury', 'assault', 'harassment', 'ragging',
-        'water overflow', 'structural crack', 'ceiling fall', 'lock broken', 'theft',
-        'flood', 'electrocution', 'unconscious', 'violence', 'dangerous'
+        'urgent', 'immediately', 'water supply cut', 'no water since', 'no electricity since',
+        'power outage', 'blackout', 'exam tomorrow', 'deadline today', 'admit card missing',
+        'unsafe', 'hazardous', 'accident', 'injured', 'stuck', 'lock broken', 'not working for days'
     ];
 
-    const mediumRiskKeywords = [
-        'urgent', 'immediately', 'not working for days', 'broken for a week',
-        'since last week', 'no water since', 'no electricity since', 'exam tomorrow',
-        'deadline today', 'accident', 'injured', 'stuck'
+    const lowRiskKeywords = [
+        'suggestion', 'feedback', 'request for info', 'information request', 'inquiry',
+        'general query', 'proposal', 'idea', 'optional'
     ];
 
-    const isHighRisk = highRiskKeywords.some(kw => text.includes(kw));
-    const isMediumRisk = !isHighRisk && mediumRiskKeywords.some(kw => text.includes(kw));
+    const isCriticalRisk = criticalRiskKeywords.some(kw => text.includes(kw));
+    const isHighRisk = !isCriticalRisk && highRiskKeywords.some(kw => text.includes(kw));
+    const isLowRisk = !isCriticalRisk && !isHighRisk && lowRiskKeywords.some(kw => text.includes(kw));
 
     // 2. Category & Recipient Routing — mapped to Complaint model enums
     let suggestedCategory;
     let suggestedRecipient; // Must be: 'Admin' | 'HOD' | 'Hostel Warden'
+    let recommendedRecipient = 'Administration';
     let targetStaffRole = 'admin';
     let targetPosition = 'Administrative Officer';
     let categoryReason = '';
 
-    if (/\b(hostel|mess|warden|dorm|dormitory|hot water)\b/i.test(text) ||
-        (/\broom\b/i.test(text) && !/\b(class room|classroom|exam room)\b/i.test(text))) {
+    const isHostelRelated = /\b(hostel|mess|warden|dorm|dormitory|hot water|room)\b/i.test(text) && !/\b(class room|classroom|exam room|auditorium)\b/i.test(text);
+
+    if (/\b(security|cctv|guard|intruder|theft|stolen|ragging|harassment|assault)\b/i.test(text)) {
+        suggestedCategory = 'Security Issues';
+        suggestedRecipient = isHostelRelated ? 'Hostel Warden' : 'Admin';
+        recommendedRecipient = isHostelRelated ? 'Security Officer / Hostel Warden' : 'Campus Security Officer';
+        targetStaffRole = isHostelRelated ? 'staff' : 'admin';
+        targetPosition = isHostelRelated ? 'Hostel Warden' : 'Security Officer';
+        categoryReason = 'Reported security incident or property theft requiring institutional attention';
+    } else if (isHostelRelated) {
         suggestedCategory = 'Hostel Issues';
         suggestedRecipient = 'Hostel Warden';
+        recommendedRecipient = 'Hostel Warden';
         targetStaffRole = 'staff';
         targetPosition = 'Hostel Warden';
-        categoryReason = 'Hostel/accommodation related issue';
+        categoryReason = 'University student accommodation / hostel service issue';
     } else if (/\b(bus|buses|driver|transport|bus route|pickup stop|van)\b/i.test(text)) {
         suggestedCategory = 'Transport Issues';
         suggestedRecipient = 'Admin';
-        categoryReason = 'University transport related issue';
+        recommendedRecipient = 'Transport Manager';
+        categoryReason = 'University transport and bus route logistics concern';
     } else if (/\b(book|books|library|librarian|library fine|catalog|journal)\b/i.test(text)) {
         suggestedCategory = 'Library Issues';
         suggestedRecipient = 'Admin';
-        categoryReason = 'Library services related issue';
+        recommendedRecipient = 'Chief Librarian / Library Staff';
+        categoryReason = 'Library and resource access service inquiry';
     } else if (/\b(wifi|internet|server|portal|login|technical|software|network|hardware)\b/i.test(text) || /\bit\s+issues?\b/i.test(text)) {
         suggestedCategory = 'IT / Technical Issues';
         suggestedRecipient = 'Admin';
-        categoryReason = 'IT or technical infrastructure issue';
-    } else if (/\b(security|cctv|guard|intruder|theft|stolen|ragging|harassment|assault)\b/i.test(text)) {
-        suggestedCategory = 'Security Issues';
-        suggestedRecipient = 'Admin';
-        categoryReason = 'Campus security or safety concern';
+        recommendedRecipient = 'IT Support / Systems Administrator';
+        categoryReason = 'Campus IT, network connectivity, or software platform issue';
     } else if (/\b(canteen|food|hygiene|cleanliness|clean|garbage|waste|dirty|washroom|toilet)\b/i.test(text)) {
         suggestedCategory = 'Campus Cleanliness Issues';
         suggestedRecipient = 'Admin';
-        categoryReason = 'Campus cleanliness or hygiene issue';
+        recommendedRecipient = 'Campus Facilities / Sanitation Supervisor';
+        categoryReason = 'Sanitation, cleanliness, and public health issue';
     } else if (/\b(faculty|professor|teacher|teaching|lecture|prof)\b/i.test(text)) {
         suggestedCategory = 'Faculty Teaching Issues';
         suggestedRecipient = 'HOD';
+        recommendedRecipient = 'Head of Department (HOD)';
         targetStaffRole = 'faculty';
         targetPosition = 'HOD';
-        categoryReason = 'Faculty/teaching quality issue — routed to HOD';
+        categoryReason = 'Instructional delivery or faculty concern';
     } else if (/\b(mark|marks|grade|grades|internal|cie|assignment mark|eval)\b/i.test(text)) {
         suggestedCategory = 'Internal Marks Issues';
         suggestedRecipient = 'HOD';
+        recommendedRecipient = 'Head of Department (HOD)';
         targetStaffRole = 'faculty';
         targetPosition = 'HOD';
-        categoryReason = 'Internal marks or grading concern — routed to HOD';
+        categoryReason = 'Internal continuous evaluation or marks computation concern';
     } else if (/\b(syllabus|course|curriculum|subject content|chapter)\b/i.test(text)) {
         suggestedCategory = 'Course Content Issues';
         suggestedRecipient = 'HOD';
+        recommendedRecipient = 'Head of Department (HOD)';
         targetStaffRole = 'faculty';
         targetPosition = 'HOD';
-        categoryReason = 'Course/syllabus content issue — routed to HOD';
+        categoryReason = 'Academic course coverage and syllabus progress inquiry';
     } else if (/\b(lab|equipment|instrument|projector|ac|fan|light|infrastructure|building|leak|leaking|leakage|broken|crack)\b/i.test(text)) {
         suggestedCategory = 'Infrastructure Issues';
         suggestedRecipient = 'Admin';
-        categoryReason = 'Campus infrastructure or equipment issue';
+        recommendedRecipient = 'Campus Estate & Maintenance Team';
+        categoryReason = 'Physical campus infrastructure, teaching equipment or facility defect';
     } else {
         suggestedCategory = category || 'Other';
         suggestedRecipient = 'Admin';
-        categoryReason = 'General complaint routed to administration';
+        recommendedRecipient = 'Administrative Officer';
+        categoryReason = 'General institutional grievance routed to administration';
     }
 
-    // 3. Priority Determination — mapped to Complaint model enum: Low | Medium | High
+    // 3. Grounded Priority Determination — Critical | High | Medium | Low
     let suggestedPriority;
+    let urgency;
     let urgencyNote;
     let confidence;
+    let confidenceScore;
 
-    if (isHighRisk) {
+    if (isCriticalRisk) {
+        suggestedPriority = 'Critical';
+        urgency = 'Immediate';
+        urgencyNote = 'Severe hazard or security incident requiring immediate intervention';
+        confidence = 'high';
+        confidenceScore = 95;
+    } else if (isHighRisk) {
         suggestedPriority = 'High';
-        urgencyNote = 'Potential safety hazard — requires immediate attention';
+        urgency = 'Urgent';
+        urgencyNote = 'Time-sensitive issue requiring prompt operational resolution';
         confidence = 'high';
-    } else if (isMediumRisk) {
-        suggestedPriority = 'Medium';
-        urgencyNote = 'Time-sensitive issue that needs prompt attention';
-        confidence = 'high';
-    } else if (text.includes('suggestion') || text.includes('feedback') || text.includes('request for info') || text.includes('information request')) {
+        confidenceScore = 88;
+    } else if (isLowRisk) {
         suggestedPriority = 'Low';
-        urgencyNote = 'Non-urgent suggestion or information request';
+        urgency = 'Low';
+        urgencyNote = 'Routine non-urgent inquiry, suggestion or feedback';
         confidence = 'medium';
+        confidenceScore = 78;
     } else {
         suggestedPriority = 'Medium';
-        urgencyNote = 'Standard service request';
+        urgency = 'Normal';
+        urgencyNote = 'Operational issue affecting student workflow but with no immediate physical danger';
         confidence = 'medium';
+        confidenceScore = 85;
     }
 
-    // 4. Generate AI summary sentence
+    // 4. Generate AI summary & reasoning
     const aiReason = `${categoryReason}. ${urgencyNote}.`;
-    const aiSummary = `Classified as **${suggestedCategory}** (Priority: ${suggestedPriority}) — ${urgencyNote.toLowerCase()}.`;
+    const aiSummary = `Classified as **${suggestedCategory}** (Priority: ${suggestedPriority}, Urgency: ${urgency}) — recommended recipient: ${recommendedRecipient}.`;
 
     return {
         // Original fields (for internal use by aiToolRegistry)
         category: suggestedCategory,
-        severity: isHighRisk ? 'High' : isMediumRisk ? 'Medium-High' : 'Medium',
+        severity: suggestedPriority,
         suggestedPriority,
         targetRole: targetStaffRole,
         targetPosition,
-        isSafetyCritical: isHighRisk,
-        recommendedAction: isHighRisk
-            ? 'Safety-critical incident flagged for immediate emergency resolution.'
-            : `Routed to ${targetPosition} for standard service handling.`,
-        // Phase 1B fields (for classify-complaint API response)
+        isSafetyCritical: isCriticalRisk || isHighRisk,
+        recommendedAction: isCriticalRisk
+            ? 'Safety-critical incident flagged for immediate emergency dispatch.'
+            : `Routed to ${recommendedRecipient} for operational resolution.`,
+        // Phase 1B & Admin fields
         suggestedCategory,
         suggestedRecipient,
+        recommendedRecipient,
+        urgency,
         aiSummary,
         aiReason,
-        confidence
+        confidence,
+        confidenceScore
     };
 };
 

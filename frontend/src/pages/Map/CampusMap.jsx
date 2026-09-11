@@ -14,6 +14,7 @@ import {
 
 import { toast } from 'react-toastify';
 import useAuth from '../../hooks/useAuth';
+import { useNavigation } from '../../context/NavigationContext';
 
 // Parul University Vadodara Main Campus Center
 const PARUL_CAMPUS_CENTER = [22.2887, 73.3634];
@@ -93,6 +94,41 @@ const MapFlyTo = ({ center, zoom = 17 }) => {
             map.flyTo(center, zoom, { duration: 1.2 });
         }
     }, [center, zoom, map]);
+    return null;
+};
+
+// Component to auto-fit bounds when a route is computed
+const MapRouteBoundsFit = ({ routeData, originLocation, destinationLocation }) => {
+    const map = useMap();
+    useEffect(() => {
+        if (!routeData) return;
+
+        const points = [];
+        if (routeData.pathCoordinates && routeData.pathCoordinates.length > 0) {
+            routeData.pathCoordinates.forEach(coord => {
+                if (Array.isArray(coord) && coord.length >= 2) {
+                    points.push([coord[0], coord[1]]);
+                }
+            });
+        }
+        if (originLocation?.latitude && originLocation?.longitude) {
+            points.push([originLocation.latitude, originLocation.longitude]);
+        }
+        if (destinationLocation?.latitude && destinationLocation?.longitude) {
+            points.push([destinationLocation.latitude, destinationLocation.longitude]);
+        }
+
+        if (points.length >= 2) {
+            const bounds = L.latLngBounds(points);
+            map.fitBounds(bounds, {
+                padding: [50, 50],
+                maxZoom: 18,
+                animate: true,
+                duration: 1.2
+            });
+        }
+    }, [routeData, originLocation, destinationLocation, map]);
+
     return null;
 };
 
@@ -217,6 +253,8 @@ const CampusMap = () => {
     // Super Admin privilege check for pin management
     const isSuperAdmin = user?.role === 'admin' && (user?.adminRole === 'Super Admin' || !user?.adminRole);
 
+    const { activeNavigation, setNavigationRoute, clearNavigationRoute } = useNavigation();
+
     const [locations, setLocations] = useState([]);
     const [selectedLocation, setSelectedLocation] = useState(null);
     const [searchQuery, setSearchQuery] = useState('');
@@ -228,22 +266,45 @@ const CampusMap = () => {
     const [deletingLocation, setDeletingLocation] = useState(false);
 
     // Edit Location — Reposition Mode State
-    // isRepositioning: true = map reposition mode active (edit modal hidden, floating panel shown)
-    // repoOriginalCoords: saved coords to restore on cancel
-    // repoDragCoords: live dragged position
-    // repoConfirmed: true after user confirms a new position (shows hint in edit form)
     const [isRepositioning, setIsRepositioning] = useState(false);
     const [repoOriginalCoords, setRepoOriginalCoords] = useState(null);
     const [repoDragCoords, setRepoDragCoords] = useState(null);
     const [repoConfirmed, setRepoConfirmed] = useState(false);
 
-
-    // Directions state
+    // Directions state & route lifecycle management
     const [showDirections, setShowDirections] = useState(false);
     const [originLocation, setOriginLocation] = useState(null);
     const [destinationLocation, setDestinationLocation] = useState(null);
     const [routeData, setRouteData] = useState(null);
     const [calculatingRoute, setCalculatingRoute] = useState(false);
+    const [routeStatus, setRouteStatus] = useState('idle'); // 'idle' | 'loading' | 'success' | 'error'
+    const [routeError, setRouteError] = useState(null);
+    const [isNavActive, setIsNavActive] = useState(false);
+    const [isLocating, setIsLocating] = useState(false);
+    const latestRouteReqIdRef = useRef(0);
+    const currentGPSLocationRef = useRef(null);
+
+    // React to global activeNavigation updates from AI Assistant or other components
+    useEffect(() => {
+        if (activeNavigation) {
+            setShowDirections(true);
+            setIsNavActive(true);
+            if (activeNavigation.origin) {
+                setOriginLocation(activeNavigation.origin);
+            }
+            if (activeNavigation.destination) {
+                setDestinationLocation(activeNavigation.destination);
+                setSelectedLocation(activeNavigation.destination);
+            }
+            if (activeNavigation.pathCoordinates || activeNavigation.steps) {
+                setRouteData(activeNavigation);
+                setRouteStatus('success');
+                setRouteError(null);
+            } else if (activeNavigation.origin && activeNavigation.destination) {
+                calculateCampusRoute(activeNavigation.origin, activeNavigation.destination);
+            }
+        }
+    }, [activeNavigation]);
 
     // Next Class Quick Shortcut & Modal State
     const [loadingNextClass, setLoadingNextClass] = useState(false);
@@ -374,51 +435,219 @@ const CampusMap = () => {
         );
     });
 
+    // Select location: updates selectedLocation, and if directions active, updates destination and auto-recalculates (Requirement 11)
     const handleSelectLocation = (loc) => {
         setSelectedLocation(loc);
         if (showDirections) {
             setDestinationLocation(loc);
+            if (isNavActive && originLocation && loc) {
+                calculateCampusRoute(originLocation, loc);
+            }
         }
     };
 
-    // Calculate directions — uses real GPS or a verified campus origin; never snaps to campus
-    const handleGetDirections = async (dest, originOverride) => {
-        const destination = dest || selectedLocation;
-        if (!destination) return;
+    // Single Authoritative Walking Route Pipeline (Requirements 4, 5, 6, 7, 13, 14, 15):
+    // Clears old geometry, sets routeStatus to 'loading', guards against race conditions, fits bounds, and updates context
+    const calculateCampusRoute = async (orig, dest) => {
+        if (!orig || !dest) return false;
+
+        const oLat = parseFloat(orig.latitude);
+        const oLng = parseFloat(orig.longitude);
+        const dLat = parseFloat(dest.latitude);
+        const dLng = parseFloat(dest.longitude);
+
+        if (isNaN(oLat) || isNaN(oLng) || !isFinite(oLat) || !isFinite(oLng) || oLat < -90 || oLat > 90 || oLng < -180 || oLng > 180) {
+            console.error('Invalid origin coordinates:', orig);
+            toast.error('Invalid origin coordinates. Please select a valid campus location or allow GPS access.');
+            return false;
+        }
+
+        if (isNaN(dLat) || isNaN(dLng) || !isFinite(dLat) || !isFinite(dLng) || dLat < -90 || dLat > 90 || dLng < -180 || dLng > 180) {
+            console.error('Invalid destination coordinates:', dest);
+            toast.error('Invalid destination coordinates. Please select a verified campus location.');
+            return false;
+        }
+
+        const isGps = orig.type === 'current_location' ||
+            /^(my\s+(?:current\s+)?location|current\s+location)/i.test((orig.name || '').trim()) ||
+            (!orig._id && !orig.id);
+
+        const currentReqId = ++latestRouteReqIdRef.current;
+
+        // CRITICAL REQUIREMENT 4: Clear old route geometry BEFORE drawing new route!
+        setRouteData(null);
+        setRouteStatus('loading');
+        setRouteError(null);
+        setCalculatingRoute(true);
+        setIsNavActive(true);
+
+        try {
+            const payload = {
+                origin: {
+                    type: isGps ? 'current_location' : 'campus_location',
+                    id: isGps ? null : (orig._id || orig.id || null),
+                    name: orig.name || (isGps ? 'My Location (On Campus)' : 'Starting Point'),
+                    latitude: oLat,
+                    longitude: oLng,
+                    accuracy: orig.accuracy !== undefined ? orig.accuracy : null
+                },
+                destination: {
+                    type: 'campus_location',
+                    id: dest._id || dest.id || null,
+                    name: dest.name || 'Destination',
+                    code: dest.code || null,
+                    latitude: dLat,
+                    longitude: dLng
+                },
+                mode: 'walking'
+            };
+
+            console.log(`[CampusNav][3] Navigation origin: type = ${payload.origin.type}, latitude = ${oLat}, longitude = ${oLng}`);
+            console.log(`[CampusNav][4] Navigation destination: id = ${payload.destination.id || 'N/A'}, name = ${dest.name}, latitude = ${dLat}, longitude = ${dLng}`);
+            console.log('[CampusNav][5] Route request payload:', JSON.stringify(payload, null, 2));
+
+            const res = await axios.post('http://localhost:5001/api/locations/route', payload, authConfig);
+
+            // Stale response guard (Requirement 13: Prevent Race Conditions)
+            if (latestRouteReqIdRef.current !== currentReqId) {
+                return false;
+            }
+
+            const newRoute = res.data;
+            console.log(`[CampusNav][10] Route rendered: points = ${newRoute.pathCoordinates?.length}, distance = ${newRoute.distanceText}, duration = ${newRoute.walkingTimeText}`);
+            setRouteData(newRoute);
+            setRouteStatus('success');
+            setRouteError(null);
+
+            // Synchronize with global NavigationContext for AI assistant and shared application state
+            setNavigationRoute({
+                ...newRoute,
+                origin: { ...orig, latitude: oLat, longitude: oLng },
+                destination: { ...dest, latitude: dLat, longitude: dLng }
+            });
+            return true;
+        } catch (err) {
+            if (latestRouteReqIdRef.current !== currentReqId) {
+                return false;
+            }
+            console.error('Route calculation error:', err);
+            setRouteData(null);
+            setRouteStatus('error');
+            const origName = orig.name || 'selected starting point';
+            const destName = dest.name || 'selected destination';
+            const serverMsg = err.response?.data?.message;
+            const errMsg = serverMsg || `Unable to calculate a walking route from ${origName} to ${destName}.`;
+            setRouteError(errMsg);
+            toast.error(errMsg);
+            return false;
+        } finally {
+            if (latestRouteReqIdRef.current === currentReqId) {
+                setCalculatingRoute(false);
+            }
+        }
+    };
+
+    // Calculate directions entry point (used by Get Directions buttons, cards, popups)
+    const handleGetDirections = (dest, originOverride) => {
+        const destination = dest || selectedLocation || destinationLocation;
+        if (!destination) {
+            toast.info('Please select a destination.');
+            return;
+        }
 
         setShowDirections(true);
         setDestinationLocation(destination);
+        setSelectedLocation(destination);
+        setRouteError(null);
 
-        const origin = originOverride || originLocation;
+        let origin = originOverride || originLocation;
+
+        // If origin is not yet set, attempt to get real GPS location automatically
         if (!origin) {
-            toast.info('Please use "Use My Current Location" or select a starting point from the list.');
+            if (navigator.geolocation) {
+                console.log('[CampusNav][1] Geolocation requested');
+                setIsLocating(true);
+                toast.info('Getting your current location...');
+                navigator.geolocation.getCurrentPosition(
+                    (pos) => {
+                        setIsLocating(false);
+                        const { latitude, longitude, accuracy } = pos.coords;
+                        console.log(`[CampusNav][2] Geolocation success: latitude = ${latitude}, longitude = ${longitude}, accuracy = ${accuracy}`);
+                        if (typeof latitude !== 'number' || typeof longitude !== 'number' || isNaN(latitude) || isNaN(longitude)) {
+                            toast.error('Unable to retrieve valid GPS coordinates. Please select a campus starting point.');
+                            return;
+                        }
+                        const inside = isInsideCampus(latitude, longitude);
+                        const userGPS = {
+                            type: 'current_location',
+                            id: null,
+                            name: inside ? 'My Location (On Campus)' : 'My Location (Off Campus)',
+                            latitude,
+                            longitude,
+                            accuracy: Math.round(accuracy),
+                            timestamp: pos.timestamp || Date.now(),
+                            isInsideCampus: inside
+                        };
+                        console.log(`[CampusNav][3] Navigation origin: type = ${userGPS.type}, latitude = ${userGPS.latitude}, longitude = ${userGPS.longitude}`);
+                        currentGPSLocationRef.current = userGPS;
+                        setOriginLocation(userGPS);
+                        setIsNavActive(true);
+                        toast.success('Location updated.');
+                        calculateCampusRoute(userGPS, destination);
+                    },
+                    (err) => {
+                        console.warn(`[CampusNav][2] Geolocation error: code = ${err.code}, message = ${err.message}`);
+                        setIsLocating(false);
+                        if (err.code === 1) {
+                            toast.error('Location access is disabled. Allow location access in your browser or choose a campus location manually.');
+                        } else if (err.code === 2) {
+                            toast.error('Location position is unavailable. Your device could not determine a location. Please choose a campus location manually.');
+                        } else if (err.code === 3) {
+                            toast.error('Location request timed out. Please try again or choose a campus location manually.');
+                        } else {
+                            toast.info('Please select a starting point or click "Use My Current Location".');
+                        }
+                    },
+                    { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
+                );
+            } else {
+                toast.info('Please select a starting point from the list.');
+            }
             return;
         }
-        setOriginLocation(origin);
 
-        setCalculatingRoute(true);
-        try {
-            const res = await axios.post('http://localhost:5001/api/locations/route', {
-                origin: {
-                    name: origin.name,
-                    latitude: origin.latitude,
-                    longitude: origin.longitude,
-                    accuracy: origin.accuracy
-                },
-                destination: {
-                    name: destination.name,
-                    latitude: destination.latitude,
-                    longitude: destination.longitude
-                }
-            }, authConfig);
+        setIsNavActive(true);
+        calculateCampusRoute(origin, destination);
+    };
 
-            setRouteData(res.data);
-        } catch (error) {
-            console.error('Route calculation error:', error);
-            toast.error('Failed to compute campus walking route');
-        } finally {
-            setCalculatingRoute(false);
+    // Auto-recalculate when From changes (Requirement 1 & 8)
+    const handleOriginChange = (newOrigin) => {
+        setOriginLocation(newOrigin);
+        if (isNavActive && destinationLocation && newOrigin) {
+            calculateCampusRoute(newOrigin, destinationLocation);
         }
+    };
+
+    // Auto-recalculate when To changes (Requirement 1 & 8)
+    const handleDestinationChange = (newDest) => {
+        setDestinationLocation(newDest);
+        setSelectedLocation(newDest);
+        if (isNavActive && originLocation && newDest) {
+            calculateCampusRoute(originLocation, newDest);
+        }
+    };
+
+    // Clear route (Requirement 19: reset geometry, metrics, instructions, active navigation)
+    const handleClearRoute = () => {
+        latestRouteReqIdRef.current++; // Invalidate pending requests
+        setRouteData(null);
+        setRouteStatus('idle');
+        setRouteError(null);
+        setIsNavActive(false);
+        setOriginLocation(null);
+        setDestinationLocation(null);
+        clearNavigationRoute();
+        toast.info('Walking route cleared.');
     };
 
     // Use Current GPS Location — real navigator.geolocation, never hardcoded
@@ -428,41 +657,56 @@ const CampusMap = () => {
             return;
         }
 
-        toast.info('Requesting your GPS location…');
+        console.log('[CampusNav][1] Geolocation requested');
+        setIsLocating(true);
+        toast.info('Getting your current location...');
         navigator.geolocation.getCurrentPosition(
             (pos) => {
+                setIsLocating(false);
                 const { latitude, longitude, accuracy } = pos.coords;
+                console.log(`[CampusNav][2] Geolocation success: latitude = ${latitude}, longitude = ${longitude}, accuracy = ${accuracy}`);
+                if (typeof latitude !== 'number' || typeof longitude !== 'number' || isNaN(latitude) || isNaN(longitude)) {
+                    toast.error('Unable to retrieve valid GPS coordinates. Please select a campus starting point.');
+                    return;
+                }
                 const inside = isInsideCampus(latitude, longitude);
                 const userGPS = {
+                    type: 'current_location',
+                    id: null,
                     name: inside ? 'My Location (On Campus)' : 'My Location (Off Campus)',
                     latitude,
                     longitude,
                     accuracy: Math.round(accuracy),
-                    timestamp: pos.timestamp,
+                    timestamp: pos.timestamp || Date.now(),
                     isInsideCampus: inside
                 };
+                console.log(`[CampusNav][3] Navigation origin: type = ${userGPS.type}, latitude = ${userGPS.latitude}, longitude = ${userGPS.longitude}`);
+                currentGPSLocationRef.current = userGPS;
                 setOriginLocation(userGPS);
-                if (inside) {
-                    toast.success(`GPS location set — you are on campus (±${userGPS.accuracy}m accuracy)`);
-                } else {
-                    toast.success(`GPS location set — you are outside campus (±${userGPS.accuracy}m accuracy)`);
-                }
-                if (destinationLocation) {
-                    handleGetDirections({ ...destinationLocation, _originOverride: userGPS });
+                toast.success('Location updated.');
+                // Auto-recalculate from new GPS position if navigation is active (Requirement 10)
+                if (destinationLocation && (isNavActive || showDirections)) {
+                    setIsNavActive(true);
+                    calculateCampusRoute(userGPS, destinationLocation);
                 }
             },
             (err) => {
-                const messages = {
-                    1: 'GPS permission denied. Please allow location access in your browser settings, or choose a manual starting point.',
-                    2: 'GPS position unavailable. Your device could not determine a location. Try again or choose a manual starting point.',
-                    3: 'GPS request timed out. The device took too long to respond. Try again or choose a manual starting point.'
-                };
-                toast.error(messages[err.code] || 'Unable to retrieve your location. Try again or choose a manual starting point.');
+                console.warn(`[CampusNav][2] Geolocation error: code = ${err.code}, message = ${err.message}`);
+                setIsLocating(false);
+                if (err.code === 1) {
+                    toast.error('Location access is disabled. Allow location access in your browser or choose a campus location manually.');
+                } else if (err.code === 2) {
+                    toast.error('Location position is unavailable. Your device could not determine a location. Please choose a campus location manually.');
+                } else if (err.code === 3) {
+                    toast.error('Location request timed out. Please try again or choose a campus location manually.');
+                } else {
+                    toast.error('Unable to retrieve your location. Try again or choose a manual starting point.');
+                }
             },
             {
                 enableHighAccuracy: true,
                 timeout: 15000,
-                maximumAge: 30000
+                maximumAge: 0
             }
         );
     };
@@ -955,29 +1199,29 @@ const CampusMap = () => {
             <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
                 <div>
                     <div className="flex items-center gap-3">
-                        <div className="p-3 bg-blue-600 text-white rounded-2xl shadow-lg shadow-blue-500/30">
-                            <FaMapMarkerAlt size={24} />
+                        <div className="p-2.5 bg-blue-600 text-white rounded-xl shadow-md shadow-blue-500/20">
+                            <FaMapMarkerAlt size={20} />
                         </div>
                         <div>
                             <div className="flex items-center gap-2">
-                                <h1 className="text-3xl font-black text-gray-900 tracking-tight">Parul University Campus Navigation</h1>
-                                <span className="px-2.5 py-0.5 bg-blue-100 text-blue-800 text-[10px] font-black rounded-full uppercase tracking-wider">
+                                <h1 className="text-2xl font-black text-gray-900 tracking-tight">Parul University Campus Navigation</h1>
+                                <span className="px-2 py-0.5 bg-blue-50 text-blue-700 text-[10px] font-black rounded-md uppercase tracking-wider border border-blue-100">
                                     Vadodara Main Campus
                                 </span>
                             </div>
-                            <p className="text-gray-500 font-medium text-sm">Interactive GPS campus map, room locator (D-404, Labs), and step-by-step walking pathways.</p>
+                            <p className="text-gray-500 font-medium text-xs mt-0.5">Interactive GPS campus map, room locator & walking pathways.</p>
                         </div>
                     </div>
                 </div>
 
-                <div className="flex items-center gap-2.5">
+                <div className="flex items-center gap-2 flex-wrap">
                     {user?.role === 'student' && (
                         <button
                             onClick={handleFindNextClass}
                             disabled={loadingNextClass}
-                            className="px-4 py-2.5 bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-white rounded-xl font-black text-xs transition flex items-center gap-2 shadow-md shadow-orange-500/20"
+                            className="px-3.5 py-2 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white rounded-xl font-bold text-xs transition flex items-center gap-2 shadow-md shadow-blue-500/20 active:scale-95"
                         >
-                            <FaGraduationCap />
+                            <FaGraduationCap size={13} />
                             <span>{loadingNextClass ? 'Locating Class...' : 'Where is my next class?'}</span>
                         </button>
                     )}
@@ -986,16 +1230,16 @@ const CampusMap = () => {
                         <>
                             <button
                                 onClick={() => { setShowSuggestModal(true); setIsPickingOnMap(true); }}
-                                className="px-4 py-2.5 bg-blue-50 hover:bg-blue-100 text-blue-700 rounded-xl font-bold text-xs transition flex items-center gap-2 border border-blue-200"
+                                className="px-3.5 py-2 bg-blue-50 hover:bg-blue-100 text-blue-700 rounded-xl font-bold text-xs transition flex items-center gap-1.5 border border-blue-100 active:scale-95"
                             >
-                                <FaPlusCircle />
-                                <span>Suggest a Location</span>
+                                <FaPlusCircle size={11} />
+                                <span>Suggest Location</span>
                             </button>
                             <button
                                 onClick={() => { setShowMySuggestionsModal(true); fetchMySuggestions(); }}
-                                className="px-4 py-2.5 bg-white hover:bg-gray-50 text-gray-700 rounded-xl font-bold text-xs transition flex items-center gap-2 border border-gray-200 shadow-sm"
+                                className="px-3.5 py-2 bg-white hover:bg-gray-50 text-gray-700 rounded-xl font-bold text-xs transition flex items-center gap-1.5 border border-gray-200/80 shadow-xs active:scale-95"
                             >
-                                <FaHistory className="text-blue-600" />
+                                <FaHistory className="text-blue-600" size={11} />
                                 <span>My Suggestions</span>
                             </button>
                         </>
@@ -1048,7 +1292,62 @@ const CampusMap = () => {
                         onChange={handleSearch}
                         className="w-full pl-11 pr-4 py-3 bg-gray-50 border border-gray-200 rounded-2xl text-sm font-medium text-gray-800 placeholder-gray-400 outline-none focus:bg-white focus:border-blue-500 transition"
                     />
+                    {searchQuery && (
+                        <button
+                            onClick={() => setSearchQuery('')}
+                            className="absolute right-4 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 p-1"
+                        >
+                            <FaTimes size={12} />
+                        </button>
+                    )}
                 </div>
+
+                {/* Instant Search Results Dropdown with Get Directions */}
+                {searchQuery.trim() && (
+                    <div className="border-t border-gray-100 pt-3 space-y-2">
+                        <div className="flex items-center justify-between text-xs font-bold text-gray-500 px-1">
+                            <span>Campus Locations matching &ldquo;{searchQuery}&rdquo; ({filteredLocations.length}):</span>
+                        </div>
+                        {filteredLocations.length > 0 ? (
+                            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5 max-h-56 overflow-y-auto custom-scrollbar p-1">
+                                {filteredLocations.map(loc => (
+                                    <div
+                                        key={loc._id}
+                                        className="p-3 bg-gray-50 hover:bg-blue-50/50 border border-gray-100 hover:border-blue-200 rounded-2xl transition flex items-center justify-between gap-3 shadow-2xs"
+                                    >
+                                        <div
+                                            onClick={() => handleSelectLocation(loc)}
+                                            className="min-w-0 flex-1 cursor-pointer"
+                                        >
+                                            <div className="flex items-center gap-1.5">
+                                                <span className="font-black text-gray-900 text-xs truncate">{loc.name}</span>
+                                                <span className="px-1.5 py-0.2 bg-blue-100 text-blue-800 text-[9px] font-black rounded uppercase">
+                                                    {loc.code || loc.category}
+                                                </span>
+                                            </div>
+                                            <p className="text-[11px] text-gray-500 truncate mt-0.5">
+                                                {loc.buildingName || loc.category} {loc.floor ? `· ${loc.floor}` : ''}
+                                            </p>
+                                        </div>
+                                        <button
+                                            onClick={(e) => {
+                                                e.stopPropagation();
+                                                handleGetDirections(loc);
+                                            }}
+                                            className="py-1.5 px-3 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-black transition flex items-center gap-1.5 shrink-0 shadow-sm shadow-blue-500/20"
+                                            title="Get Directions"
+                                        >
+                                            <FaDirections size={11} />
+                                            <span>Get Directions</span>
+                                        </button>
+                                    </div>
+                                ))}
+                            </div>
+                        ) : (
+                            <p className="text-xs text-gray-400 py-2 px-1">No verified campus locations match your search query.</p>
+                        )}
+                    </div>
+                )}
 
                 <div className="flex items-center gap-2 pt-0.5">
                     <button
@@ -1132,8 +1431,16 @@ const CampusMap = () => {
                         />
 
                         {/* Fly to selected location */}
-                        {selectedLocation && !isRepositioning && (
+                        {selectedLocation && !isRepositioning && !routeData && (
                             <MapFlyTo center={[selectedLocation.latitude, selectedLocation.longitude]} zoom={17.5} />
+                        )}
+                        {/* Auto-fit map bounds to route geometry */}
+                        {routeData && (
+                            <MapRouteBoundsFit
+                                routeData={routeData}
+                                originLocation={originLocation}
+                                destinationLocation={destinationLocation}
+                            />
                         )}
                         {/* Fly to repositioning marker when reposition mode starts */}
                         {isRepositioning && repoDragCoords && (
@@ -1403,7 +1710,10 @@ const CampusMap = () => {
                                     <span>Walking Directions</span>
                                 </div>
                                 <button
-                                    onClick={() => { setShowDirections(false); setRouteData(null); }}
+                                    onClick={() => {
+                                        setShowDirections(false);
+                                        handleClearRoute();
+                                    }}
                                     className="text-gray-400 hover:text-gray-600"
                                 >
                                     <FaTimes />
@@ -1416,23 +1726,48 @@ const CampusMap = () => {
                                     <div className="flex items-center justify-between mb-1">
                                         <span className="font-bold text-gray-500">From:</span>
                                         <button
+                                            type="button"
                                             onClick={handleUseCurrentLocation}
-                                            className="text-blue-600 font-bold hover:underline flex items-center gap-1"
+                                            disabled={isLocating}
+                                            className="text-blue-600 font-bold hover:underline flex items-center gap-1 disabled:opacity-60"
                                         >
-                                            <FaCrosshairs size={10} /> Use My Current Location
+                                            {isLocating ? (
+                                                <>
+                                                    <FaSpinner className="animate-spin" size={10} /> Getting current location...
+                                                </>
+                                            ) : (
+                                                <>
+                                                    <FaCrosshairs size={10} /> Use My Current Location
+                                                </>
+                                            )}
                                         </button>
                                     </div>
                                     <select
                                         value={originLocation?.name || ''}
                                         onChange={(e) => {
-                                            const match = locations.find(l => l.name === e.target.value);
-                                            if (match) setOriginLocation(match);
+                                            const val = e.target.value;
+                                            if (!val) {
+                                                handleOriginChange(null);
+                                                return;
+                                            }
+                                            if (/^(my\s+(?:current\s+)?location|current\s+location)/i.test(val)) {
+                                                if (currentGPSLocationRef.current) {
+                                                    handleOriginChange(currentGPSLocationRef.current);
+                                                } else {
+                                                    handleUseCurrentLocation();
+                                                }
+                                                return;
+                                            }
+                                            const match = locations.find(l => l.name === val);
+                                            if (match) handleOriginChange(match);
                                         }}
-                                        disabled={locations.length === 0}
+                                        disabled={locations.length === 0 && !originLocation}
                                         className="w-full p-2.5 bg-gray-50 border border-gray-200 rounded-xl font-medium outline-none disabled:opacity-60"
                                     >
                                         {!originLocation && (locations.length ? <option value="">Select a starting point…</option> : <option value="">No verified starting points available.</option>)}
-                                        {originLocation && <option value={originLocation.name}>{originLocation.name}</option>}
+                                        {originLocation && !locations.some(l => l.name === originLocation.name) && (
+                                            <option value={originLocation.name}>{originLocation.name}</option>
+                                        )}
                                         {locations.map(l => (
                                             <option key={l._id} value={l.name}>{l.name}</option>
                                         ))}
@@ -1444,31 +1779,45 @@ const CampusMap = () => {
                                     <select
                                         value={destinationLocation?.name || ''}
                                         onChange={(e) => {
-                                            const match = locations.find(l => l.name === e.target.value);
+                                            const val = e.target.value;
+                                            if (!val) {
+                                                handleDestinationChange(null);
+                                                return;
+                                            }
+                                            const match = locations.find(l => l.name === val);
                                             if (match) {
-                                                setDestinationLocation(match);
-                                                handleGetDirections(match);
+                                                handleDestinationChange(match);
                                             }
                                         }}
                                         disabled={locations.length === 0}
                                         className="w-full p-2.5 bg-gray-50 border border-gray-200 rounded-xl font-bold text-blue-700 outline-none disabled:opacity-60"
                                     >
-                                        {locations.length === 0
-                                            ? <option value="">No verified destinations available.</option>
-                                            : locations.map(l => (
-                                                <option key={l._id} value={l.name}>{l.name}</option>
-                                            ))}
+                                        {!destinationLocation && (locations.length ? <option value="">Select a destination…</option> : <option value="">No verified destinations available.</option>)}
+                                        {locations.map(l => (
+                                            <option key={l._id} value={l.name}>{l.name}</option>
+                                        ))}
                                     </select>
                                 </div>
                             </div>
 
-                            {/* Route Metrics */}
-                            {calculatingRoute ? (
-                                <div className="py-8 text-center text-gray-400 font-bold text-xs flex items-center justify-center gap-2">
-                                    <FaSpinner className="animate-spin text-blue-600" />
-                                    <span>Calculating shortest walking path...</span>
+                            {/* Unobtrusive Route Loading State (Requirements 4 & 14) */}
+                            {calculatingRoute || routeStatus === 'loading' ? (
+                                <div className="py-6 px-4 bg-blue-50/60 border border-blue-100 rounded-2xl text-center text-blue-700 font-bold text-xs flex items-center justify-center gap-2.5 animate-pulse">
+                                    <FaSpinner className="animate-spin text-blue-600" size={16} />
+                                    <span>Updating route...</span>
                                 </div>
-                            ) : routeData ? (
+                            ) : routeStatus === 'error' ? (
+                                <div className="p-4 bg-red-50 border border-red-200 rounded-2xl text-center space-y-2">
+                                    <p className="text-xs font-bold text-red-700">{routeError || 'Unable to calculate walking route.'}</p>
+                                    <button
+                                        type="button"
+                                        onClick={() => originLocation && destinationLocation && calculateCampusRoute(originLocation, destinationLocation)}
+                                        className="px-4 py-1.5 bg-red-600 hover:bg-red-700 text-white text-xs font-bold rounded-xl transition"
+                                    >
+                                        Retry
+                                    </button>
+                                </div>
+                            ) : routeData && routeStatus === 'success' ? (
                                 <div className="space-y-4">
                                     <div className="grid grid-cols-2 gap-3 p-3 bg-blue-50/70 border border-blue-100 rounded-2xl text-center">
                                         <div>
@@ -1491,10 +1840,11 @@ const CampusMap = () => {
                                         </div>
                                     )}
 
+                                    {/* Turn-by-turn directions */}
                                     <div className="space-y-2">
                                         <p className="text-[10px] font-black uppercase tracking-wider text-gray-400">Turn-by-turn Directions</p>
                                         <div className="space-y-2 max-h-48 overflow-y-auto custom-scrollbar pr-1">
-                                            {routeData.steps.map((step, idx) => (
+                                            {(routeData.steps || []).map((step, idx) => (
                                                 <div key={idx} className="flex items-start gap-2.5 text-xs text-gray-700 bg-gray-50 p-2.5 rounded-xl border border-gray-100">
                                                     <span className="w-5 h-5 rounded-full bg-blue-600 text-white font-bold flex items-center justify-center shrink-0 text-[10px]">
                                                         {idx + 1}
@@ -1504,8 +1854,41 @@ const CampusMap = () => {
                                             ))}
                                         </div>
                                     </div>
+
+                                    {/* Route Actions: Recalculate & Clear Route (Requirements 18 & 19) */}
+                                    <div className="pt-2 border-t border-gray-100 flex items-center gap-2">
+                                        <button
+                                            type="button"
+                                            onClick={() => calculateCampusRoute(originLocation, destinationLocation)}
+                                            className="flex-1 py-2 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded-xl font-bold text-xs transition flex items-center justify-center gap-1.5"
+                                        >
+                                            <FaDirections size={12} />
+                                            <span>Recalculate Route</span>
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={handleClearRoute}
+                                            className="flex-1 py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-xl font-bold text-xs transition flex items-center justify-center gap-1.5"
+                                        >
+                                            <FaTimes size={12} />
+                                            <span>Clear Route</span>
+                                        </button>
+                                    </div>
                                 </div>
-                            ) : null}
+                            ) : (
+                                /* Initial state before active navigation (Requirements 9 & 18) */
+                                <div className="pt-2">
+                                    <button
+                                        type="button"
+                                        onClick={() => handleGetDirections()}
+                                        disabled={!destinationLocation}
+                                        className="w-full py-3 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white rounded-xl font-bold text-xs shadow-md transition flex items-center justify-center gap-2"
+                                    >
+                                        <FaDirections size={14} />
+                                        <span>Get Directions</span>
+                                    </button>
+                                </div>
+                            )}
                         </div>
                     ) : selectedLocation ? (
                         /* Location Details Panel */
@@ -1629,13 +2012,13 @@ const CampusMap = () => {
                     ) : (
 
                         /* Empty Select State */
-                        <div className="bg-white p-8 rounded-3xl border border-gray-100 shadow-sm text-center py-16 text-gray-400 space-y-3">
-                            <div className="w-16 h-16 bg-blue-50 rounded-full flex items-center justify-center mx-auto text-blue-500">
-                                <FaMapMarkerAlt size={24} />
+                        <div className="bg-white p-6 rounded-2xl border border-gray-100 shadow-sm text-center py-10 text-gray-400 space-y-2.5">
+                            <div className="w-12 h-12 bg-blue-50 rounded-xl flex items-center justify-center mx-auto text-blue-600">
+                                <FaMapMarkerAlt size={20} />
                             </div>
-                            <h4 className="font-black text-gray-900 text-base">Select a Campus Location</h4>
+                            <h4 className="font-bold text-gray-900 text-sm">Select a Campus Destination</h4>
                             <p className="text-xs text-gray-500 font-medium max-w-xs mx-auto">
-                                Click any marker or search by room (e.g. D-404) to view building details and get walking directions.
+                                Search for a block, room (e.g. D-404), lab, or click any campus pin to view walking directions.
                             </p>
                         </div>
                     )}

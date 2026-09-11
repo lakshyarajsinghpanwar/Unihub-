@@ -10,8 +10,18 @@ const getAiStats = async (req, res) => {
         const totalRequests = await AiAuditLog.countDocuments();
         const allowedRequests = await AiAuditLog.countDocuments({ authorizationResult: 'ALLOWED' });
         const deniedRequests = await AiAuditLog.countDocuments({ authorizationResult: 'DENIED' });
+        const informationalRequests = await AiAuditLog.countDocuments({ 
+            authorizationResult: { $nin: ['ALLOWED', 'DENIED'] } 
+        });
+
         const actionsExecuted = await AiAuditLog.countDocuments({ actionStatus: 'EXECUTED' });
+        const actionsPrepared = await AiAuditLog.countDocuments({ actionStatus: 'PREPARED' });
+        const actionsInformational = await AiAuditLog.countDocuments({ 
+            actionStatus: { $nin: ['EXECUTED', 'PREPARED'] } 
+        });
+
         const indexedChunksCount = await DocumentChunk.countDocuments();
+        const indexedDocsCount = (await DocumentChunk.distinct('sourceId')).length;
 
         // Group by role
         const byRole = await AiAuditLog.aggregate([
@@ -32,8 +42,12 @@ const getAiStats = async (req, res) => {
             totalRequests,
             allowedRequests,
             deniedRequests,
+            informationalRequests,
             actionsExecuted,
+            actionsPrepared,
+            actionsInformational,
             indexedChunksCount,
+            indexedDocsCount,
             averageLatencyMs: Math.round(latencyAgg[0]?.avgLatency || 0),
             requestsByRole: byRole.map(r => ({ role: r._id, count: r.count })),
             requestsByIntent: byIntent.map(i => ({ intent: i._id, count: i.count }))

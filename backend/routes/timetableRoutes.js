@@ -11,11 +11,15 @@ const {
     getStudentTimetable,
     getFacultyTimetable,
     getMyTimetable,
+    getTimetableVersions,
     getDeanView,
     getApprovalHistory,
     getHodTimetableHistory,
     getTimetable,
-    getAdminTimetableView
+    getAdminTimetableView,
+    validateTimetableForAdmin,
+    publishTimetableAdmin,
+    notifyRoomShortage
 } = require('../controllers/timetableController');
 const { protect } = require('../middleware/authMiddleware');
 const { authorize } = require('../middleware/roleMiddleware');
@@ -32,7 +36,9 @@ router.post('/generate', authorize('faculty'), authorizePosition('HOD'), generat
 router.patch('/select-option', authorize('faculty'), authorizePosition('HOD'), selectOption);
 router.patch('/send-for-approval', authorize('faculty'), authorizePosition('HOD'), sendForApproval);
 router.patch('/publish', authorize('faculty'), authorizePosition('HOD'), publishTimetable);
+router.post('/notify-room-shortage', authorize('faculty'), authorizePosition('HOD'), notifyRoomShortage);
 router.get('/my', authorize('faculty'), authorizePosition('HOD'), getMyTimetable);
+router.get('/versions', authorize('faculty', 'admin'), getTimetableVersions);
 router.get('/hod-history', authorize('faculty'), authorizePosition('HOD'), getHodTimetableHistory);
 
 // ── Dean only ─────────────────────────────────────────────────────────────────
@@ -47,7 +53,9 @@ router.get('/student-view', authorize('student'), getStudentTimetable);
 // ── Faculty personal timetable ────────────────────────────────────────────────
 router.get('/faculty-view', authorize('faculty'), authorizePosition('Professor', 'Associate Professor', 'Assistant Professor', 'Lecturer', 'Teaching Assistant', 'Lab Instructor', 'HOD'), getFacultyTimetable);
 
-// ── Academic Admin: read-only overview of all timetables ─────────────────────
+// ── Academic Admin: overview, conflict validation & authoritative publishing ─
 router.get('/admin-view', authorize('admin'), requirePermission('Timetable Management'), getAdminTimetableView);
+router.post('/:id/validate', authorize('admin', 'faculty'), validateTimetableForAdmin);
+router.patch('/:id/publish', authorize('admin', 'faculty'), publishTimetableAdmin);
 
 module.exports = router;

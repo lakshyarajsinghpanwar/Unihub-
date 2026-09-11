@@ -188,8 +188,13 @@ const HostelStudents = () => {
                                                 <td className="py-3.5 px-4"><FaBed className="inline text-blue-500 mr-1" />{s.roomNumber} · Bed {s.bedNumber}</td>
                                                 <td className="py-3.5 px-4">{statusBadge(s.hostelStatus)}</td>
                                                 <td className="py-3.5 px-4 text-center">
-                                                    <button onClick={() => navigate(`/staff/hostel-students/${s._id}`)} className="inline-flex items-center gap-1.5 px-3 py-1 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-[11px] font-bold transition-all">
-                                                        <FaEye /> View Details
+                                                    <button 
+                                                        onClick={() => navigate(`/staff/hostel-students/${s._id}`)} 
+                                                        className="p-2 bg-blue-50 text-blue-600 hover:bg-blue-600 hover:text-white rounded-lg transition-all inline-flex items-center justify-center"
+                                                        title="View student details"
+                                                        aria-label="View student details"
+                                                    >
+                                                        <FaEye size={13} />
                                                     </button>
                                                 </td>
                                             </tr>

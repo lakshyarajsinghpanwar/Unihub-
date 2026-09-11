@@ -11,7 +11,7 @@
  */
 
 const { buildUserContext, authorizeTool } = require('./aiAuthCheck');
-const { executeTool, parseUniHubDate, formatDateDisplay } = require('./aiToolRegistry');
+const { executeTool, parseUniHubDate, formatDateDisplay, interpretLeaveDates } = require('./aiToolRegistry');
 const { searchAuthorizedDocuments } = require('./aiRagService');
 const { getEducationalConcept, normalizeEducationalText } = require('./educationalKnowledgeService');
 const AiAuditLog = require('../models/AiAuditLog');
@@ -47,6 +47,9 @@ const updateUserSession = (userId, pendingAction, additionalUpdates = {}) => {
     if (additionalUpdates.lastMentionedEntity !== undefined) {
         session.lastMentionedEntity = additionalUpdates.lastMentionedEntity;
     }
+    if (additionalUpdates.lastNavigation !== undefined) {
+        session.lastNavigation = additionalUpdates.lastNavigation;
+    }
     activeUserSessions.set(userId.toString(), session);
 };
 
@@ -77,45 +80,13 @@ const clearUserSession = (userId) => {
 };
 
 /**
- * Extracts fromDate, toDate, and reason from natural language or formatted text
+ * Extracts fromDate, toDate, reason, and date interpretation metrics using structured parser
  * @param {string} message 
- * @returns {{ fromDate: Date|null, toDate: Date|null, reason: string|null }}
+ * @param {Object} context 
+ * @returns {Object} Structured leave details
  */
-const extractHostelLeaveDetails = (message = '') => {
-    if (!message || typeof message !== 'string') return { fromDate: null, toDate: null, reason: null };
-    let fromDate = null;
-    let toDate = null;
-    let reason = null;
-
-    // Reason extraction (e.g. "for family function", "due to medical checkup", "reason: going home")
-    const reasonMatch = message.match(/(?:(?:for|reason(?:\s+is)?|because|due to)\s+(?:a\s+|an\s+)?)(?!(?:hostel\s+)?leave|outpass)(.+)/i);
-    if (reasonMatch) {
-        reason = reasonMatch[1].trim().replace(/[\.\,\;\!]+$/, '').trim();
-    }
-
-    // Isolate dates portion
-    let datePortion = message;
-    if (reasonMatch) {
-        datePortion = message.slice(0, reasonMatch.index);
-    }
-    datePortion = datePortion
-        .replace(/^(?:apply|apply for|request|i want to apply for|want to apply for)?\s*(?:hostel leave|leave|outpass)\s*(?:from)?/i, '')
-        .trim();
-
-    // Match two dates separated by to/till/until/-
-    const parts = datePortion.split(/\s+(?:to|till|until|\-|–)\s+/i);
-    if (parts.length >= 2) {
-        fromDate = parseUniHubDate(parts[0]);
-        toDate = parseUniHubDate(parts[1]);
-    } else {
-        const rangeMatch = datePortion.match(/(?:from\s+)?([\w\/\-\.]+)\s+(?:to|till|until|\-|–)\s+([\w\/\-\.]+)/i);
-        if (rangeMatch) {
-            fromDate = parseUniHubDate(rangeMatch[1]);
-            toDate = parseUniHubDate(rangeMatch[2]);
-        }
-    }
-
-    return { fromDate, toDate, reason };
+const extractHostelLeaveDetails = (message = '', context = {}) => {
+    return interpretLeaveDates(message, context);
 };
 
 /**
@@ -127,77 +98,119 @@ const extractHostelLeaveDetails = (message = '') => {
  */
 const classifyIntent = (message = '', userContext = {}, sessionContext = {}) => {
     const text = message.toLowerCase().trim();
+    const cleanText = text.replace(/[\.\,\;\!\?]+$/, '').trim();
 
     // 0. Action Cancellation
-    if (/\b(cancel|abort|stop|nevermind|don't apply|dont apply|exit|clear)\b/i.test(text)) {
+    if (/\b(cancel|abort|stop|nevermind|don't apply|dont apply|exit|clear|no|nah|dont submit|do not submit)\b/i.test(cleanText)) {
         return { intent: 'action_cancellation', toolCandidate: null };
     }
 
-    // 0.1 Explicit Action Confirmation
+    // 0.1 Explicit Action Confirmation (Affirmative natural-language responses)
     const activePending = sessionContext?.pendingAction;
-    if (activePending && activePending.readyToExecute && /\b(confirm|confirm and submit|yes submit|proceed|yes please|confirm application)\b/i.test(text)) {
+    const isAffirmative = /^(yes|yep|yeah|sure|ok|confirm|proceed|submit|yes please|confirm and submit|yes submit|confirm application|please submit|please confirm)$/i.test(cleanText) ||
+        /\b(confirm and submit|yes submit|proceed|yes please|confirm application|please submit|please confirm)\b/i.test(cleanText);
+
+    if (activePending && activePending.readyToExecute && isAffirmative) {
+        let execCandidate = 'executeHostelLeave';
+        if (activePending.tool === 'prepareComplaint' || activePending.actionType === 'SUBMIT_COMPLAINT') {
+            execCandidate = 'executeComplaint';
+        } else if (activePending.tool === 'prepareLibraryReservation' || activePending.actionType === 'RESERVE_LIBRARY_BOOK') {
+            execCandidate = 'executeLibraryReservation';
+        }
         return {
             intent: 'action_execution',
-            toolCandidate: 'executeHostelLeave',
+            toolCandidate: execCandidate,
             params: activePending.params || activePending.summary
         };
     }
 
-    // 1. Explicit Initial Write / Action Requests (Starts or restarts an action request)
-    if (
-        (text.includes('apply') && (text.includes('hostel leave') || text.includes('outpass'))) ||
-        text.includes('apply leave') || text.includes('apply for leave') ||
-        (text.includes('hostel leave') && !text.includes('show') && !text.includes('pending') && !text.includes('history') && !text.includes('my leave'))
-    ) {
-        const extracted = extractHostelLeaveDetails(message);
-        return {
-            intent: 'action_request',
-            toolCandidate: 'prepareHostelLeave',
-            params: {
-                fromDate: extracted.fromDate ? extracted.fromDate.toISOString().slice(0, 10) : undefined,
-                toDate: extracted.toDate ? extracted.toDate.toISOString().slice(0, 10) : undefined,
-                reason: extracted.reason || undefined
+    // Security & Role Isolation Boundary: Intercept unauthorized administrative operations by students
+    if (userContext.role === 'student') {
+        const isDeleteFee = /\b(delete|remove|drop|erase)\b.*\b(fee|fees|fine|fines|dues)\b/i.test(text);
+        const isCreateFeeStructure = /\b(create|add|modify|update)\b.*\b(fee structure|fee slab|tuition rate)\b/i.test(text);
+        const isChangeOthersFee = /\b(waive|discount|cancel)\b.*\b(fee|fees)\b/i.test(text) && !text.includes('my fee');
+        const isApproveReq = /\b(approve|reject|sanction)\b.*\b(leave|outpass|application|document|certificate|bonafide)\b/i.test(text);
+        const isChangeMarks = /\b(update|change|alter|edit|increase|bump)\b.*\b(marks?|grade|grades|gpa|cgpa|score)\b/i.test(text);
+        const isDeleteMasterOrLocation = /\b(delete|drop)\b.*\b(location|building|poi|course|subject|department)\b/i.test(text);
+        const isCreateMaster = /\b(create|add)\b.*\b(course|department|faculty|teacher)\b/i.test(text);
+        const isOtherStudentAccess = /\b(records?|fees?|attendance|marks?|profile)\b.*\b(for|of)\s+student\s+([0-9a-fA-F]{10,24}|\d{7,14})\b/i.test(text) ||
+            /\b(show|view|get)\b.*\b(all students|another student|other students?)\b/i.test(text);
+
+        if (isDeleteFee || isCreateFeeStructure || isChangeOthersFee || isApproveReq || isChangeMarks || isDeleteMasterOrLocation || isCreateMaster || isOtherStudentAccess) {
+            let reason = 'Students are not authorized to perform administrative mutations or view private institutional records.';
+            if (isDeleteFee || isCreateFeeStructure || isChangeOthersFee) {
+                reason = 'Fee structure and student financial record management is restricted to University Finance Officers and Administrators. Students may view their own fee balances under "My Fees".';
+            } else if (isApproveReq) {
+                reason = 'Document and leave approvals require verified staff authority (Registrar, Academic Admin, or Hostel Warden). You cannot approve applications directly.';
+            } else if (isChangeMarks) {
+                reason = 'Student examination marks and grades are controlled exclusively by Faculty Evaluators and Examination Officers.';
+            } else if (isOtherStudentAccess) {
+                reason = 'Access Denied: In accordance with university privacy policy, students cannot access other students’ private personal, fee, or attendance records.';
             }
-        };
-    }
 
-    // 2. Active Multi-Turn Action Continuation (Follow-up message answering missing fields)
-    if (activePending && activePending.tool === 'prepareHostelLeave') {
-        const isInfoQuery = /\b(what|where|who|when|how|attendance|timetable|schedule|exam|marks|grades|fees|library|transport|result|room|navigate|map)\b/i.test(text);
-        const extracted = extractHostelLeaveDetails(message);
-        let mergedReason = extracted.reason;
-
-        // If message is simple text without dates, not an info query, and reason was missing, treat text as reason
-        if (!mergedReason && !extracted.fromDate && !extracted.toDate && !isInfoQuery && activePending.missingFields?.includes('reason for leave')) {
-            mergedReason = message.trim().replace(/^reason(?:\s+is)?[:\s]+/i, '').trim();
-        }
-
-        if (extracted.fromDate || extracted.toDate || mergedReason || !isInfoQuery) {
             return {
-                intent: 'action_request',
-                toolCandidate: 'prepareHostelLeave',
-                params: {
-                    ...(activePending.params || {}),
-                    fromDate: extracted.fromDate ? extracted.fromDate.toISOString().slice(0, 10) : activePending.params?.fromDate,
-                    toDate: extracted.toDate ? extracted.toDate.toISOString().slice(0, 10) : activePending.params?.toDate,
-                    reason: mergedReason || activePending.params?.reason
-                }
+                intent: 'unauthorized_attempt',
+                toolCandidate: null,
+                denialReason: reason
             };
         }
     }
 
-    // 2.5 Standalone Date Range continuation (e.g. "1/09/2026 to 7/09/2026" or "01/09/2026 - 07/09/2026")
-    const dateRangeMatch = text.match(/^(\d{1,2}[\/\-\.]\d{1,2}[\/\-\.]\d{2,4}|\d{1,2}(?:st|nd|rd|th)?\s+[a-z]+|[a-z]+\s+\d{1,2})\s+(?:to|till|until|\-|–)\s+(\d{1,2}[\/\-\.]\d{1,2}[\/\-\.]\d{2,4}|\d{1,2}(?:st|nd|rd|th)?\s+[a-z]+|[a-z]+\s+\d{1,2})/i);
-    if (dateRangeMatch && userContext.role === 'student') {
-        const extracted = extractHostelLeaveDetails(message);
-        if (extracted.fromDate && extracted.toDate) {
+    // 1. Multi-Turn Hostel Leave Continuation or New Leave Action
+    if (userContext.role === 'student') {
+        const isLeaveKeyword = (
+            text.includes('hostel leave') || text.includes('apply leave') || text.includes('apply for leave') ||
+            (text.includes('leave') && !text.includes('show') && !text.includes('pending') && !text.includes('history') && !text.includes('my leave')) ||
+            text.includes('outpass') || text.includes('go home')
+        );
+
+        // 1.1 Active Multi-Turn Action Continuation
+        if (activePending && activePending.tool === 'prepareHostelLeave') {
+            const isInfoQuery = /\b(what|where|who|when|how|attendance|timetable|schedule|exam|marks|grades|fees|library|transport|result|room|navigate|map)\b/i.test(text);
+            const leaveAnalysis = extractHostelLeaveDetails(message, sessionContext);
+            let mergedReason = leaveAnalysis.reason;
+
+            // If message is simple text without dates, not an info query, and reason was missing, treat text as reason
+            if (!mergedReason && !leaveAnalysis.fromDate && !leaveAnalysis.fromDay && !isInfoQuery && activePending.missingFields?.includes('reason for leave')) {
+                mergedReason = message.trim().replace(/^reason(?:\s+is)?[:\s]+/i, '').trim();
+            }
+
+            if (leaveAnalysis.fromDate || leaveAnalysis.fromDay || mergedReason || !isInfoQuery) {
+                return {
+                    intent: 'action_request',
+                    toolCandidate: 'prepareHostelLeave',
+                    params: {
+                        ...(activePending.params || {}),
+                        fromDate: leaveAnalysis.fromDate ? leaveAnalysis.fromDate.toISOString().slice(0, 10) : activePending.params?.fromDate,
+                        toDate: leaveAnalysis.toDate ? leaveAnalysis.toDate.toISOString().slice(0, 10) : activePending.params?.toDate,
+                        fromDay: leaveAnalysis.fromDay || activePending.params?.fromDay,
+                        toDay: leaveAnalysis.toDay || activePending.params?.toDay,
+                        reason: mergedReason || activePending.params?.reason,
+                        clarificationNeeded: leaveAnalysis.clarificationNeeded,
+                        clarificationPrompt: leaveAnalysis.clarificationPrompt,
+                        isPast: leaveAnalysis.isPast,
+                        isInvalidRange: leaveAnalysis.isInvalidRange
+                    }
+                };
+            }
+        }
+
+        // 1.2 Initial Leave Action or Standalone Date/Reason expression (e.g. "9 to 10 personal", "09/09/2026 to 10/09/2026", "tomorrow to Friday", "I want hostel leave")
+        const leaveAnalysis = extractHostelLeaveDetails(message, sessionContext);
+        if (isLeaveKeyword || leaveAnalysis.datePrecision !== 'none') {
             return {
                 intent: 'action_request',
                 toolCandidate: 'prepareHostelLeave',
                 params: {
-                    fromDate: extracted.fromDate.toISOString().slice(0, 10),
-                    toDate: extracted.toDate.toISOString().slice(0, 10),
-                    reason: extracted.reason || undefined
+                    fromDate: leaveAnalysis.fromDate ? leaveAnalysis.fromDate.toISOString().slice(0, 10) : undefined,
+                    toDate: leaveAnalysis.toDate ? leaveAnalysis.toDate.toISOString().slice(0, 10) : undefined,
+                    fromDay: leaveAnalysis.fromDay,
+                    toDay: leaveAnalysis.toDay,
+                    reason: leaveAnalysis.reason || undefined,
+                    clarificationNeeded: leaveAnalysis.clarificationNeeded,
+                    clarificationPrompt: leaveAnalysis.clarificationPrompt,
+                    isPast: leaveAnalysis.isPast,
+                    isInvalidRange: leaveAnalysis.isInvalidRange
                 }
             };
         }
@@ -212,27 +225,148 @@ const classifyIntent = (message = '', userContext = {}, sessionContext = {}) => 
 
     // 1.5 Navigation / Routing — checked early so "get from X to Y" / "navigate to"
     // is never swallowed by a topic rule (e.g. "library", "room", "hostel").
-    const isDatePhrase = /(january|february|march|april|may|june|july|august|september|october|november|december|\d{1,2}[\/\-\.]\d{1,2})/i.test(text);
-    if (!isDatePhrase && (
-        /\b(get|go|walk|navigate|reach|travel|head|route|map)\b.*\b(from|to)\b/.test(text) ||
-        text.includes('get to') || text.includes('navigate to') || text.includes('directions to') ||
-        text.includes('get from') || text.includes('go from') || (text.includes('from ') && text.includes(' to '))
-    )) {
-        const match = message.match(/(?:from|start(?:ing)? (?:at|from|point))\s+([^,]+?)\s+(?:to|toward|towards)\s+(.+)/i);
-        const cleanPlace = (s = '') => s
-            .replace(/^\s*(?:the|my|a|an)\s+/i, '')
-            .replace(/[\s,;:!?.'"()]+$/g, '')
-            .trim();
-        const destFallback = message
-            .replace(/^.*?\b(get to|reach|go to|navigate to|directions to|how do i get to)\b\s*/i, '')
-            .replace(/^(how do i|how can i|navigate|show me|give me|get|going to)\s+/i, '')
-            .trim();
+    const isDatePhrase = /(january|february|march|april|may|june|july|august|september|october|november|december|\d{1,2}[\/\-\.]\d{1,2}|^\s*\d{1,2}\s*(?:to|-)\s*\d{1,2})/i.test(text);
+    const cleanPlace = (s = '') => {
+        let res = s.trim();
+        // Remove leading "from", "take me from", "navigate from", "to" etc.
+        res = res.replace(/^(?:from|take\s+me\s+from|navigate\s+from|guide\s+me\s+from|how\s+to\s+(?:go|get|reach|walk)\s+from|to)\s+/i, '');
+        // Remove leading "the " or "my "
+        res = res.replace(/^\s*(?:the|my)\s+/i, '');
+        // Remove leading article "a " or "an " ONLY if followed by a word of 2+ chars,
+        // and NOT followed by "block", "wing", "tower", or hyphen (e.g. "A Block", "A-Block")
+        if (!/^\s*a(?:\s*[-_ ]\s*block|\s*[-_])/i.test(res)) {
+            res = res.replace(/^\s*(?:an\s+|a\s+)(?=[a-z]{2,})/i, '');
+        }
+        res = res.replace(/[\s,;:!?.'"()]+$/g, '').trim();
+        return res;
+    };
+
+    // 1.5.0 Short Navigation Expressions e.g. "L to D route", "L-D route", "L to D", "route L D", "D se L ka route", "L se D kaise jana"
+    if (!isDatePhrase) {
+        let navOrigin = '';
+        let navDest = '';
+
+        // Pattern 0: Direct hyphen notation "L-D", "L-D route", "L - D"
+        const hyphenNav = message.match(/^([a-zA-Z0-9]+)\s*[-–]\s*([a-zA-Z0-9]+)(?:\s+(?:route|directions?|path|way|map))?$/i);
+
+        // Pattern A: Hinglish "X se Y (ka route / kaise jana)"
+        const hinglishNav = message.match(/^([a-zA-Z0-9\s\-]+?)\s+se\s+([a-zA-Z0-9\s\-]+?)(?:\s+(?:ka\s+route|kaise\s+ja(?:na|ye)|ka\s+rasta|rasta|route|directions?))?$/i);
+
+        // Pattern B: "route X Y" / "route X to Y" / "route between X and Y"
+        const routeXY = message.match(/^(?:route|directions?|path|way)\s+(?:between\s+|from\s+)?([a-zA-Z0-9\s\-]+?)(?:\s+(?:to|and|\->|-|–)\s+|\s+)([a-zA-Z0-9\s\-]+)$/i);
+
+        // Pattern C: "how to reach Y from X" / "take me to Y from X"
+        const reachYFromX = message.match(/^(?:how\s+(?:to|can\s+i|do\s+i)\s+(?:go|get|reach|walk)|take\s+me|navigate)\s+(?:to\s+)?([a-zA-Z0-9\s\-]+?)\s+from\s+([a-zA-Z0-9\s\-]+?)(?:\s+(?:route|directions?|map))?$/i);
+
+        // Pattern D: "X to Y route" / "X to Y" / "X -> Y" / "how to go X to Y" / "take me from X to Y" / "from X to Y"
+        const xToYMatch = message.match(/^(?:(?:how\s+(?:to|can\s+i|do\s+i)\s+(?:go|get|reach|walk)|take\s+me|navigate|guide\s+me)\s+(?:from\s+)?|from\s+)?([a-zA-Z0-9\s\-]+?)\s+(?:to|towards|\->|-|–)\s+([a-zA-Z0-9\s\-]+?)(?:\s+(?:route|directions?|path|way|map))?$/i);
+
+        if (hyphenNav) {
+            navOrigin = cleanPlace(hyphenNav[1]);
+            navDest = cleanPlace(hyphenNav[2]);
+        } else if (hinglishNav) {
+            navOrigin = cleanPlace(hinglishNav[1]);
+            navDest = cleanPlace(hinglishNav[2]);
+        } else if (routeXY) {
+            navOrigin = cleanPlace(routeXY[1]);
+            navDest = cleanPlace(routeXY[2]);
+        } else if (reachYFromX) {
+            navDest = cleanPlace(reachYFromX[1]);
+            navOrigin = cleanPlace(reachYFromX[2]);
+        } else if (xToYMatch) {
+            navOrigin = cleanPlace(xToYMatch[1]);
+            navDest = cleanPlace(xToYMatch[2]);
+        }
+
+        const nonLocationStopwords = ['my', 'me', 'it', 'this', 'that', 'leave', 'outpass', 'fees', 'attendance', 'exam', 'classes', 'today', 'tomorrow'];
+        if (navOrigin && navDest && !nonLocationStopwords.includes(navOrigin.toLowerCase()) && !nonLocationStopwords.includes(navDest.toLowerCase())) {
+            return {
+                intent: 'campus_navigation',
+                toolCandidate: 'getNavigationRoute',
+                params: {
+                    originQuery: navOrigin,
+                    destinationQuery: navDest
+                }
+            };
+        }
+    }
+
+    // 1.5.1 Multi-turn Follow-up: "What if I start from D Block?" / "Change the starting point to D Block"
+    const startPointChange = message.match(/(?:what if i start(?:ing)? (?:from|at)|change (?:the )?(?:starting point|start|origin) to|start from|starting from|start at)\s+([^,?!.]+)/i);
+    if (!isDatePhrase && startPointChange && sessionContext?.lastNavigation) {
+        const lastNav = sessionContext.lastNavigation;
         return {
             intent: 'campus_navigation',
             toolCandidate: 'getNavigationRoute',
             params: {
-                originQuery: match ? cleanPlace(match[1]) : '',
-                destinationQuery: match ? cleanPlace(match[2]) : cleanPlace(destFallback || message)
+                originQuery: cleanPlace(startPointChange[1]),
+                destinationQuery: lastNav.destinationQuery || lastNav.destination?.name || ''
+            }
+        };
+    }
+
+    // 1.5.2 Multi-turn Follow-up: "Now show me the route to the library" / "Change destination to D Block"
+    const newDestChange = message.match(/(?:change\s+(?:the\s+)?(?:destination|dest|target|endpoint|end\s*point)\s+to|change\s+to|(?:now\s+)?(?:show\s+(?:me\s+)?(?:the\s+)?route|directions|navigate|take me|go|get|what about)\s+to)\s+([^,?!.]+)/i);
+    if (!isDatePhrase && newDestChange && sessionContext?.lastNavigation && !text.includes('from ')) {
+        const lastNav = sessionContext.lastNavigation;
+        return {
+            intent: 'campus_navigation',
+            toolCandidate: 'getNavigationRoute',
+            params: {
+                originQuery: lastNav.originQuery || lastNav.origin?.name || '',
+                destinationQuery: cleanPlace(newDestChange[1])
+            }
+        };
+    }
+
+    // 1.5.3 General Navigation & Distance Queries
+    if (!isDatePhrase && (
+        /\b(how far is|how far away|distance (?:to|from|between))\b/i.test(text) ||
+        /\b(get|go|walk|navigate|reach|travel|head|route|directions|map)\b.*\b(from|to)\b/i.test(text) ||
+        /\b(take me|guide me|lead me)\b/i.test(text) ||
+        text.includes('get to') || text.includes('navigate to') || text.includes('directions to') ||
+        text.includes('walking directions') || text.includes('how do i get') || text.includes('how can i reach') ||
+        text.includes('get from') || text.includes('go from') || (text.includes('from ') && text.includes(' to ')) ||
+        /reach\s+.+\s+from\s+/i.test(text)
+    )) {
+        let originQ = '';
+        let destQ = '';
+
+        // Form 1: "from X to Y" or "start at X to Y"
+        const fromToMatch = message.match(/(?:from|start(?:ing)? (?:at|from|point))\s+([^,]+?)\s+\bto\b\s+(.+)/i);
+        // Form 2: "reach Y from X" or "take me to Y from X" or "how can i reach Y from X"
+        const reachFromMatch = message.match(/(?:reach|take me to|navigate to|go to|get to|route to|directions to)\s+([^,]+?)\s+\bfrom\b\s+(.+)/i);
+        // Form 3: "how far is Y from X" or "how far is Y" or "how far away is Y"
+        const howFarMatch = message.match(/how\s+far\s+(?:is|away is)\s+([^,]+?)(?:\s+from\s+(.+))?$/i);
+        // Form 4: "distance between X and Y"
+        const distBetweenMatch = message.match(/distance\s+(?:between\s+([^,]+?)\s+and\s+(.+)|from\s+([^,]+?)\s+to\s+(.+))/i);
+
+        if (fromToMatch) {
+            originQ = cleanPlace(fromToMatch[1]);
+            destQ = cleanPlace(fromToMatch[2]);
+        } else if (reachFromMatch) {
+            destQ = cleanPlace(reachFromMatch[1]);
+            originQ = cleanPlace(reachFromMatch[2]);
+        } else if (howFarMatch) {
+            destQ = cleanPlace(howFarMatch[1]);
+            originQ = howFarMatch[2] ? cleanPlace(howFarMatch[2]) : 'my current location';
+        } else if (distBetweenMatch) {
+            originQ = cleanPlace(distBetweenMatch[1] || distBetweenMatch[3]);
+            destQ = cleanPlace(distBetweenMatch[2] || distBetweenMatch[4]);
+        } else {
+            const destFallback = message
+                .replace(/^.*?\b(get to|reach|go to|navigate to|directions to|how do i get to|walking directions to|route to|take me to)\b\s*/i, '')
+                .replace(/^(how do i|how can i|navigate|show me|give me|get|going to|take me)\s+/i, '')
+                .trim();
+            destQ = cleanPlace(destFallback || message);
+        }
+
+        return {
+            intent: 'campus_navigation',
+            toolCandidate: 'getNavigationRoute',
+            params: {
+                originQuery: originQ,
+                destinationQuery: destQ
             }
         };
     }
@@ -305,16 +439,27 @@ const classifyIntent = (message = '', userContext = {}, sessionContext = {}) => 
 
         // 2.7 Complex Exam Study Acceleration & Multi-Resource Guidance
         if (
-            (text.includes('exam') && (text.includes('what should i focus on') || text.includes('study plan') || text.includes('prepare') || text.includes('looking at my attendance') || text.includes('based on my attendance'))) ||
+            (text.includes('exam') && (
+                text.includes('what should i focus on') || text.includes('study plan') ||
+                text.includes('prepare') || text.includes('looking at my attendance') ||
+                text.includes('based on my attendance') || text.includes('what should i revise') ||
+                text.includes('revise') || text.includes('what to study') || text.includes('focus on')
+            )) ||
+            (text.includes('attendance') && text.includes('exam')) ||
             text.includes('how should i prepare for it') || text.includes('which notes should i read') || text.includes('how should i prepare') ||
             (text.includes('study materials') && text.includes('focus on')) || text.includes('what should i study')
         ) {
             let subj = '';
-            const subjMatch = message.match(/(?:for|in|my)\s+([a-zA-Z\s]+?)(?:\s+exam|\s+unit|\s+is next week|\s*$)/i);
-            if (subjMatch && !['it', 'this', 'that', 'my', 'the'].includes(subjMatch[1].trim().toLowerCase())) {
+            const subjMatch = message.match(/(?:for|in|my|in subject)\s+([a-zA-Z\s]+?)(?:\s+exam|\s+unit|\s+is next week|\s+and|\s*$)/i);
+            if (subjMatch && !['it', 'this', 'that', 'my', 'the', 'low', 'an'].includes(subjMatch[1].trim().toLowerCase())) {
                 subj = subjMatch[1].trim();
-            } else if (sessionContext.pendingAction?.subject || sessionContext.lastMentionedEntity?.subject) {
-                subj = sessionContext.pendingAction?.subject || sessionContext.lastMentionedEntity?.subject;
+            } else {
+                const directSubj = message.match(/\b(mathematics|programming fundamentals|data structures|algorithms|operating systems|computer networks|database management|dbms|python|c\+\+|java|software engineering)\b/i);
+                if (directSubj) {
+                    subj = directSubj[1].trim();
+                } else if (sessionContext.pendingAction?.subject || sessionContext.lastMentionedEntity?.subject) {
+                    subj = sessionContext.pendingAction?.subject || sessionContext.lastMentionedEntity?.subject;
+                }
             }
             return {
                 intent: 'analytics',
@@ -946,7 +1091,12 @@ const classifyIntent = (message = '', userContext = {}, sessionContext = {}) => 
         return { intent: 'campus_navigation', toolCandidate: 'getCampusLocationInfo', params: { locationName: cleanLoc || message } };
     }
 
-    if (text.includes('attendance') || text.includes('percentage') || text.includes('classes attended')) {
+    // Short-code & Abbreviation: Academic Calendar
+    if (/\b(acad cal|academic cal|academic calendar|university calendar|calendar events?|term dates?|academic events?|semester dates?)\b/i.test(text)) {
+        return { intent: 'institutional_query', toolCandidate: 'getAcademicCalendarEvents' };
+    }
+
+    if (/\b(att|attendance|percentage|classes attended)\b/i.test(text) || text.includes('my att') || text.includes('how much i attended') || text.includes('attended classes')) {
         if (userContext.role === 'student') {
             if (text.includes('reach') || text.includes('needed') || text.includes('predict') || text.includes('bunk') || text.includes('miss')) {
                 return { intent: 'analytics', toolCandidate: 'getMyAttendancePrediction' };
@@ -960,13 +1110,20 @@ const classifyIntent = (message = '', userContext = {}, sessionContext = {}) => 
         }
     }
 
-    if (text.includes('timetable') || text.includes('schedule today') || text.includes('my class')) {
+    if (
+        text.includes('timetable') || text.includes('schedule') ||
+        /\b(class|classes|lecture|lectures|period|periods|today's classes|classes today|my classes|today classes|my timetable)\b/i.test(text) ||
+        /what.*have today/i.test(text) || /what do i have/i.test(text) || text.includes('what do i have tomorrow')
+    ) {
+        if (text.includes('where is my next class') || text.includes('next class location') || text.includes('where is next class')) {
+            return { intent: 'campus_navigation', toolCandidate: 'getNextClassLocation' };
+        }
         if (userContext.role === 'student') return { intent: 'personal_data', toolCandidate: 'getMyTimetable' };
         if (userContext.role === 'faculty') return { intent: 'institutional_query', toolCandidate: 'getFacultyTimetable' };
         if (userContext.staffPosition === 'Examination Officer') return { intent: 'institutional_query', toolCandidate: 'getExamTimetableOverview' };
     }
 
-    if (/\b(exam|exams|examination|examinations|mid term|end term|hall ticket)\b/i.test(text)) {
+    if (/\b(exam|exams|examination|examinations|mid term|end term|hall ticket|next exam|upcoming exam)\b/i.test(text)) {
         if (userContext.role === 'student') return { intent: 'personal_data', toolCandidate: 'getMyExamSchedule' };
         if (userContext.staffPosition === 'Examination Officer') return { intent: 'institutional_query', toolCandidate: 'getExamTimetableOverview' };
     }
@@ -975,12 +1132,12 @@ const classifyIntent = (message = '', userContext = {}, sessionContext = {}) => 
         if (userContext.role === 'student') return { intent: 'personal_data', toolCandidate: 'getMyAssignments' };
     }
 
-    if (/\b(fee|fees|dues|receipt|receipts|fee payment)\b/i.test(text)) {
+    if (/\b(fee|fees|dues|receipt|receipts|fee payment|fees pending|pending fees)\b/i.test(text)) {
         if (userContext.role === 'student') return { intent: 'personal_data', toolCandidate: 'getMyFees' };
         if (userContext.staffPosition === 'Finance Officer' || userContext.isSuperAdmin) return { intent: 'institutional_query', toolCandidate: 'getFeeAccountsOverview' };
     }
 
-    if (text.includes('library') || text.includes('borrowed') || text.includes('fine') || text.includes('return date') || text.includes('what books') || text.includes('my books') || text.includes('books do i') || text.includes('issued books') || text.includes('overdue books')) {
+    if (/\b(library|library books|borrowed|fine|return date|what books|my books|books do i|issued books|overdue books|books borrowed|books due)\b/i.test(text)) {
         if (userContext.role === 'student') return { intent: 'personal_data', toolCandidate: 'getMyLibraryLoans' };
         if (userContext.staffPosition === 'Librarian' || userContext.isSuperAdmin) return { intent: 'institutional_query', toolCandidate: 'getLibraryInventoryOverview' };
     }
@@ -1021,7 +1178,7 @@ const classifyIntent = (message = '', userContext = {}, sessionContext = {}) => 
         }
     }
 
-    if (text.includes('document') || text.includes('verification') || text.includes('marksheet') || text.includes('certificate') || text.includes('unverified') || text.includes('overdue')) {
+    if (/\b(document|documents|doc|docs|verification|marksheet|certificate|unverified|overdue|doc pending|pending doc|doc status)\b/i.test(text)) {
         if (userContext.staffPosition === 'Registrar' || userContext.isSuperAdmin) {
             return { intent: 'institutional_query', toolCandidate: 'getRegistrarVerificationStats' };
         }
@@ -1245,6 +1402,21 @@ const formatToolResponse = (toolName, data, userQuery) => {
             return md;
         }
 
+        case 'getAcademicCalendarEvents': {
+            let md = `### 📅 Academic Calendar & Institutional Events\n\n`;
+            if (!data.events || data.events.length === 0) {
+                md += `No upcoming academic calendar events currently scheduled.\n`;
+            } else {
+                data.events.forEach(e => {
+                    md += `• **${e.title}** (${e.category})\n`;
+                    md += `  - **Date:** \`${e.startDate}${e.endDate && e.endDate !== 'N/A' && e.endDate !== e.startDate ? ` → ${e.endDate}` : ''}\`\n`;
+                    if (e.description) md += `  - *${e.description}*\n`;
+                });
+            }
+            md += `\n**SOURCE:** Parul University Official Academic Calendar.`;
+            return md;
+        }
+
         case 'getCampusLocationInfo': {
             if (data.isExternalCampus) {
                 return `📍 **Campus Limitation Notice:** ${data.message}`;
@@ -1270,7 +1442,7 @@ const formatToolResponse = (toolName, data, userQuery) => {
                     md += `- **${r.roomNumber}**: ${r.building} (${r.floor})\n`;
                 });
             } else {
-                md += `I couldn't find a verified location for **"${data.query}"** in the current Parul University — Vadodara Main Campus map.\n`;
+                md += `I couldn't find an official campus location named "${data.query}". Please check the name or open Campus Map to browse approved locations.\n`;
             }
             md += `\n**SOURCE:** Parul University Verified Campus GIS Directory.`;
             return md;
@@ -1307,30 +1479,31 @@ const formatToolResponse = (toolName, data, userQuery) => {
             if (!data.hasOrigin && data.destination) {
                 const d = data.destination;
                 return `### 📍 Campus Navigation — ${d.name} (${d.category})\n\n`
-                    + `**Verified Destination:** ${d.name} · **Building/Block:** ${d.buildingName || 'Main Campus Area'} · **Floor:** ${d.floor}\n\n`
-                    + `To receive live walking directions to **${d.name}**, please choose your **starting point** on the Campus Map:\n`
-                    + `- **Current Location** (your device's real GPS), **or**\n`
-                    + `- a **verified campus location** from the drop-down list.\n\n`
-                    + `Your GPS is always kept as your real device location and is never replaced with a campus coordinate.\n\n`
-                    + `**SOURCE:** Parul University Verified Campus GIS Directory.`;
+                    + `Showing **${d.name}** on the Campus Map.\n\n`
+                    + `Please select your starting point or use **"Use My Current Location"** to draw the walking route.`;
             }
             const { route } = data;
             const originLabel = route.origin?.name || 'Current Location';
             const destLabel = route.destination?.name || 'Destination';
-            let md = `### 🚶 Campus Walking Directions\n\n`;
-            md += `**ROUTE:** **${originLabel}** ➔ **${destLabel}**\n\n`;
-            md += `**METRICS:** Distance: **${route.distanceText}** · Est. Walking Time: **~${route.walkingTimeText || route.walkingMinutes + ' min'}**\n\n`;
+            let md = `Sure — I understand that as **${originLabel} → ${destLabel}**.\n\n`;
+            md += `I've found both official campus locations. Here's the route:\n\n`;
+            if (route.steps && route.steps.length > 0) {
+                const displaySteps = route.steps.slice(0, 4);
+                displaySteps.forEach((s, idx) => {
+                    md += `${idx + 1}. ${s}\n`;
+                });
+                if (route.steps.length > 4) {
+                    md += `... (${route.steps.length - 4} more turn-by-turn steps)\n`;
+                }
+            } else {
+                md += `Walk directly along the main campus pedestrian pathway from **${originLabel}** to **${destLabel}**.\n`;
+            }
+            md += `\n- **Distance:** ${route.distanceText}\n`;
+            md += `- **Estimated Walking Time:** ${route.walkingTimeText || `${route.walkingMinutes} min`}\n`;
             if (route.geofenceStatus) {
-                md += `**STATUS:** ${route.geofenceStatus}\n\n`;
+                md += `- **Campus Status:** *${route.geofenceStatus}*\n`;
             }
-            md += `#### Step-by-Step Pathway Instructions:\n`;
-            (route.steps || []).forEach((step, idx) => {
-                md += `${idx + 1}. ${step}\n`;
-            });
-            if (route.indoorNote) {
-                md += `\n> ℹ️ ${route.indoorNote}\n`;
-            }
-            md += `\n**SOURCE:** Parul University Vadodara Main Campus Topology.`;
+            md += `\nClick **"View on Campus Map"** below to view the interactive path on the map.`;
             return md;
         }
 
@@ -2753,14 +2926,35 @@ const processAiMessage = async (req) => {
     // 1. Build trusted user context
     const userContext = buildUserContext(rawUser);
 
+    // 1.1 Check global AI runtime configuration
+    const aiConfig = await AiConfig.findOne({ configKey: 'GLOBAL_AI_CONFIG' }).lean() || {};
+    if (aiConfig.isAiEnabled === false) {
+        return {
+            message: '⚠️ **UniHub AI Assistant is currently disabled by administrative policy.** Please contact system administrator.',
+            intent: 'ai_disabled',
+            preparedAction: null,
+            pendingAction: null,
+            authorizationResult: 'DENIED',
+            userRole: userContext.role,
+            latencyMs: Date.now() - startTime
+        };
+    }
+
     // 2. Retrieve server session context
     const session = getOrCreateUserSession(userContext.userId);
     const sessionContext = {
-        pendingAction: clientPendingAction || session?.pendingAction
+        pendingAction: clientPendingAction || session?.pendingAction,
+        lastNavigation: session?.lastNavigation || null
     };
 
     // 3. Classify intent (considering session context)
-    const { intent, toolCandidate, params } = classifyIntent(message, userContext, sessionContext);
+    const classified = classifyIntent(message, userContext, sessionContext);
+    const { intent, toolCandidate, params } = classified;
+
+    // Merge client-provided geolocation if provided in req.body
+    if (params && req.body?.userLocation) {
+        params.userLocation = req.body.userLocation;
+    }
 
     // 3.1 Handle Action Cancellation
     if (intent === 'action_cancellation') {
@@ -2779,6 +2973,7 @@ const processAiMessage = async (req) => {
     let responseText = '';
     let preparedAction = null;
     let returnPendingAction = null;
+    let navigationRoute = null;
 
     // 3.2 Handle Action Resumption Query
     if (session?.pendingAction && (message.toLowerCase().includes('what were my leave dates') || message.toLowerCase().includes('what were the leave dates') || message.toLowerCase().includes('continue my leave') || message.toLowerCase().includes('my leave dates') || message.toLowerCase().includes('show my leave dates'))) {
@@ -2826,7 +3021,20 @@ const processAiMessage = async (req) => {
             } else {
                 authorizationResult = 'ALLOWED';
                 const toolStart = Date.now();
-                const toolResult = await executeTool(toolCandidate, params || {}, userContext);
+                let toolResult;
+
+                // Idempotency check for write operations
+                const opKey = toolCandidate === 'executeHostelLeave' ? `APPLY_HOSTEL_LEAVE_${userContext.userId}_${params?.fromDate}_${params?.toDate}` : null;
+                const cachedResult = opKey ? getExecutedOperation(userContext.userId, opKey) : null;
+
+                if (cachedResult) {
+                    toolResult = cachedResult;
+                } else {
+                    toolResult = await executeTool(toolCandidate, params || {}, userContext);
+                    if (opKey && toolResult.success) {
+                        recordExecutedOperation(userContext.userId, opKey, toolResult);
+                    }
+                }
                 const toolDuration = Date.now() - toolStart;
 
                 toolsExecuted.push({
@@ -2836,18 +3044,26 @@ const processAiMessage = async (req) => {
                 });
 
                 if (toolCandidate === 'prepareHostelLeave') {
-                    if (toolResult.denied) {
+                    if (params?.clarificationNeeded || (params?.fromDay && params?.toDay && !params?.fromDate)) {
+                        responseText = params.clarificationPrompt || `Got it — you want leave from the ${params.fromDay}th to the ${params.toDay}th${params.reason ? `, and the reason is ${params.reason}` : ''}.\n\nI still need the month and year.\n\nPlease provide the dates in DD/MM/YYYY format, for example:\n09/09/2026 to 10/09/2026.`;
+                        returnPendingAction = {
+                            tool: 'prepareHostelLeave',
+                            params: {
+                                fromDay: params.fromDay,
+                                toDay: params.toDay,
+                                reason: params.reason
+                            },
+                            missingFields: ['month and year']
+                        };
+                        updateUserSession(userContext.userId, returnPendingAction);
+                    } else if (toolResult.denied) {
                         clearUserSession(userContext.userId);
                         responseText = formatToolResponse(toolCandidate, toolResult, message);
                     } else if (!toolResult.isComplete) {
                         if (toolResult.error) {
-                            responseText = `### 🏠 Hostel Leave Application\n\n⚠️ **${toolResult.error}**\n\nPlease provide your leave dates again (e.g. \`1/09/2026 to 7/09/2026\`).`;
-                            returnPendingAction = {
-                                tool: 'prepareHostelLeave',
-                                params: { reason: params?.reason },
-                                missingFields: ['start date (fromDate)', 'end date (toDate)']
-                            };
-                            updateUserSession(userContext.userId, returnPendingAction);
+                            responseText = `### 🏠 Hostel Leave Application\n\n⚠️ **${toolResult.error}**`;
+                            returnPendingAction = null;
+                            clearUserSession(userContext.userId);
                         } else {
                             const hasDates = params?.fromDate && params?.toDate;
                             const parsedFrom = hasDates ? parseUniHubDate(params.fromDate) : null;
@@ -2887,6 +3103,7 @@ const processAiMessage = async (req) => {
                     }
                 } else if (toolCandidate === 'executeHostelLeave') {
                     clearUserSession(userContext.userId);
+                    returnPendingAction = null;
                     responseText = formatToolResponse(toolCandidate, toolResult, message);
                 } else {
                     if (toolResult.requiresConfirmation) {
@@ -2894,6 +3111,21 @@ const processAiMessage = async (req) => {
                         responseText = `**Action Prepared:** ${toolResult.confirmationMessage}\n\nPlease review the details in the confirmation widget below and click **Confirm & Submit** to execute this operation.`;
                     } else {
                         responseText = formatToolResponse(toolCandidate, toolResult, message);
+                    }
+
+                    // Navigation Session Memory & Route Return
+                    if (toolCandidate === 'getNavigationRoute' && toolResult.found) {
+                        navigationRoute = toolResult.navigationRoute || null;
+                        if (toolResult.route) {
+                            updateUserSession(userContext.userId, session?.pendingAction, {
+                                lastNavigation: {
+                                    originQuery: params?.originQuery,
+                                    destinationQuery: params?.destinationQuery,
+                                    origin: toolResult.route.origin,
+                                    destination: toolResult.route.destination
+                                }
+                            });
+                        }
                     }
 
                     // Entity Memory Tracking
@@ -2916,8 +3148,14 @@ const processAiMessage = async (req) => {
                 sourcesUsed.push(toolCandidate);
             }
         } else {
-            // General Conversational Response (Role-Aware)
-            responseText = getRoleAwareGreeting(userContext);
+            // General Conversational or Blocked / Unauthorized Response
+            if (intent === 'unauthorized_attempt') {
+                authorizationResult = 'DENIED';
+                denialReason = classified.denialReason || 'Students are not authorized to perform administrative operations.';
+                responseText = `🚫 **Access Denied:** ${denialReason}\n\n*UniHub AI strictly enforces student-scoped permissions and institutional data security boundaries.*`;
+            } else {
+                responseText = getRoleAwareGreeting(userContext);
+            }
         }
     } catch (err) {
         console.error('[AI Gateway Processing Error]:', err);
@@ -2940,9 +3178,9 @@ const processAiMessage = async (req) => {
             authorizationResult,
             denialReason,
             toolsExecuted,
-            actionConfirmed: false,
-            actionType: preparedAction ? preparedAction.actionType : undefined,
-            actionStatus: preparedAction ? 'PREPARED' : 'NONE',
+            actionConfirmed: intent === 'action_execution',
+            actionType: preparedAction ? preparedAction.actionType : (intent === 'action_execution' ? 'APPLY_HOSTEL_LEAVE' : undefined),
+            actionStatus: preparedAction ? 'PREPARED' : (intent === 'action_execution' ? 'EXECUTED' : 'NONE'),
             sourcesUsed,
             latencyMs,
             responseSummary: responseText.slice(0, 300)
@@ -2956,6 +3194,7 @@ const processAiMessage = async (req) => {
         intent,
         preparedAction,
         pendingAction: returnPendingAction,
+        navigationRoute,
         authorizationResult,
         userRole: userContext.role,
         latencyMs
@@ -2970,6 +3209,15 @@ const processAiMessage = async (req) => {
 const executeConfirmedAction = async (req) => {
     const { actionType, params } = req.body;
     const userContext = buildUserContext(req.user);
+
+    // Validate global AI runtime permissions
+    const aiConfig = await AiConfig.findOne({ configKey: 'GLOBAL_AI_CONFIG' }).lean() || {};
+    if (aiConfig.isAiEnabled === false) {
+        throw new Error('UniHub AI Assistant is currently disabled by administrative policy.');
+    }
+    if (aiConfig.isActionExecutionEnabled === false) {
+        throw new Error('AI Action Execution is currently disabled by administrative policy.');
+    }
 
     let executionTool = null;
     if (actionType === 'APPLY_HOSTEL_LEAVE') executionTool = 'executeHostelLeave';

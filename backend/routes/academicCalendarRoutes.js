@@ -15,6 +15,7 @@ const {
     updateEvent,
     deleteEvent,
     restoreEvent,
+    submitEvent,
     submitSemesterForApproval,
     approveSemester,
     rejectSemester,
@@ -69,6 +70,7 @@ router.delete('/events/:id', deleteEvent);
 
 /* ─── Workflow Actions ──────────────────────── */
 router.post('/events/:id/restore', restoreEvent);
+router.post('/events/:id/submit', submitEvent);
 
 /* ─── Semester Planning & Lifecycle ─────────── */
 router.post('/semesters/submit', submitSemesterForApproval);

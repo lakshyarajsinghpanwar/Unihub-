@@ -49,9 +49,9 @@ const SUMMARY_MODES = [
 
 // Clickable Prompt Suggestions for Q&A
 const QUICK_QUESTIONS = [
-    'What is this chapter about?',
-    'Explain the main concept simply.',
-    'What are the important exam topics?'
+    'What are the main concepts?',
+    'Explain Unit 1 simply.',
+    'What should I study for the exam?'
 ];
 
 // Helper function to format inline markdown (bold, italic, code)
@@ -258,33 +258,35 @@ const DocumentAiModal = ({ isOpen, onClose, note }) => {
             <div className="relative w-full max-w-3xl bg-white rounded-[28px] sm:rounded-3xl shadow-2xl border border-gray-100 overflow-hidden flex flex-col max-h-[92vh] z-10 animate-in zoom-in-95 duration-200">
                 
                 {/* ── Modal Header: Structured Document Context ── */}
-                <div className="p-6 bg-gradient-to-r from-blue-900 via-indigo-900 to-slate-900 text-white flex items-start justify-between relative overflow-hidden shrink-0">
-                    <div className="absolute top-0 right-0 w-80 h-80 bg-blue-500/10 rounded-full blur-3xl pointer-events-none" />
-                    
-                    <div className="flex items-start gap-4 z-10 max-w-[85%]">
-                        <div className="w-11 h-11 rounded-2xl bg-white/10 border border-white/20 flex items-center justify-center text-blue-300 shadow-inner shrink-0 mt-0.5">
-                            <FaMagic size={18} />
+                <div className="p-5 sm:p-6 bg-gradient-to-r from-blue-50/90 via-indigo-50/70 to-slate-50 border-b border-gray-200 text-gray-900 flex items-start justify-between relative overflow-hidden shrink-0">
+                    <div className="flex items-start gap-3.5 z-10 max-w-[88%]">
+                        <div className="w-10 h-10 rounded-2xl bg-blue-600 text-white flex items-center justify-center shadow-xs shrink-0 mt-0.5">
+                            <FaMagic size={16} />
                         </div>
                         <div className="space-y-1">
                             <div className="flex items-center gap-2 flex-wrap">
-                                <span className="text-[11px] font-black uppercase tracking-widest text-blue-300">
-                                    UniHub AI · Academic Resource Assistant
+                                <span className="text-[10px] font-black uppercase tracking-widest text-blue-700">
+                                    UniHub AI • Academic Resource Assistant
                                 </span>
-                                <span className="px-2 py-0.5 bg-blue-500/30 text-blue-100 text-[10px] font-bold rounded-full border border-blue-400/30">
-                                    📄 Analyzing uploaded document
+                                <span className={`px-2 py-0.5 text-[10px] font-bold rounded-full border transition-all ${
+                                    loading 
+                                        ? 'bg-blue-100 text-blue-800 border-blue-200 animate-pulse' 
+                                        : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                }`}>
+                                    {loading ? '● Analyzing document' : '● Ready'}
                                 </span>
                             </div>
-                            <h2 className="text-xl font-black text-white leading-tight truncate">
+                            <h2 className="text-lg sm:text-xl font-black text-gray-900 leading-tight truncate">
                                 {note.title}
                             </h2>
-                            <p className="text-xs text-blue-100/90 font-medium flex items-center gap-2 flex-wrap">
-                                <span className="font-bold text-white">{note.subject}</span>
+                            <p className="text-xs text-gray-500 font-medium flex items-center gap-2 flex-wrap">
+                                <span className="font-bold text-gray-800">{note.subject}</span>
                                 <span>•</span>
                                 <span>Prof. {note.faculty?.name || 'Faculty'}</span>
                                 {note.department && (
                                     <>
                                         <span>•</span>
-                                        <span className="text-blue-200">{note.department}</span>
+                                        <span className="text-gray-600">{note.department}</span>
                                     </>
                                 )}
                             </p>
@@ -293,16 +295,16 @@ const DocumentAiModal = ({ isOpen, onClose, note }) => {
 
                     <button
                         onClick={onClose}
-                        className="p-2.5 text-white/70 hover:text-white hover:bg-white/10 rounded-xl transition z-10 active:scale-90"
+                        className="p-2 text-gray-400 hover:text-gray-700 hover:bg-gray-100 rounded-xl transition z-10 active:scale-90"
                         title="Close Assistant"
                         aria-label="Close Assistant"
                     >
-                        <FaTimes size={18} />
+                        <FaTimes size={16} />
                     </button>
                 </div>
 
                 {/* ── Tab Navigation: 2 Clear Primary Capabilities ── */}
-                <div className="flex border-b border-gray-100 bg-gray-50/80 px-6 pt-3 gap-2 shrink-0">
+                <div className="flex border-b border-gray-200 bg-gray-50/90 px-6 pt-2.5 gap-2 shrink-0">
                     <button
                         onClick={() => { 
                             setActiveTab('summarize');
@@ -310,27 +312,27 @@ const DocumentAiModal = ({ isOpen, onClose, note }) => {
                                 handleSummarize(selectedMode);
                             }
                         }}
-                        className={`px-5 py-3 rounded-t-2xl font-bold text-xs uppercase tracking-wider transition-all flex items-center gap-2 cursor-pointer ${
+                        className={`px-4 py-2.5 rounded-t-xl font-bold text-xs uppercase tracking-wider transition-all flex items-center gap-2 cursor-pointer ${
                             activeTab === 'summarize'
                                 ? 'bg-white text-blue-700 border-t-2 border-blue-600 shadow-xs'
-                                : 'text-gray-500 hover:text-gray-900'
+                                : 'text-gray-500 hover:text-gray-800 hover:bg-gray-100/60'
                         }`}
                     >
                         <FaFileAlt size={12} />
-                        📄 Summarize Document
+                        <span>Summarize Document</span>
                     </button>
                     <button
                         onClick={() => { 
                             setActiveTab('ask');
                         }}
-                        className={`px-5 py-3 rounded-t-2xl font-bold text-xs uppercase tracking-wider transition-all flex items-center gap-2 cursor-pointer ${
+                        className={`px-4 py-2.5 rounded-t-xl font-bold text-xs uppercase tracking-wider transition-all flex items-center gap-2 cursor-pointer ${
                             activeTab === 'ask'
                                 ? 'bg-white text-blue-700 border-t-2 border-blue-600 shadow-xs'
-                                : 'text-gray-500 hover:text-gray-900'
+                                : 'text-gray-500 hover:text-gray-800 hover:bg-gray-100/60'
                         }`}
                     >
-                        <FaQuestionCircle size={13} />
-                        💬 Ask About Document
+                        <FaQuestionCircle size={12} />
+                        <span>Ask About Document</span>
                     </button>
                 </div>
 
@@ -519,14 +521,14 @@ const DocumentAiModal = ({ isOpen, onClose, note }) => {
                 </div>
 
                 {/* ── Modal Footer: Authorization Indicator & Close ── */}
-                <div className="px-6 py-4 bg-gray-50/90 border-t border-gray-100 flex items-center justify-between text-xs text-gray-500 shrink-0">
-                    <div className="flex items-center gap-1.5 text-[11px] font-bold text-gray-500">
-                        <FaLock size={10} className="text-emerald-600" />
-                        <span>Authorized document</span>
+                <div className="px-6 py-3.5 bg-gray-50/90 border-t border-gray-100 flex items-center justify-between text-xs text-gray-500 shrink-0">
+                    <div className="flex items-center gap-1.5 text-[11px] font-bold text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-lg border border-emerald-100">
+                        <FaCheck size={10} className="text-emerald-600" />
+                        <span>✓ Based on your authorized course material</span>
                     </div>
                     <button
                         onClick={onClose}
-                        className="px-5 py-2 bg-gray-200/80 hover:bg-gray-300 text-gray-700 font-bold rounded-xl transition text-xs cursor-pointer active:scale-95"
+                        className="px-4 py-2 bg-gray-200/80 hover:bg-gray-300 text-gray-700 font-bold rounded-xl transition text-xs cursor-pointer active:scale-95"
                     >
                         Close
                     </button>

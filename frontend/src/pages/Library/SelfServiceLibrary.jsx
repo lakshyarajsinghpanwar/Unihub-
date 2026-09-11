@@ -139,106 +139,193 @@ const SelfServiceLibrary = () => {
     const isMember = overview && overview.member && overview.member.status === 'Active';
 
     return (
-        <div>
-            <h1 className="text-3xl font-bold mb-6 flex items-center gap-3"><FaBook className="text-primary" /> My Library</h1>
+        <div className="p-4 sm:p-6 md:p-8 max-w-[1400px] mx-auto min-h-screen space-y-6">
+            <div>
+                <h1 className="text-2xl sm:text-3xl font-black text-slate-900 flex items-center gap-2.5">
+                    <span className="p-2.5 bg-gradient-to-br from-blue-600 to-indigo-600 text-white rounded-xl shadow-md shadow-indigo-100">
+                        <FaBook size={20} />
+                    </span>
+                    Digital Library & Academic Catalog
+                </h1>
+                <p className="text-slate-500 mt-1 text-xs sm:text-sm font-medium">
+                    Search university book holdings, manage active loans, reserve titles, and track return schedules.
+                </p>
+            </div>
 
-            <div className="flex flex-wrap gap-1 bg-gray-100 rounded-lg p-1 mb-6 overflow-x-auto">
+            {/* Navigation Tabs Bar */}
+            <div className="flex bg-slate-100/80 p-1.5 rounded-2xl border border-slate-200/80 overflow-x-auto scrollbar-none gap-1">
                 {TABS.map(t => (
-                    <button key={t.key} onClick={() => setTab(t.key)}
-                        className={`inline-flex items-center px-4 py-1.5 rounded-md text-sm font-semibold whitespace-nowrap ${tab === t.key ? 'bg-white shadow text-primary' : 'text-gray-600'}`}>
-                        {t.icon}{t.label}
+                    <button
+                        key={t.key}
+                        onClick={() => setTab(t.key)}
+                        className={`inline-flex items-center px-4 py-2 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap transition-all ${tab === t.key ? 'bg-white text-indigo-600 shadow-sm' : 'text-slate-600 hover:text-slate-900'}`}
+                    >
+                        {t.icon}
+                        <span>{t.label}</span>
                     </button>
                 ))}
             </div>
 
-            {loading ? <LoadingRow colSpan={5} /> : (
+            {loading ? (
+                <div className="p-12 max-w-4xl mx-auto text-center space-y-3">
+                    <div className="w-8 h-8 border-3 border-indigo-600 border-t-transparent rounded-full animate-spin mx-auto" />
+                    <p className="text-xs font-semibold text-slate-500">Connecting to Library catalog services...</p>
+                </div>
+            ) : (
                 <>
                     {tab === 'overview' && overview && (
-                        <div>
+                        <div className="space-y-6">
                             {!overview.member || overview.member.status !== 'Active' ? (
-                                <div className="bg-amber-50 border border-amber-200 text-amber-700 rounded-xl p-4 mb-6 text-sm">
-                                    You do not have an active library membership yet. It is activated automatically by the librarian on your first loan or reservation.
+                                <div className="bg-gradient-to-r from-blue-50 to-indigo-50/60 border border-indigo-100 rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-sm">
+                                    <div className="flex items-start gap-3">
+                                        <div className="p-2.5 bg-white text-indigo-600 rounded-xl shadow-xs shrink-0 mt-0.5">
+                                            <FaInfoCircle size={18} />
+                                        </div>
+                                        <div>
+                                            <h3 className="font-extrabold text-indigo-950 text-sm">Library Access Active</h3>
+                                            <p className="text-xs text-indigo-800/80 mt-0.5 max-w-xl leading-relaxed">
+                                                Your self-service privileges are active. When you place your first book reservation or borrow a copy at the front desk, your patron card will be automatically cataloged.
+                                            </p>
+                                        </div>
+                                    </div>
+                                    <button
+                                        onClick={() => setTab('catalog')}
+                                        className="px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold shadow-sm transition whitespace-nowrap self-start sm:self-center"
+                                    >
+                                        Browse Book Catalog
+                                    </button>
                                 </div>
                             ) : null}
-                            <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
-                                <div className="bg-white border rounded-xl p-4 shadow-sm">
-                                    <div className="text-2xl font-black">{overview.activeLoans.length}<span className="text-sm text-gray-400">/{overview.borrowingLimit}</span></div>
-                                    <div className="text-xs font-semibold text-gray-500 uppercase mt-1">Active Loans</div>
+
+                            <div className="grid grid-cols-2 md:grid-cols-4 gap-3.5">
+                                <div className="bg-white border border-slate-200/80 rounded-2xl p-4 shadow-sm">
+                                    <div className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Active Loans</div>
+                                    <div className="text-2xl sm:text-3xl font-black text-slate-900 mt-1">
+                                        {overview.activeLoans.length}
+                                        <span className="text-xs text-slate-400 font-bold ml-1">/ {overview.borrowingLimit} max</span>
+                                    </div>
+                                    <div className="text-xs text-slate-400 mt-0.5">Books in your possession</div>
                                 </div>
-                                <div className="bg-white border rounded-xl p-4 shadow-sm">
-                                    <div className="text-2xl font-black text-rose-600">{overview.overdueCount}</div>
-                                    <div className="text-xs font-semibold text-gray-500 uppercase mt-1">Overdue</div>
+                                <div className="bg-gradient-to-br from-rose-50/70 to-pink-50/50 border border-rose-100 rounded-2xl p-4 shadow-sm">
+                                    <div className="text-[11px] font-bold text-rose-700 uppercase tracking-wider">Overdue Books</div>
+                                    <div className="text-2xl sm:text-3xl font-black text-rose-950 mt-1">{overview.overdueCount}</div>
+                                    <div className="text-xs text-rose-600 mt-0.5 font-medium">Pending return past due date</div>
                                 </div>
-                                <div className="bg-white border rounded-xl p-4 shadow-sm">
-                                    <div className="text-2xl font-black">{overview.activeReservations.length}</div>
-                                    <div className="text-xs font-semibold text-gray-500 uppercase mt-1">Reservations</div>
+                                <div className="bg-white border border-slate-200/80 rounded-2xl p-4 shadow-sm">
+                                    <div className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Active Reservations</div>
+                                    <div className="text-2xl sm:text-3xl font-black text-indigo-600 mt-1">{overview.activeReservations.length}</div>
+                                    <div className="text-xs text-slate-400 mt-0.5">Queue requests placed</div>
                                 </div>
-                                <div className="bg-white border rounded-xl p-4 shadow-sm">
-                                    <div className="text-2xl font-black text-amber-600">₹{overview.outstandingFine}</div>
-                                    <div className="text-xs font-semibold text-gray-500 uppercase mt-1">Outstanding Fine</div>
+                                <div className="bg-gradient-to-br from-amber-50/70 to-yellow-50/50 border border-amber-100 rounded-2xl p-4 shadow-sm">
+                                    <div className="text-[11px] font-bold text-amber-700 uppercase tracking-wider">Outstanding Dues</div>
+                                    <div className="text-2xl sm:text-3xl font-black text-amber-950 mt-1">₹{overview.outstandingFine}</div>
+                                    <div className="text-xs text-amber-700 mt-0.5 font-medium">Accumulated overdue fines</div>
                                 </div>
                             </div>
-                            {isMember && (
-                                <div className="flex gap-2 mb-6 flex-wrap">
-                                    <button className={btnPrimary} onClick={() => setTab('catalog')}><FaBook className="mr-1" /> Browse Catalog</button>
-                                    <button className={btnGhost} onClick={() => setTab('loans')}><FaClock className="mr-1" /> View My Loans</button>
-                                </div>
-                            )}
-                            <div className="bg-white rounded-xl shadow-md p-5">
-                                <h2 className="font-bold mb-3">Due Date & Fine Rules</h2>
-                                <p className="text-sm text-gray-600">Loan duration: <b>{overview.loanDurationDays} days</b>. Borrowing limit: <b>{overview.borrowingLimit} active loans</b>. Overdue charges are calculated by the library per configured rules and shown in the Fines tab.</p>
+
+                            <div className="flex gap-2 flex-wrap">
+                                <button
+                                    className="px-4 py-2.5 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white rounded-xl font-bold text-xs shadow-md shadow-indigo-100 transition inline-flex items-center gap-1.5"
+                                    onClick={() => setTab('catalog')}
+                                >
+                                    <FaBook size={12} /> Explore Book Catalog
+                                </button>
+                                <button
+                                    className="px-4 py-2.5 bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 rounded-xl font-bold text-xs shadow-sm transition inline-flex items-center gap-1.5"
+                                    onClick={() => setTab('loans')}
+                                >
+                                    <FaClock size={12} className="text-indigo-500" /> View Borrowed Books ({loans.length})
+                                </button>
+                            </div>
+
+                            <div className="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-sm space-y-2">
+                                <h2 className="font-extrabold text-slate-900 text-sm flex items-center gap-2">
+                                    <span className="w-2 h-2 rounded-full bg-indigo-600" />
+                                    Circulation Guidelines & Due Dates
+                                </h2>
+                                <p className="text-xs text-slate-600 leading-relaxed">
+                                    Standard loan period is <b className="text-slate-900">{overview.loanDurationDays} calendar days</b> per title. Students can borrow up to <b className="text-slate-900">{overview.borrowingLimit} concurrent titles</b>. Overdue charges accumulate at university-regulated rates per day past the due date.
+                                </p>
                             </div>
                         </div>
                     )}
 
                     {tab === 'catalog' && (
-                        <div>
-                            <div className="flex items-center gap-2 mb-4 flex-wrap">
-                                <div className="relative">
-                                    <FaSearch className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
-                                    <input value={catalogSearch} onChange={e => setCatalogSearch(e.target.value)} placeholder="Search by title, author, ISBN…" className={inputCls + ' pl-9 w-80'} />
+                        <div className="space-y-4">
+                            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+                                <div className="relative flex-1">
+                                    <FaSearch className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" size={13} />
+                                    <input
+                                        value={catalogSearch}
+                                        onChange={e => setCatalogSearch(e.target.value)}
+                                        placeholder="Search by title, author name, or ISBN..."
+                                        className="w-full pl-9 pr-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs sm:text-sm font-medium outline-none focus:bg-white focus:ring-2 focus:ring-indigo-500 transition"
+                                    />
                                 </div>
-                                <select value={catalogCategory} onChange={e => setCatalogCategory(e.target.value)} className={inputCls + ' w-48'}>
-                                    <option value="">All Categories</option>
+                                <select
+                                    value={catalogCategory}
+                                    onChange={e => setCatalogCategory(e.target.value)}
+                                    className="px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs sm:text-sm font-semibold text-slate-700 outline-none focus:bg-white focus:ring-2 focus:ring-indigo-500 transition sm:w-56"
+                                >
+                                    <option value="">All Subject Categories</option>
                                     {(catalog?.categories || []).map(c => <option key={c} value={c}>{c}</option>)}
                                 </select>
                             </div>
-                            <div className="bg-white rounded-xl shadow-md overflow-hidden">
+
+                            <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden">
                                 <div className="overflow-x-auto">
-                                    <table className="w-full text-sm">
-                                        <thead className="bg-gray-50 text-left text-xs uppercase text-gray-500">
+                                    <table className="w-full text-xs sm:text-sm">
+                                        <thead className="bg-slate-50 text-left text-[11px] uppercase tracking-wider font-bold text-slate-500 border-b border-slate-200">
                                             <tr>
-                                                <th className="px-4 py-3">Book</th>
-                                                <th className="px-4 py-3">Author</th>
-                                                <th className="px-4 py-3">Category</th>
-                                                <th className="px-4 py-3 text-center">Availability</th>
-                                                <th className="px-4 py-3 text-right">Action</th>
+                                                <th className="py-3 px-4">Title & Accession</th>
+                                                <th className="py-3 px-4">Author</th>
+                                                <th className="py-3 px-4">Category</th>
+                                                <th className="py-3 px-4 text-center">Availability</th>
+                                                <th className="py-3 px-4 text-right">Action</th>
                                             </tr>
                                         </thead>
-                                        <tbody className="divide-y divide-gray-100">
-                                            {(catalog?.books || []).length === 0 ? <EmptyRow colSpan={5} message="No books found." /> :
+                                        <tbody className="divide-y divide-slate-100">
+                                            {(catalog?.books || []).length === 0 ? (
+                                                <EmptyRow colSpan={5} message="No library books match your query." />
+                                            ) : (
                                                 catalog.books.map(b => (
-                                                    <tr key={b._id} className="hover:bg-gray-50">
-                                                        <td className="px-4 py-3">
-                                                            <button className="font-semibold text-indigo-700 hover:underline" onClick={() => openDetail(b._id)}>{b.title}</button>
-                                                            <div className="text-xs text-gray-500">{b.bookId}</div>
+                                                    <tr key={b._id} className="hover:bg-slate-50/60 transition-colors">
+                                                        <td className="py-3 px-4">
+                                                            <button
+                                                                className="font-bold text-slate-900 hover:text-indigo-600 text-left transition-colors"
+                                                                onClick={() => openDetail(b._id)}
+                                                            >
+                                                                {b.title}
+                                                            </button>
+                                                            <div className="text-[11px] font-mono text-slate-400 mt-0.5">{b.bookId}</div>
                                                         </td>
-                                                        <td className="px-4 py-3">{b.author || '—'}</td>
-                                                        <td className="px-4 py-3">{b.category || '—'}</td>
-                                                        <td className="px-4 py-3 text-center">
+                                                        <td className="py-3 px-4 text-slate-600 font-medium">{b.author || '—'}</td>
+                                                        <td className="py-3 px-4 text-slate-600 font-medium">{b.category || '—'}</td>
+                                                        <td className="py-3 px-4 text-center">
                                                             <AvailabilityPill book={b} />
-                                                            <div className="text-xs text-gray-500 mt-1">{b.availableCopies}/{b.totalCopies} copies free</div>
+                                                            <div className="text-[10px] text-slate-400 mt-0.5 font-medium">
+                                                                {b.availableCopies}/{b.totalCopies} shelf copies
+                                                            </div>
                                                         </td>
-                                                        <td className="px-4 py-3 text-right">
-                                                            <button className={btnPrimary} disabled={busy} onClick={() => reserve(b._id)}><FaBookmark className="mr-1" /> Reserve</button>
+                                                        <td className="py-3 px-4 text-right">
+                                                            <button
+                                                                disabled={busy}
+                                                                onClick={() => reserve(b._id)}
+                                                                className="inline-flex items-center gap-1 px-3 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-bold text-xs rounded-xl border border-indigo-200 transition"
+                                                            >
+                                                                <FaBookmark size={10} /> Reserve
+                                                            </button>
                                                         </td>
                                                     </tr>
-                                                ))}
+                                                ))
+                                            )}
                                         </tbody>
                                     </table>
                                 </div>
                             </div>
-                            <p className="text-xs text-gray-400 mt-2">{catalog?.total || 0} titles · click a book title for details and copies.</p>
+                            <p className="text-xs text-slate-400 px-1 font-medium">
+                                Showing {catalog?.books?.length || 0} of {catalog?.total || 0} library titles. Click title for copy status and edition details.
+                            </p>
                         </div>
                     )}
 
@@ -421,42 +508,71 @@ const SelfServiceLibrary = () => {
             )}
 
             {detail && (
-                <div className={modalBackdrop} onClick={() => setDetail(null)}>
-                    <div className={modalPanel} onClick={e => e.stopPropagation()}>
-                        <div className="flex items-start justify-between gap-4">
-                            <div>
-                                <h2 className="text-xl font-bold text-indigo-700">{detail.title}</h2>
-                                <p className="text-sm text-gray-600 mt-1">{detail.author || ''} · {detail.category || ''} · {detail.bookId}</p>
+                <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center z-50 p-4 animate-fadeIn" onClick={() => setDetail(null)}>
+                    <div className="bg-white rounded-3xl shadow-2xl w-full max-w-lg overflow-hidden border border-slate-100" onClick={e => e.stopPropagation()}>
+                        <div className="bg-gradient-to-r from-blue-700 via-indigo-600 to-indigo-700 px-6 py-5 text-white">
+                            <div className="flex justify-between items-start">
+                                <div>
+                                    <span className="text-[10px] uppercase tracking-wider font-extrabold text-blue-200">Book Details</span>
+                                    <h2 className="text-lg font-black text-white mt-0.5">{detail.title}</h2>
+                                    <p className="text-indigo-200 text-xs mt-0.5">
+                                        {detail.author || 'Unknown Author'} · {detail.category || 'General'} · <span className="font-mono">{detail.bookId}</span>
+                                    </p>
+                                </div>
+                                <button
+                                    onClick={() => setDetail(null)}
+                                    className="p-2 rounded-xl bg-white/10 hover:bg-white/20 text-white transition"
+                                >
+                                    <FaTimes size={13} />
+                                </button>
                             </div>
-                            <div className="flex flex-col items-end gap-1">
+                        </div>
+                        <div className="p-6 space-y-4">
+                            <div className="flex items-center justify-between">
                                 <AvailabilityPill book={detail} />
                                 <StatusPill status={detail.status} />
                             </div>
-                        </div>
-                        {detail.description && <p className="text-sm text-gray-600 mt-2">{detail.description}</p>}
-                        <div className="grid grid-cols-4 gap-2 mt-4 text-center">
-                            {[['Available', detail.availableCopies], ['Issued', detail.issuedCopies], ['Reserved', detail.reservedCopies], ['Total', detail.totalCopies]].map(([label, value]) => (
-                                <div key={label} className="bg-gray-50 rounded-lg p-2">
-                                    <div className="text-lg font-black">{value ?? 0}</div>
-                                    <div className="text-[10px] uppercase font-semibold text-gray-500">{label}</div>
-                                </div>
-                            ))}
-                        </div>
-                        {(detail.copies || []).length > 0 && (
-                            <div className="mt-4">
-                                <h3 className="text-xs font-bold uppercase tracking-wide text-gray-400 mb-2">Copies</h3>
-                                <div className="overflow-y-auto max-h-40 border rounded-lg divide-y divide-gray-100">
-                                    {(detail.copies || []).map(c => (
-                                        <div key={c._id} className="flex items-center justify-between px-4 py-2 text-sm">
-                                            <span className="font-mono text-xs text-gray-600">{c.copyCode || c.copyNumber || '—'}</span>
-                                            <StatusPill status={c.status} />
-                                        </div>
-                                    ))}
-                                </div>
+                            {detail.description && (
+                                <p className="text-xs text-slate-600 leading-relaxed bg-slate-50 p-3.5 rounded-xl border border-slate-100">
+                                    {detail.description}
+                                </p>
+                            )}
+                            <div className="grid grid-cols-4 gap-2.5 text-center">
+                                {[['Available', detail.availableCopies], ['Issued', detail.issuedCopies], ['Reserved', detail.reservedCopies], ['Total Copies', detail.totalCopies]].map(([label, value]) => (
+                                    <div key={label} className="bg-slate-50 border border-slate-100 rounded-xl p-2.5">
+                                        <div className="text-base font-black text-slate-900">{value ?? 0}</div>
+                                        <div className="text-[9px] uppercase font-bold text-slate-400 mt-0.5">{label}</div>
+                                    </div>
+                                ))}
                             </div>
-                        )}
-                        <div className="flex justify-end mt-5">
-                            <button className={btnPrimary} disabled={busy} onClick={() => reserve(detail._id)}><FaBookmark className="mr-1" /> Reserve Book</button>
+                            {(detail.copies || []).length > 0 && (
+                                <div>
+                                    <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">Accessioned Copies</h3>
+                                    <div className="overflow-y-auto max-h-36 border border-slate-200 rounded-xl divide-y divide-slate-100">
+                                        {(detail.copies || []).map(c => (
+                                            <div key={c._id} className="flex items-center justify-between px-3.5 py-2 text-xs">
+                                                <span className="font-mono text-slate-600 font-semibold">{c.copyCode || c.copyNumber || '—'}</span>
+                                                <StatusPill status={c.status} />
+                                            </div>
+                                        ))}
+                                    </div>
+                                </div>
+                            )}
+                            <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+                                <button
+                                    onClick={() => setDetail(null)}
+                                    className="px-4 py-2 text-xs font-bold border border-slate-200 rounded-xl text-slate-600 hover:bg-slate-100 transition"
+                                >
+                                    Close
+                                </button>
+                                <button
+                                    disabled={busy || detail.availableCopies === 0}
+                                    onClick={() => reserve(detail._id)}
+                                    className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-bold bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white rounded-xl shadow-md shadow-indigo-100 transition disabled:opacity-50"
+                                >
+                                    <FaBookmark size={10} /> Place Reservation
+                                </button>
+                            </div>
                         </div>
                     </div>
                 </div>

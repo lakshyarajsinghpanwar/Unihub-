@@ -1,5 +1,6 @@
 const mongoose = require('mongoose');
 const SystemConfig = require('../models/SystemConfig');
+const SystemConfigAudit = require('../models/SystemConfigAudit');
 const User = require('../models/User');
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -90,6 +91,17 @@ const updateSystemConfig = async (req, res) => {
             updateData.passwordMinLength = v;
         }
 
+        // Fetch existing config before updating to compute audit diff
+        const existingConfig = await SystemConfig.findOne({ singleton: 'global' });
+
+        const changedFields = [];
+        for (const [key, val] of Object.entries(updateData)) {
+            const oldVal = existingConfig ? existingConfig[key] : undefined;
+            if (oldVal !== val) {
+                changedFields.push({ field: key, oldValue: oldVal, newValue: val });
+            }
+        }
+
         // Record who made the change
         updateData.updatedBy = req.user._id;
 
@@ -98,6 +110,21 @@ const updateSystemConfig = async (req, res) => {
             { $set: updateData },
             { new: true, upsert: true, runValidators: true }
         );
+
+        // Record audit trail if fields changed
+        if (changedFields.length > 0) {
+            try {
+                await SystemConfigAudit.create({
+                    changedBy: req.user._id,
+                    changedByName: req.user.name || 'System Administrator',
+                    changedByEmail: req.user.email || '',
+                    changedFields,
+                    ipAddress: req.ip || req.socket?.remoteAddress || ''
+                });
+            } catch (auditErr) {
+                console.error('SystemConfig audit log creation error:', auditErr.message);
+            }
+        }
 
         res.json({ message: 'System configuration updated successfully.', config });
     } catch (err) {
@@ -291,9 +318,27 @@ const createBackup = async (req, res) => {
     }
 };
 
+/**
+ * @desc    Get audit history of system configuration changes
+ * @route   GET /api/system-admin/audit-logs
+ * @access  Private — requires 'System Configuration Access'
+ */
+const getSystemConfigAuditLogs = async (req, res) => {
+    try {
+        const logs = await SystemConfigAudit.find({})
+            .sort({ createdAt: -1 })
+            .limit(50)
+            .populate('changedBy', 'name email role');
+        res.json(logs);
+    } catch (err) {
+        res.status(500).json({ message: 'Failed to retrieve system audit logs', error: err.message });
+    }
+};
+
 module.exports = {
     getSystemConfig,
     updateSystemConfig,
+    getSystemConfigAuditLogs,
     getDatabaseHealth,
     getDatabaseStats,
     getCollectionStats,

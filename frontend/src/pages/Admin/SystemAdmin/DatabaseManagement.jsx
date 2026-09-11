@@ -6,6 +6,7 @@ import {
     FaExclamationTriangle, FaSync, FaDownload, FaShieldAlt,
     FaClipboardList, FaTable
 } from 'react-icons/fa';
+import AdminPageHeader from '../../../components/Admin/AdminPageHeader';
 
 const API = import.meta.env.VITE_API_URL || 'http://localhost:5001/api';
 
@@ -151,22 +152,21 @@ const DatabaseManagement = () => {
     return (
         <div className="space-y-6">
             {/* Header */}
-            <div className="flex items-center justify-between">
-                <div>
-                    <h1 className="text-3xl font-black text-gray-900">Database Management</h1>
-                    <p className="text-sm text-gray-500 font-medium mt-1">
-                        Read-only database health overview and safe administrative operations.
-                    </p>
-                </div>
-                <button
-                    onClick={handleRefreshAll}
-                    disabled={loadingHealth || loadingCollections}
-                    className="flex items-center gap-2 px-4 py-2 border border-gray-300 text-gray-600 rounded-xl text-sm font-semibold hover:bg-gray-50 transition"
-                >
-                    <FaSync className={(loadingHealth || loadingCollections) ? 'animate-spin' : ''} />
-                    Refresh All
-                </button>
-            </div>
+            <AdminPageHeader
+                category="DATA ARCHITECTURE"
+                title="Database Management"
+                subtitle="Read-only database health overview, collection diagnostics, and safe administrative operations."
+                actions={
+                    <button
+                        onClick={handleRefreshAll}
+                        disabled={loadingHealth || loadingCollections}
+                        className="inline-flex items-center gap-1.5 px-3 py-2 bg-white hover:bg-gray-50 text-gray-700 text-xs font-semibold border border-gray-200/90 rounded-xl shadow-xs transition"
+                    >
+                        <FaSync size={11} className={(loadingHealth || loadingCollections) ? 'animate-spin' : ''} />
+                        <span>Refresh All</span>
+                    </button>
+                }
+            />
 
             {/* ── READ-ONLY OVERVIEW ─────────────────────────────────────────── */}
             <section>

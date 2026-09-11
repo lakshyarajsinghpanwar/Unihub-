@@ -1,11 +1,12 @@
 import { useState, useEffect } from 'react';
 import axios from 'axios';
 import { 
-    FaRobot, FaShieldAlt, FaSync, FaChartLine, FaCheckCircle, FaTimesCircle, 
-    FaLock, FaDatabase, FaLayerGroup, FaFilter, FaToggleOn, FaToggleOff, 
-    FaServer, FaClock, FaSearch
+    FaRobot, FaShieldAlt, FaSync, FaCheckCircle, 
+    FaLock, FaDatabase, FaToggleOn, FaToggleOff, 
+    FaInfoCircle, FaFileAlt, FaTimes, FaExchangeAlt, FaClock
 } from 'react-icons/fa';
 import { toast } from 'react-toastify';
+import AdminPageHeader from '../../components/Admin/AdminPageHeader';
 
 const API = 'http://localhost:5001/api/ai/admin';
 
@@ -24,8 +25,13 @@ const AiManagement = () => {
     const [reindexing, setReindexing] = useState(false);
     const [savingConfig, setSavingConfig] = useState(false);
 
+    // Modals
+    const [selectedLog, setSelectedLog] = useState(null);
+    const [showReindexModal, setShowReindexModal] = useState(false);
+
     useEffect(() => {
         fetchDashboardData();
+        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [page, roleFilter, authFilter]);
 
     const fetchDashboardData = async () => {
@@ -57,7 +63,7 @@ const AiManagement = () => {
         try {
             await axios.put(`${API}/config`, newConfig, authConfig);
             toast.success(`Updated ${key} setting`);
-        } catch (error) {
+        } catch {
             toast.error('Failed to update AI configuration');
             fetchDashboardData();
         } finally {
@@ -65,13 +71,14 @@ const AiManagement = () => {
         }
     };
 
-    const handleReindexRag = async () => {
+    const handleConfirmReindex = async () => {
+        setShowReindexModal(false);
         setReindexing(true);
         try {
             const res = await axios.post('http://localhost:5001/api/ai/rag/reindex', {}, authConfig);
-            toast.success(res.data.message || 'RAG reindexed successfully!');
+            toast.success(res.data.message || 'RAG documents reindexed successfully!');
             fetchDashboardData();
-        } catch (error) {
+        } catch {
             toast.error('Failed to reindex RAG documents');
         } finally {
             setReindexing(false);
@@ -92,69 +99,116 @@ const AiManagement = () => {
     return (
         <div className="max-w-7xl mx-auto space-y-8 pb-20">
             {/* Header */}
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-                <div>
-                    <div className="flex items-center gap-3">
-                        <div className="p-3 bg-blue-600 text-white rounded-2xl shadow-lg shadow-blue-500/30">
-                            <FaRobot size={24} />
-                        </div>
-                        <div>
-                            <h1 className="text-3xl font-black text-gray-900 tracking-tight">AI Management & Governance</h1>
-                            <p className="text-gray-500 font-medium text-sm">Super Admin Control Center for UniHub AI, RAG Knowledge, and Audit Trails.</p>
-                        </div>
-                    </div>
-                </div>
-                <div className="flex items-center gap-3">
-                    <button
-                        onClick={handleReindexRag}
-                        disabled={reindexing}
-                        className="px-4 py-2.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 rounded-xl font-bold text-xs transition flex items-center gap-2 border border-indigo-200"
-                    >
-                        <FaDatabase className={reindexing ? 'animate-spin' : ''} />
-                        <span>{reindexing ? 'Re-indexing RAG...' : 'Re-index Study Notes & Circulars'}</span>
-                    </button>
-                    <button
-                        onClick={fetchDashboardData}
-                        className="p-2.5 bg-white border border-gray-200 text-gray-700 hover:bg-gray-50 rounded-xl transition"
-                        title="Refresh dashboard"
-                    >
-                        <FaSync />
-                    </button>
-                </div>
-            </div>
+            <AdminPageHeader
+                category="AI COGNITIVE GOVERNANCE"
+                title="AI Management & Governance"
+                subtitle="Administrative AI Control Center: Authoritative configuration, runtime policy enforcement, RAG knowledge indexing, and system-wide audit telemetry."
+                actions={
+                    <>
+                        <button
+                            onClick={() => setShowReindexModal(true)}
+                            disabled={reindexing}
+                            className="inline-flex items-center gap-1.5 px-3 py-2 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 rounded-xl font-semibold text-xs transition border border-indigo-200/80 disabled:opacity-50"
+                        >
+                            <FaDatabase className={reindexing ? 'animate-spin' : ''} size={11} />
+                            <span>{reindexing ? 'Re-indexing RAG...' : 'Re-index Knowledge Base'}</span>
+                        </button>
+                        <button
+                            onClick={fetchDashboardData}
+                            className="inline-flex items-center gap-1.5 px-3 py-2 bg-white hover:bg-gray-50 text-gray-700 text-xs font-semibold border border-gray-200/90 rounded-xl shadow-xs transition"
+                            title="Refresh dashboard"
+                        >
+                            <FaSync size={11} className={loading ? 'animate-spin' : ''} />
+                            <span>Refresh</span>
+                        </button>
+                    </>
+                }
+            />
 
-            {/* KPI Cards */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
-                <div className="bg-white p-5 rounded-3xl border border-gray-100 shadow-sm">
-                    <p className="text-[10px] font-black uppercase tracking-widest text-gray-400 mb-1">Total Queries</p>
-                    <p className="text-2xl font-black text-gray-900">{stats?.totalRequests || 0}</p>
-                    <p className="text-xs text-blue-600 font-bold mt-1">Processed by AI Gateway</p>
-                </div>
-                <div className="bg-white p-5 rounded-3xl border border-gray-100 shadow-sm">
-                    <p className="text-[10px] font-black uppercase tracking-widest text-gray-400 mb-1">Authorized</p>
-                    <div className="flex items-center gap-2">
-                        <p className="text-2xl font-black text-emerald-600">{stats?.allowedRequests || 0}</p>
-                        <FaCheckCircle className="text-emerald-500" />
+            {/* Reconciled KPI Metrics */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                {/* 1. Total & Security Classification */}
+                <div className="bg-white p-5 rounded-3xl border border-gray-100 shadow-sm space-y-3">
+                    <div className="flex items-center justify-between">
+                        <span className="text-[10px] font-black uppercase tracking-widest text-gray-400">Total Telemetry</span>
+                        <span className="px-2 py-0.5 bg-blue-50 text-blue-700 rounded-full font-bold text-[10px]">100% Accounted</span>
                     </div>
-                    <p className="text-xs text-emerald-600 font-bold mt-1">Passed Security Layer</p>
-                </div>
-                <div className="bg-white p-5 rounded-3xl border border-gray-100 shadow-sm">
-                    <p className="text-[10px] font-black uppercase tracking-widest text-gray-400 mb-1">Blocked / Denied</p>
-                    <div className="flex items-center gap-2">
-                        <p className="text-2xl font-black text-red-500">{stats?.deniedRequests || 0}</p>
-                        <FaLock className="text-red-400" />
+                    <div>
+                        <p className="text-3xl font-black text-gray-900">{stats?.totalRequests ?? 0}</p>
+                        <p className="text-xs text-gray-500 font-medium mt-0.5">Total AI queries processed</p>
                     </div>
-                    <p className="text-xs text-red-500 font-bold mt-1">Cross-Role Boundaries Enforced</p>
+                    <div className="pt-2 border-t border-gray-100 grid grid-cols-3 gap-1 text-center">
+                        <div className="p-1 bg-emerald-50 rounded-lg">
+                            <span className="block font-black text-emerald-700 text-xs">{stats?.allowedRequests ?? 0}</span>
+                            <span className="text-[9px] font-bold text-emerald-600 uppercase">Authorized</span>
+                        </div>
+                        <div className="p-1 bg-red-50 rounded-lg">
+                            <span className="block font-black text-red-700 text-xs">{stats?.deniedRequests ?? 0}</span>
+                            <span className="text-[9px] font-bold text-red-600 uppercase">Denied</span>
+                        </div>
+                        <div className="p-1 bg-blue-50 rounded-lg">
+                            <span className="block font-black text-blue-700 text-xs">{stats?.informationalRequests ?? 0}</span>
+                            <span className="text-[9px] font-bold text-blue-600 uppercase">Direct/Info</span>
+                        </div>
+                    </div>
                 </div>
-                <div className="bg-white p-5 rounded-3xl border border-gray-100 shadow-sm">
-                    <p className="text-[10px] font-black uppercase tracking-widest text-gray-400 mb-1">Actions Executed</p>
-                    <p className="text-2xl font-black text-indigo-600">{stats?.actionsExecuted || 0}</p>
-                    <p className="text-xs text-indigo-500 font-bold mt-1">Confirmed Write Operations</p>
+
+                {/* 2. Action Operations Breakdown */}
+                <div className="bg-white p-5 rounded-3xl border border-gray-100 shadow-sm space-y-3">
+                    <div className="flex items-center justify-between">
+                        <span className="text-[10px] font-black uppercase tracking-widest text-gray-400">Action Operations</span>
+                        <FaExchangeAlt className="text-indigo-500 text-xs" />
+                    </div>
+                    <div>
+                        <p className="text-3xl font-black text-indigo-700">{stats?.actionsExecuted ?? 0}</p>
+                        <p className="text-xs text-gray-500 font-medium mt-0.5">Executed write operations</p>
+                    </div>
+                    <div className="pt-2 border-t border-gray-100 grid grid-cols-2 gap-2 text-center">
+                        <div className="p-1 bg-indigo-50 rounded-lg">
+                            <span className="block font-black text-indigo-700 text-xs">{stats?.actionsPrepared ?? 0}</span>
+                            <span className="text-[9px] font-bold text-indigo-600 uppercase">Prepared/Staged</span>
+                        </div>
+                        <div className="p-1 bg-gray-50 rounded-lg">
+                            <span className="block font-black text-gray-700 text-xs">{stats?.actionsInformational ?? 0}</span>
+                            <span className="text-[9px] font-bold text-gray-500 uppercase">Inquiries/None</span>
+                        </div>
+                    </div>
                 </div>
-                <div className="bg-white p-5 rounded-3xl border border-gray-100 shadow-sm">
-                    <p className="text-[10px] font-black uppercase tracking-widest text-gray-400 mb-1">Indexed RAG Chunks</p>
-                    <p className="text-2xl font-black text-purple-600">{stats?.indexedChunksCount || 0}</p>
-                    <p className="text-xs text-purple-500 font-bold mt-1">Searchable Knowledge</p>
+
+                {/* 3. Knowledge Base & RAG Indexing */}
+                <div className="bg-white p-5 rounded-3xl border border-gray-100 shadow-sm space-y-3">
+                    <div className="flex items-center justify-between">
+                        <span className="text-[10px] font-black uppercase tracking-widest text-gray-400">RAG Knowledge Base</span>
+                        <FaDatabase className="text-purple-500 text-xs" />
+                    </div>
+                    <div>
+                        <p className="text-3xl font-black text-purple-700">{stats?.indexedChunksCount ?? 0}</p>
+                        <p className="text-xs text-gray-500 font-medium mt-0.5">Searchable vector chunks</p>
+                    </div>
+                    <div className="pt-2 border-t border-gray-100 flex items-center justify-between text-xs">
+                        <span className="text-gray-500 font-semibold">Indexed Sources:</span>
+                        <span className="font-mono font-bold text-purple-900 bg-purple-50 px-2 py-0.5 rounded">
+                            {stats?.indexedDocsCount ?? 0} documents
+                        </span>
+                    </div>
+                </div>
+
+                {/* 4. Telemetry & Speed */}
+                <div className="bg-white p-5 rounded-3xl border border-gray-100 shadow-sm space-y-3">
+                    <div className="flex items-center justify-between">
+                        <span className="text-[10px] font-black uppercase tracking-widest text-gray-400">Gateway Latency</span>
+                        <FaClock className="text-amber-500 text-xs" />
+                    </div>
+                    <div>
+                        <p className="text-3xl font-black text-amber-700">{stats?.averageLatencyMs ?? 0}<span className="text-sm font-bold text-gray-400 ml-1">ms</span></p>
+                        <p className="text-xs text-gray-500 font-medium mt-0.5">Average pipeline response time</p>
+                    </div>
+                    <div className="pt-2 border-t border-gray-100 flex items-center justify-between text-xs">
+                        <span className="text-gray-500 font-semibold">Primary Provider:</span>
+                        <span className="font-mono font-bold text-gray-800 bg-gray-100 px-2 py-0.5 rounded">
+                            {config?.provider || 'local_hybrid'}
+                        </span>
+                    </div>
                 </div>
             </div>
 
@@ -163,9 +217,9 @@ const AiManagement = () => {
                 <div className="flex items-center justify-between border-b border-gray-100 pb-4 mb-6">
                     <div className="flex items-center gap-2 text-gray-900 font-black text-base">
                         <FaShieldAlt className="text-blue-600" />
-                        <span>AI Runtime Governance & Feature Switches</span>
+                        <span>AI Runtime Governance &amp; Feature Switches</span>
                     </div>
-                    {savingConfig && <span className="text-xs text-blue-600 font-bold animate-pulse">Saving changes...</span>}
+                    {savingConfig && <span className="text-xs text-blue-600 font-bold animate-pulse">Saving policy changes...</span>}
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
@@ -197,8 +251,8 @@ const AiManagement = () => {
             <div className="bg-white rounded-3xl border border-gray-100 shadow-sm overflow-hidden">
                 <div className="p-6 border-b border-gray-100 flex flex-col md:flex-row md:items-center justify-between gap-4">
                     <div>
-                        <h3 className="font-black text-gray-900 text-base">AI Audit Trail & Security Logs</h3>
-                        <p className="text-xs text-gray-500 font-medium mt-0.5">Real-time immutable log of every prompt, authorization verdict, and tool execution.</p>
+                        <h3 className="font-black text-gray-900 text-base">AI Audit Trail &amp; Security Logs</h3>
+                        <p className="text-xs text-gray-500 font-medium mt-0.5">Click any record to inspect full prompt telemetry, policy decisions, and tool parameters.</p>
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2">
@@ -230,18 +284,24 @@ const AiManagement = () => {
                     <table className="w-full text-left text-xs">
                         <thead>
                             <tr className="bg-gray-50 border-b border-gray-100 text-[10px] font-black uppercase tracking-wider text-gray-400">
-                                <th className="px-6 py-4">User & Role</th>
+                                <th className="px-6 py-4">User &amp; Role</th>
                                 <th className="px-6 py-4">User Query</th>
                                 <th className="px-6 py-4">Intent</th>
                                 <th className="px-6 py-4">Tool Requested</th>
                                 <th className="px-6 py-4">Auth Verdict</th>
+                                <th className="px-6 py-4">Action Status</th>
                                 <th className="px-6 py-4">Latency</th>
                                 <th className="px-6 py-4">Timestamp</th>
                             </tr>
                         </thead>
                         <tbody className="divide-y divide-gray-100">
                             {logs.map((log) => (
-                                <tr key={log._id} className="hover:bg-gray-50/50 transition">
+                                <tr 
+                                    key={log._id} 
+                                    onClick={() => setSelectedLog(log)}
+                                    className="hover:bg-blue-50/40 transition cursor-pointer"
+                                    title="Click to inspect telemetry details"
+                                >
                                     <td className="px-6 py-4 font-bold text-gray-900">
                                         <div>{log.userName}</div>
                                         <span className="text-[10px] font-bold text-gray-400 uppercase tracking-widest">
@@ -271,6 +331,17 @@ const AiManagement = () => {
                                         ) : (
                                             <span className="px-2 py-0.5 bg-gray-100 text-gray-500 rounded-full text-[10px]">N/A</span>
                                         )}
+                                    </td>
+                                    <td className="px-6 py-4">
+                                        <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                                            log.actionStatus === 'EXECUTED'
+                                                ? 'bg-indigo-100 text-indigo-700'
+                                                : log.actionStatus === 'PREPARED'
+                                                ? 'bg-amber-100 text-amber-700'
+                                                : 'bg-gray-100 text-gray-500'
+                                        }`}>
+                                            {log.actionStatus || 'NONE'}
+                                        </span>
                                     </td>
                                     <td className="px-6 py-4 text-gray-500 font-mono">
                                         {log.latencyMs ? `${log.latencyMs}ms` : '-'}
@@ -312,6 +383,114 @@ const AiManagement = () => {
                     </div>
                 </div>
             </div>
+
+            {/* Audit Detail Modal */}
+            {selectedLog && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+                    <div className="bg-white rounded-3xl max-w-2xl w-full p-6 shadow-2xl space-y-4 max-h-[85vh] overflow-y-auto border border-gray-100">
+                        <div className="flex items-center justify-between pb-3 border-b border-gray-100">
+                            <div className="flex items-center gap-2">
+                                <FaFileAlt className="text-blue-600" />
+                                <h3 className="font-black text-gray-900 text-base">AI Audit Telemetry Inspector</h3>
+                            </div>
+                            <button
+                                onClick={() => setSelectedLog(null)}
+                                className="p-1.5 text-gray-400 hover:text-gray-600 rounded-lg hover:bg-gray-100 transition"
+                            >
+                                <FaTimes />
+                            </button>
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-3 text-xs">
+                            <div className="p-3 bg-gray-50 rounded-xl space-y-1">
+                                <span className="font-bold text-gray-400 uppercase text-[10px]">User &amp; Identity</span>
+                                <p className="font-black text-gray-900">{selectedLog.userName}</p>
+                                <p className="text-gray-500">{selectedLog.role} · {selectedLog.position || 'Standard'}</p>
+                                <p className="text-gray-400">{selectedLog.department || 'No department'}</p>
+                            </div>
+                            <div className="p-3 bg-gray-50 rounded-xl space-y-1">
+                                <span className="font-bold text-gray-400 uppercase text-[10px]">Execution &amp; Security</span>
+                                <p className="font-black text-gray-900">Verdict: {selectedLog.authorizationResult}</p>
+                                <p className="text-gray-500">Action Status: {selectedLog.actionStatus || 'NONE'}</p>
+                                <p className="font-mono text-gray-500">Latency: {selectedLog.latencyMs}ms</p>
+                            </div>
+                        </div>
+
+                        <div className="space-y-1">
+                            <span className="font-bold text-gray-400 uppercase text-[10px]">Full User Prompt</span>
+                            <div className="p-3 bg-gray-50 rounded-xl text-xs font-medium text-gray-800 border border-gray-100">
+                                {selectedLog.query}
+                            </div>
+                        </div>
+
+                        {selectedLog.denialReason && (
+                            <div className="space-y-1">
+                                <span className="font-bold text-red-500 uppercase text-[10px]">Denial Rationale</span>
+                                <div className="p-3 bg-red-50 rounded-xl text-xs font-semibold text-red-700 border border-red-200">
+                                    {selectedLog.denialReason}
+                                </div>
+                            </div>
+                        )}
+
+                        <div className="space-y-1">
+                            <span className="font-bold text-gray-400 uppercase text-[10px]">Tools Requested</span>
+                            <div className="p-3 bg-gray-50 rounded-xl font-mono text-xs text-purple-700">
+                                {selectedLog.toolsRequested?.length ? selectedLog.toolsRequested.join(', ') : 'None (Direct Conversational Response)'}
+                            </div>
+                        </div>
+
+                        <div className="space-y-1">
+                            <span className="font-bold text-gray-400 uppercase text-[10px]">Timestamp &amp; Record ID</span>
+                            <div className="flex items-center justify-between text-[11px] text-gray-400 pt-1">
+                                <span>Recorded: {new Date(selectedLog.createdAt).toLocaleString()}</span>
+                                <span className="font-mono">{selectedLog._id}</span>
+                            </div>
+                        </div>
+
+                        <div className="flex justify-end pt-2">
+                            <button
+                                onClick={() => setSelectedLog(null)}
+                                className="px-4 py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-xl text-xs font-bold transition"
+                            >
+                                Close Inspector
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {/* RAG Reindexing Confirmation Modal */}
+            {showReindexModal && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+                    <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-4 border border-indigo-100">
+                        <div className="flex items-center gap-3 text-indigo-600">
+                            <FaDatabase className="text-2xl shrink-0" />
+                            <h3 className="font-black text-gray-900 text-base">Re-index Knowledge Base</h3>
+                        </div>
+                        <p className="text-xs text-gray-600 leading-relaxed">
+                            This operation parses all approved study notes, official circulars, and academic calendar documents across all university departments, generates fresh semantic chunks, and persists them into the DocumentChunk index.
+                        </p>
+                        <div className="p-3 bg-indigo-50 border border-indigo-100 rounded-xl flex items-center gap-2 text-xs text-indigo-800">
+                            <FaInfoCircle className="shrink-0" />
+                            <span>This runs asynchronously and does not interrupt active user queries.</span>
+                        </div>
+                        <div className="flex justify-end gap-3 pt-2">
+                            <button
+                                onClick={() => setShowReindexModal(false)}
+                                className="px-4 py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-xl text-xs font-bold transition"
+                            >
+                                Cancel
+                            </button>
+                            <button
+                                onClick={handleConfirmReindex}
+                                className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold transition shadow-md shadow-indigo-500/20"
+                            >
+                                Start Re-indexing
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
         </div>
     );
 };

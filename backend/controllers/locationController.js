@@ -113,12 +113,147 @@ const searchLocations = async (req, res) => {
 // @access  Private
 const getRoute = async (req, res) => {
     try {
-        const { origin, destination } = req.body;
+        const { origin, destination, mode } = req.body;
+        console.log('[CampusNav][6] Backend received route request:', JSON.stringify({ origin, destination, mode: mode || 'walking' }));
+
         if (!origin || !destination) {
             return res.status(400).json({ message: 'Origin and destination coordinates are required' });
         }
 
-        const route = await calculateCampusRoute(origin, destination);
+        const mongoose = require('mongoose');
+
+        let resolvedOrigin = null;
+        let resolvedDestination = null;
+
+        // 1. Resolve Origin: Dynamic GPS (Current Location) vs Official Campus Location
+        const isOriginGps = 
+            origin.type === 'current_location' ||
+            /^(my\s+(?:current\s+)?location|current\s+location)/i.test((origin.name || '').trim()) ||
+            (!origin.id && !origin._id && origin.latitude !== undefined && origin.longitude !== undefined);
+
+        if (isOriginGps) {
+            // Dynamic GPS Origin: Must NOT require database lookup or campus IDs
+            const oLat = parseFloat(origin.latitude);
+            const oLng = parseFloat(origin.longitude);
+
+            if (isNaN(oLat) || isNaN(oLng) || oLat < -90 || oLat > 90 || oLng < -180 || oLng > 180) {
+                return res.status(400).json({ message: 'Invalid GPS coordinates provided for current location origin.' });
+            }
+
+            resolvedOrigin = {
+                type: 'current_location',
+                name: origin.name || 'Current Location',
+                latitude: oLat,
+                longitude: oLng,
+                accuracy: origin.accuracy !== undefined ? parseFloat(origin.accuracy) : null
+            };
+        } else {
+            // Official Campus Location Origin
+            const originId = origin._id || origin.id;
+            if (originId && mongoose.Types.ObjectId.isValid(originId)) {
+                const dbOrigin = await CampusLocation.findOne({
+                    _id: originId,
+                    verificationStatus: 'Approved',
+                    isArchived: { $ne: true }
+                }).lean();
+                if (dbOrigin) {
+                    resolvedOrigin = {
+                        type: 'campus_location',
+                        id: dbOrigin._id,
+                        name: dbOrigin.name,
+                        code: dbOrigin.code,
+                        latitude: dbOrigin.latitude,
+                        longitude: dbOrigin.longitude,
+                        category: dbOrigin.category
+                    };
+                }
+            }
+            if (!resolvedOrigin && origin.name) {
+                const dbOrigin = await CampusLocation.findOne({
+                    name: origin.name,
+                    verificationStatus: 'Approved',
+                    isArchived: { $ne: true }
+                }).lean();
+                if (dbOrigin) {
+                    resolvedOrigin = {
+                        type: 'campus_location',
+                        id: dbOrigin._id,
+                        name: dbOrigin.name,
+                        code: dbOrigin.code,
+                        latitude: dbOrigin.latitude,
+                        longitude: dbOrigin.longitude,
+                        category: dbOrigin.category
+                    };
+                }
+            }
+            if (!resolvedOrigin && origin.latitude !== undefined && origin.longitude !== undefined) {
+                resolvedOrigin = {
+                    type: 'campus_location',
+                    name: origin.name || 'Starting Point',
+                    latitude: parseFloat(origin.latitude),
+                    longitude: parseFloat(origin.longitude)
+                };
+            }
+        }
+
+        if (!resolvedOrigin) {
+            return res.status(400).json({ message: 'Unable to resolve origin coordinates.' });
+        }
+
+        // 2. Resolve Destination: Official Campus Location
+        const destId = destination._id || destination.id;
+        if (destId && mongoose.Types.ObjectId.isValid(destId)) {
+            const dbDest = await CampusLocation.findOne({
+                _id: destId,
+                verificationStatus: 'Approved',
+                isArchived: { $ne: true }
+            }).lean();
+            if (dbDest) {
+                resolvedDestination = {
+                    type: 'campus_location',
+                    id: dbDest._id,
+                    name: dbDest.name,
+                    code: dbDest.code,
+                    latitude: dbDest.latitude,
+                    longitude: dbDest.longitude,
+                    category: dbDest.category
+                };
+            }
+        }
+        if (!resolvedDestination && destination.name) {
+            const dbDest = await CampusLocation.findOne({
+                name: destination.name,
+                verificationStatus: 'Approved',
+                isArchived: { $ne: true }
+            }).lean();
+            if (dbDest) {
+                resolvedDestination = {
+                    type: 'campus_location',
+                    id: dbDest._id,
+                    name: dbDest.name,
+                    code: dbDest.code,
+                    latitude: dbDest.latitude,
+                    longitude: dbDest.longitude,
+                    category: dbDest.category
+                };
+            }
+        }
+        if (!resolvedDestination && destination.latitude !== undefined && destination.longitude !== undefined) {
+            resolvedDestination = {
+                type: 'campus_location',
+                name: destination.name || 'Destination',
+                latitude: parseFloat(destination.latitude),
+                longitude: parseFloat(destination.longitude)
+            };
+        }
+
+        if (!resolvedDestination) {
+            return res.status(404).json({ message: 'Destination is not an approved campus facility.' });
+        }
+
+        // 3. Calculate authoritative walking route
+        const route = await calculateCampusRoute(resolvedOrigin, resolvedDestination);
+        console.log(`[CampusNav][9] Final route response: distance = ${route.distanceText}, duration = ${route.walkingTimeText}, geometry points = ${route.pathCoordinates?.length}`);
         res.json(route);
     } catch (error) {
         console.error('[Route Calculation Error]:', error);

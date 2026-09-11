@@ -83,30 +83,39 @@ const calculateDistanceMeters = (lat1, lon1, lat2, lon2) => {
  */
 const fetchOsrmRoute = (oLat, oLng, dLat, dLng) => {
     return new Promise((resolve) => {
+        // Routing provider expects longitude,latitude ordering
         const url = `https://router.project-osrm.org/route/v1/foot/${oLng},${oLat};${dLng},${dLat}?overview=full&geometries=geojson&steps=true`;
+        console.log('[CampusNav][7] Routing provider request URL:', url);
 
         const req = https.get(url, {
             headers: { 'User-Agent': 'UniHub-CampusNavigation/1.0' },
-            timeout: 5000
+            timeout: 10000
         }, (res) => {
             let body = '';
             res.on('data', chunk => { body += chunk; });
             res.on('end', () => {
                 try {
                     const json = JSON.parse(body);
+                    console.log(`[CampusNav][8] Routing provider response: HTTP ${res.statusCode}, code = ${json.code}`);
                     if (json.code === 'Ok' && json.routes && json.routes.length > 0) {
                         resolve(json.routes[0]);
                     } else {
+                        console.warn('[CampusNav][8] Routing provider returned no routes:', json);
                         resolve(null);
                     }
                 } catch (e) {
+                    console.error('[CampusNav][8] Failed to parse provider response:', e);
                     resolve(null);
                 }
             });
         });
 
-        req.on('error', () => resolve(null));
+        req.on('error', (err) => {
+            console.error('[CampusNav][8] Routing provider request error:', err.message);
+            resolve(null);
+        });
         req.on('timeout', () => {
+            console.error('[CampusNav][8] Routing provider request timed out');
             req.destroy();
             resolve(null);
         });
@@ -140,43 +149,32 @@ const calculateCampusRoute = async (origin, destination) => {
     // Fetch real road/walking route from OSRM
     const osrmData = await fetchOsrmRoute(oLat, oLng, dLat, dLng);
 
-    let pathCoordinates = [];
-    let distanceMeters = straightLineMeters;
-    let durationSeconds = 0;
-    let steps = [];
-    let isRealRoutingEngine = false;
-
-    if (osrmData && osrmData.geometry && osrmData.geometry.coordinates) {
-        isRealRoutingEngine = true;
-        distanceMeters = Math.round(osrmData.distance);
-        durationSeconds = Math.round(osrmData.duration);
-        // OSRM returns GeoJSON [lng, lat], convert to Leaflet [lat, lng]
-        pathCoordinates = osrmData.geometry.coordinates.map(coord => [coord[1], coord[0]]);
-
-        // Extract real turn-by-turn steps
-        const legs = osrmData.legs || [];
-        if (legs[0] && legs[0].steps && legs[0].steps.length > 0) {
-            steps = legs[0].steps.map(s => {
-                const modifier = s.maneuver.modifier ? ` ${s.maneuver.modifier}` : '';
-                const type = s.maneuver.type || 'proceed';
-                const streetName = s.name ? ` onto ${s.name}` : '';
-                const dist = s.distance > 0 ? ` (${Math.round(s.distance)}m)` : '';
-                return `${type}${modifier}${streetName}${dist}`;
-            }).filter(s => s.trim().length > 0);
-        }
+    if (!osrmData || !osrmData.geometry || !osrmData.geometry.coordinates || osrmData.geometry.coordinates.length === 0) {
+        throw new Error('No walking route is available between these locations.');
     }
 
-    // Geodesic fallback if OSRM is unreachable
-    if (pathCoordinates.length === 0) {
-        pathCoordinates = [
-            [oLat, oLng],
-            [dLat, dLng]
-        ];
-        // Average walking speed: 4.5 km/h = ~1.25 m/s
-        durationSeconds = Math.round(distanceMeters / 1.25);
+    const isRealRoutingEngine = true;
+    const distanceMeters = Math.round(osrmData.distance);
+    const durationSeconds = Math.round(osrmData.duration);
+    // OSRM returns GeoJSON [lng, lat], convert to Leaflet [lat, lng]
+    const pathCoordinates = osrmData.geometry.coordinates.map(coord => [coord[1], coord[0]]);
+
+    // Extract real turn-by-turn steps
+    let steps = [];
+    const legs = osrmData.legs || [];
+    if (legs[0] && legs[0].steps && legs[0].steps.length > 0) {
+        steps = legs[0].steps.map(s => {
+            const modifier = s.maneuver.modifier ? ` ${s.maneuver.modifier}` : '';
+            const type = s.maneuver.type || 'proceed';
+            const streetName = s.name ? ` onto ${s.name}` : '';
+            const dist = s.distance > 0 ? ` (${Math.round(s.distance)}m)` : '';
+            return `${type}${modifier}${streetName}${dist}`;
+        }).filter(s => s.trim().length > 0);
+    }
+    if (steps.length === 0) {
         steps = [
-            `Depart from ${origin.name || 'Current Location'}.`,
-            `Follow direct walking path toward ${destination.name} (${Math.round(distanceMeters)}m).`,
+            `Depart from ${origin.name || 'Starting Point'}.`,
+            `Follow walking route toward ${destination.name} (${distanceMeters}m).`,
             `Arrive at ${destination.name}.`
         ];
     }

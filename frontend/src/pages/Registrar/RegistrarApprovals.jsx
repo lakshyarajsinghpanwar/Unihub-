@@ -438,8 +438,13 @@ const RegistrarApprovals = () => {
                                                 <td className="py-3.5 px-4 text-gray-500">{r.submittedAt ? new Date(r.submittedAt).toLocaleDateString() : '-'}</td>
                                                 <td className="py-3.5 px-4">{statusBadge(r.status)}</td>
                                                 <td className="py-3.5 px-4 text-center">
-                                                    <button onClick={() => openReview(r)} className="flex items-center gap-1 px-3 py-1 bg-white border border-gray-200 hover:border-blue-300 hover:bg-blue-50 text-blue-600 font-bold rounded-lg text-xs transition-all">
-                                                        <FaEye /> Review
+                                                    <button 
+                                                        onClick={() => openReview(r)} 
+                                                        className="p-1.5 bg-white border border-gray-200 hover:border-blue-300 hover:bg-blue-50 text-blue-600 rounded-lg transition-all inline-flex items-center justify-center"
+                                                        title="Review submission details"
+                                                        aria-label="Review submission details"
+                                                    >
+                                                        <FaEye size={13} />
                                                     </button>
                                                 </td>
                                             </tr>

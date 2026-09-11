@@ -356,9 +356,13 @@ const getStudentAttendance = async (req, res) => {
         const formattedRecords = attendanceRecords.map(record => {
             const myRecord = record.records.find(r => r.student.toString() === studentId.toString());
             return {
+                _id: record._id,
                 date: record.date,
                 subject: record.subject,
+                division: record.division,
                 slotNumber: record.slotNumber,
+                slotEnd: record.slotEnd,
+                isLab: record.isLab,
                 status: myRecord ? myRecord.status : 'N/A',
                 semester: record.semester,
                 facultyName: record.faculty ? record.faculty.name : 'Unknown'

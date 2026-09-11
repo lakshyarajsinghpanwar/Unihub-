@@ -17,7 +17,13 @@ const {
     deleteRoom,
     getFacilitiesOverview,
     checkRoomAvailability,
-    validateCapacity
+    validateCapacity,
+    createBuildingStructure,
+    getBuildingStructure,
+    updateBuildingStructure,
+    deleteBuildingStructure,
+    bulkDeleteFloors,
+    bulkDeleteRooms
 } = require('../controllers/facilityController');
 
 const { protect } = require('../middleware/authMiddleware');
@@ -55,6 +61,16 @@ router.get('/overview', getFacilitiesOverview);
 router.get('/availability', checkRoomAvailability);
 router.get('/validate-capacity', validateCapacity);
 
+// ── Hierarchical Structure Management ──────────────────────────────────────
+router.post('/buildings/structure', authorizeFacilitiesManager, createBuildingStructure);
+router.route('/buildings/:id/structure')
+    .get(getBuildingStructure)
+    .put(authorizeFacilitiesManager, updateBuildingStructure)
+    .delete(authorizeFacilitiesManager, deleteBuildingStructure);
+
+router.post('/floors/bulk-delete', authorizeFacilitiesManager, bulkDeleteFloors);
+router.post('/rooms/bulk-delete', authorizeFacilitiesManager, bulkDeleteRooms);
+
 // ── Buildings ──────────────────────────────────────────────────────────────
 router.route('/buildings')
     .get(getBuildings)
@@ -85,3 +101,4 @@ router.route('/rooms/:id')
     .delete(authorizeFacilitiesManager, deleteRoom);
 
 module.exports = router;
+

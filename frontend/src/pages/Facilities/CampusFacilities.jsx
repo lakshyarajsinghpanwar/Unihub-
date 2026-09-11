@@ -4,8 +4,14 @@ import { toast } from 'react-toastify';
 import {
     FaBuilding, FaLayerGroup, FaDoorOpen, FaSearch, FaPlus,
     FaEdit, FaTrash, FaCheckCircle, FaTimesCircle, FaExclamationTriangle,
-    FaCalendarCheck, FaClock, FaUsers, FaTools, FaFilter, FaSync
+    FaCalendarCheck, FaClock, FaUsers, FaTools, FaFilter, FaSync, FaSitemap
 } from 'react-icons/fa';
+import CampusStructureModal from './CampusStructureModal';
+import CampusStructureDeleteModal from './CampusStructureDeleteModal';
+import AdminPageHeader from '../../components/Admin/AdminPageHeader';
+import AdminMetricCard from '../../components/Admin/AdminMetricCard';
+import AdminStatusBadge from '../../components/Admin/AdminStatusBadge';
+import AdminModal from '../../components/Admin/AdminModal';
 
 const API = import.meta.env.VITE_API_URL || 'http://localhost:5001/api';
 
@@ -40,11 +46,6 @@ const CampusFacilities = () => {
     const [roomStatusFilter, setRoomStatusFilter] = useState('all');
 
     // Modals
-    const [showBuildingModal, setShowBuildingModal] = useState(false);
-    const [editingBuilding, setEditingBuilding] = useState(null);
-    const [buildingFormData, setBuildingFormData] = useState({
-        name: '', code: '', numberOfFloors: 1, locationArea: 'Main Campus', status: 'Active', description: ''
-    });
 
     const [showFloorModal, setShowFloorModal] = useState(false);
     const [editingFloor, setEditingFloor] = useState(null);
@@ -58,6 +59,14 @@ const CampusFacilities = () => {
         roomNumber: '', building: '', floor: '', roomType: 'Classroom', capacity: 72,
         status: 'Active', department: '', facilities: '', description: ''
     });
+
+    // Hierarchical Structure Modals State
+    const [structureModalOpen, setStructureModalOpen] = useState(false);
+    const [structureModalMode, setStructureModalMode] = useState('create');
+    const [structureModalBuildingId, setStructureModalBuildingId] = useState(null);
+
+    const [deleteStructureModalOpen, setDeleteStructureModalOpen] = useState(false);
+    const [buildingToDeleteStructure, setBuildingToDeleteStructure] = useState(null);
 
     // Inspector
     const [inspectRoomId, setInspectRoomId] = useState('');
@@ -83,7 +92,7 @@ const CampusFacilities = () => {
         try {
             const res = await axios.get(`${API}/facilities/buildings`);
             setBuildings(res.data);
-        } catch (err) {
+        } catch {
             toast.error('Failed to load buildings');
         }
     };
@@ -92,7 +101,7 @@ const CampusFacilities = () => {
         try {
             const res = await axios.get(`${API}/facilities/floors`);
             setFloors(res.data);
-        } catch (err) {
+        } catch {
             toast.error('Failed to load floors');
         }
     };
@@ -101,7 +110,7 @@ const CampusFacilities = () => {
         try {
             const res = await axios.get(`${API}/facilities/rooms`);
             setRooms(res.data);
-        } catch (err) {
+        } catch {
             toast.error('Failed to load rooms');
         }
     };
@@ -114,56 +123,25 @@ const CampusFacilities = () => {
 
     useEffect(() => {
         loadAll();
+        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
 
-    // ── Building Handlers ──
-    const handleOpenBuildingModal = (b = null) => {
-        if (b) {
-            setEditingBuilding(b);
-            setBuildingFormData({
-                name: b.name,
-                code: b.code,
-                numberOfFloors: b.numberOfFloors || 1,
-                locationArea: b.locationArea || 'Main Campus',
-                status: b.status || 'Active',
-                description: b.description || ''
-            });
-        } else {
-            setEditingBuilding(null);
-            setBuildingFormData({
-                name: '', code: '', numberOfFloors: 1, locationArea: 'Main Campus', status: 'Active', description: ''
-            });
-        }
-        setShowBuildingModal(true);
+    // ── Structure Handlers ──
+    const handleOpenCreateStructureModal = () => {
+        setStructureModalMode('create');
+        setStructureModalBuildingId(null);
+        setStructureModalOpen(true);
     };
 
-    const handleSaveBuilding = async (e) => {
-        e.preventDefault();
-        try {
-            if (editingBuilding) {
-                await axios.put(`${API}/facilities/buildings/${editingBuilding._id}`, buildingFormData);
-                toast.success('Building updated successfully');
-            } else {
-                await axios.post(`${API}/facilities/buildings`, buildingFormData);
-                toast.success('Building and default floors created successfully');
-            }
-            setShowBuildingModal(false);
-            loadAll();
-        } catch (err) {
-            toast.error(err.response?.data?.message || 'Failed to save building');
-        }
+    const handleOpenManageStructure = (b) => {
+        setStructureModalMode('edit');
+        setStructureModalBuildingId(b._id);
+        setStructureModalOpen(true);
     };
 
-    const handleDeleteBuilding = async (b) => {
-        if (window.confirm(`Are you sure you want to delete building "${b.name}" (${b.code})?`)) {
-            try {
-                await axios.delete(`${API}/facilities/buildings/${b._id}`);
-                toast.success('Building deleted');
-                loadAll();
-            } catch (err) {
-                toast.error(err.response?.data?.message || 'Failed to delete building');
-            }
-        }
+    const handleOpenRemoveStructureModal = (b) => {
+        setBuildingToDeleteStructure(b);
+        setDeleteStructureModalOpen(true);
     };
 
     // ── Floor Handlers ──
@@ -192,14 +170,13 @@ const CampusFacilities = () => {
 
     const handleSaveFloor = async (e) => {
         e.preventDefault();
+        if (!editingFloor) {
+            toast.error('Floors can only be created through the building structure editor.');
+            return;
+        }
         try {
-            if (editingFloor) {
-                await axios.put(`${API}/facilities/floors/${editingFloor._id}`, floorFormData);
-                toast.success('Floor updated successfully');
-            } else {
-                await axios.post(`${API}/facilities/floors`, floorFormData);
-                toast.success('Floor added successfully');
-            }
+            await axios.put(`${API}/facilities/floors/${editingFloor._id}`, floorFormData);
+            toast.success('Floor updated successfully');
             setShowFloorModal(false);
             loadAll();
         } catch (err) {
@@ -255,6 +232,10 @@ const CampusFacilities = () => {
 
     const handleSaveRoom = async (e) => {
         e.preventDefault();
+        if (!editingRoom) {
+            toast.error('Rooms can only be created through the building structure editor.');
+            return;
+        }
         try {
             const payload = {
                 ...roomFormData,
@@ -262,13 +243,8 @@ const CampusFacilities = () => {
                 facilities: roomFormData.facilities ? roomFormData.facilities.split(',').map(s => s.trim()).filter(Boolean) : []
             };
 
-            if (editingRoom) {
-                await axios.put(`${API}/facilities/rooms/${editingRoom._id}`, payload);
-                toast.success('Room updated successfully');
-            } else {
-                await axios.post(`${API}/facilities/rooms`, payload);
-                toast.success('Room created successfully');
-            }
+            await axios.put(`${API}/facilities/rooms/${editingRoom._id}`, payload);
+            toast.success('Room updated successfully');
             setShowRoomModal(false);
             loadAll();
         } catch (err) {
@@ -309,7 +285,7 @@ const CampusFacilities = () => {
             };
             const res = await axios.get(`${API}/facilities/availability`, { params });
             setInspectResult(res.data);
-        } catch (err) {
+        } catch {
             toast.error('Failed to check availability');
         } finally {
             setInspecting(false);
@@ -342,108 +318,101 @@ const CampusFacilities = () => {
     return (
         <div className="space-y-6">
             {/* Header */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                <div>
-                    <h1 className="text-3xl font-black text-gray-900">Campus Facilities Management</h1>
-                    <p className="text-sm text-gray-500 font-medium mt-1">
-                        Centralized university location hierarchy: Buildings, Floors, and Rooms.
-                    </p>
-                </div>
-                <button
-                    onClick={loadAll}
-                    disabled={loading}
-                    className="flex items-center gap-2 px-4 py-2 border border-gray-300 text-gray-700 bg-white rounded-xl text-sm font-semibold hover:bg-gray-50 transition shadow-sm self-start"
-                >
-                    <FaSync className={loading ? 'animate-spin' : ''} />
-                    Refresh
-                </button>
-            </div>
+            <AdminPageHeader
+                category="FACILITIES MANAGEMENT"
+                title="Campus Facilities"
+                subtitle="Centralized university location hierarchy: Buildings, Floors, and Rooms."
+                actions={
+                    <>
+                        <button
+                            onClick={() => handleOpenCreateStructureModal()}
+                            className="inline-flex items-center gap-2 px-4 py-2 bg-primary hover:bg-blue-700 text-white text-xs font-semibold rounded-xl shadow-xs transition"
+                        >
+                            <FaPlus size={11} />
+                            <span>Create Building Structure</span>
+                        </button>
+                        <button
+                            onClick={loadAll}
+                            disabled={loading}
+                            className="inline-flex items-center gap-1.5 px-3 py-2 bg-white hover:bg-gray-50 text-gray-700 text-xs font-semibold border border-gray-200/90 rounded-xl shadow-xs transition"
+                        >
+                            <FaSync size={11} className={loading ? 'animate-spin' : ''} />
+                            <span>Refresh</span>
+                        </button>
+                    </>
+                }
+            />
 
             {/* Metrics Overview Cards */}
             {overview && (
-                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4">
-                    <div className="bg-white p-4 rounded-2xl border border-gray-100 shadow-sm flex items-center gap-3">
-                        <div className="p-3 bg-blue-50 text-blue-600 rounded-xl">
-                            <FaBuilding size={20} />
-                        </div>
-                        <div>
-                            <p className="text-xs text-gray-400 font-bold uppercase">Buildings</p>
-                            <p className="text-xl font-black text-gray-900">{overview.metrics.totalBuildings}</p>
-                        </div>
-                    </div>
-                    <div className="bg-white p-4 rounded-2xl border border-gray-100 shadow-sm flex items-center gap-3">
-                        <div className="p-3 bg-indigo-50 text-indigo-600 rounded-xl">
-                            <FaLayerGroup size={20} />
-                        </div>
-                        <div>
-                            <p className="text-xs text-gray-400 font-bold uppercase">Floors</p>
-                            <p className="text-xl font-black text-gray-900">{overview.metrics.totalFloors}</p>
-                        </div>
-                    </div>
-                    <div className="bg-white p-4 rounded-2xl border border-gray-100 shadow-sm flex items-center gap-3">
-                        <div className="p-3 bg-emerald-50 text-emerald-600 rounded-xl">
-                            <FaDoorOpen size={20} />
-                        </div>
-                        <div>
-                            <p className="text-xs text-gray-400 font-bold uppercase">Total Rooms</p>
-                            <p className="text-xl font-black text-gray-900">{overview.metrics.totalRooms}</p>
-                        </div>
-                    </div>
-                    <div className="bg-white p-4 rounded-2xl border border-gray-100 shadow-sm flex items-center gap-3">
-                        <div className="p-3 bg-teal-50 text-teal-600 rounded-xl">
-                            <FaCheckCircle size={20} />
-                        </div>
-                        <div>
-                            <p className="text-xs text-gray-400 font-bold uppercase">Active Rooms</p>
-                            <p className="text-xl font-black text-gray-900">{overview.metrics.activeRooms}</p>
-                        </div>
-                    </div>
-                    <div className="bg-white p-4 rounded-2xl border border-gray-100 shadow-sm flex items-center gap-3 col-span-2">
-                        <div className="p-3 bg-purple-50 text-purple-600 rounded-xl">
-                            <FaUsers size={20} />
-                        </div>
-                        <div>
-                            <p className="text-xs text-gray-400 font-bold uppercase">Total Student Capacity</p>
-                            <p className="text-xl font-black text-gray-900">{overview.metrics.totalActiveCapacity.toLocaleString()} Seats</p>
-                        </div>
-                    </div>
+                <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+                    <AdminMetricCard
+                        label="Active Buildings"
+                        value={overview.metrics.totalBuildings}
+                        subtitle="Campus structures"
+                        icon={<FaBuilding size={16} />}
+                        iconColorClass="bg-blue-50 text-blue-600"
+                        badge="Active"
+                    />
+                    <AdminMetricCard
+                        label="Levels/Floors"
+                        value={overview.metrics.totalFloors}
+                        subtitle="Multi-level structures"
+                        icon={<FaLayerGroup size={16} />}
+                        iconColorClass="bg-indigo-50 text-indigo-600"
+                        badge="Levels"
+                    />
+                    <AdminMetricCard
+                        label="Rooms"
+                        value={overview.metrics.totalRooms}
+                        subtitle={`${overview.metrics.activeRooms} operational`}
+                        icon={<FaDoorOpen size={16} />}
+                        iconColorClass="bg-emerald-50 text-emerald-600"
+                        badge={`${overview.metrics.activeRooms} Active`}
+                    />
+                    <AdminMetricCard
+                        label="Seats"
+                        value={`${(overview.metrics.totalActiveCapacity || 0).toLocaleString()}`}
+                        subtitle="Seating capacity"
+                        icon={<FaUsers size={16} />}
+                        iconColorClass="bg-purple-50 text-purple-600"
+                        badge="Seats"
+                    />
                 </div>
             )}
 
             {/* Navigation Tabs */}
-            <div className="flex border-b border-gray-200 bg-white rounded-2xl p-1 shadow-sm gap-2">
-                <button
-                    onClick={() => setActiveTab('buildings')}
-                    className={`flex items-center gap-2 px-5 py-2.5 rounded-xl font-bold text-sm transition ${
-                        activeTab === 'buildings' ? 'bg-primary text-white shadow-md' : 'text-gray-600 hover:bg-gray-50'
-                    }`}
-                >
-                    <FaBuilding /> Buildings ({buildings.length})
-                </button>
-                <button
-                    onClick={() => setActiveTab('floors')}
-                    className={`flex items-center gap-2 px-5 py-2.5 rounded-xl font-bold text-sm transition ${
-                        activeTab === 'floors' ? 'bg-primary text-white shadow-md' : 'text-gray-600 hover:bg-gray-50'
-                    }`}
-                >
-                    <FaLayerGroup /> Floors ({floors.length})
-                </button>
-                <button
-                    onClick={() => setActiveTab('rooms')}
-                    className={`flex items-center gap-2 px-5 py-2.5 rounded-xl font-bold text-sm transition ${
-                        activeTab === 'rooms' ? 'bg-primary text-white shadow-md' : 'text-gray-600 hover:bg-gray-50'
-                    }`}
-                >
-                    <FaDoorOpen /> Rooms ({rooms.length})
-                </button>
-                <button
-                    onClick={() => setActiveTab('inspector')}
-                    className={`flex items-center gap-2 px-5 py-2.5 rounded-xl font-bold text-sm transition ${
-                        activeTab === 'inspector' ? 'bg-primary text-white shadow-md' : 'text-gray-600 hover:bg-gray-50'
-                    }`}
-                >
-                    <FaCalendarCheck /> Availability Inspector
-                </button>
+            <div className="flex flex-wrap items-center gap-2 border-b border-gray-200 pb-2">
+                {[
+                    { id: 'buildings', label: 'Buildings', count: buildings.length, icon: FaBuilding },
+                    { id: 'floors', label: 'Floors', count: floors.length, icon: FaLayerGroup },
+                    { id: 'rooms', label: 'Rooms', count: rooms.length, icon: FaDoorOpen },
+                    { id: 'inspector', label: 'Availability Inspector', count: null, icon: FaCalendarCheck },
+                ].map(tab => {
+                    const Icon = tab.icon;
+                    const active = activeTab === tab.id;
+                    return (
+                        <button
+                            key={tab.id}
+                            onClick={() => setActiveTab(tab.id)}
+                            className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold transition ${
+                                active
+                                    ? 'bg-primary text-white shadow-xs'
+                                    : 'text-gray-600 bg-white border border-gray-200 hover:bg-gray-50 hover:text-gray-900'
+                            }`}
+                        >
+                            <Icon size={12} className={active ? 'text-white' : 'text-gray-400'} />
+                            <span>{tab.label}</span>
+                            {tab.count !== null && (
+                                <span className={`px-1.5 py-0.2 rounded-md text-[10px] font-bold ${
+                                    active ? 'bg-white/20 text-white' : 'bg-gray-100 text-gray-600'
+                                }`}>
+                                    {tab.count}
+                                </span>
+                            )}
+                        </button>
+                    );
+                })}
             </div>
 
             {/* ── TAB 1: BUILDINGS ─────────────────────────────────────── */}
@@ -470,75 +439,61 @@ const CampusFacilities = () => {
                                 {STATUS_OPTIONS.map(s => <option key={s} value={s}>{s}</option>)}
                             </select>
                         </div>
-                        <button
-                            onClick={() => handleOpenBuildingModal()}
-                            className="flex items-center gap-2 px-5 py-2.5 bg-primary text-white font-bold rounded-xl text-sm shadow hover:bg-blue-700 transition"
-                        >
-                            <FaPlus /> Add Building
-                        </button>
                     </div>
 
-                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                         {filteredBuildings.map(b => (
-                            <div key={b._id} className="bg-white rounded-2xl border border-gray-100 shadow-sm p-6 flex flex-col justify-between hover:shadow-md transition">
+                            <div key={b._id} className="bg-white rounded-xl border border-gray-200/90 shadow-xs p-4 flex flex-col justify-between hover:border-blue-300 hover:shadow-sm transition">
                                 <div>
-                                    <div className="flex items-start justify-between">
-                                        <div>
-                                            <span className="px-2.5 py-1 bg-blue-50 text-blue-700 text-xs font-black rounded-lg uppercase">
-                                                Code: {b.code}
-                                            </span>
-                                            <h3 className="text-xl font-black text-gray-900 mt-2">{b.name}</h3>
-                                            <p className="text-xs text-gray-500 font-medium">{b.locationArea || 'Main Campus'}</p>
+                                    <div className="flex items-start justify-between gap-2">
+                                        <div className="min-w-0">
+                                            <div className="flex items-center gap-2 mb-1">
+                                                <span className="px-2 py-0.5 bg-blue-50 text-blue-700 text-[11px] font-mono font-bold rounded-md">
+                                                    {b.code}
+                                                </span>
+                                                <AdminStatusBadge status={b.status} />
+                                            </div>
+                                            <h3 className="text-sm font-bold text-gray-900 truncate" title={b.name}>{b.name}</h3>
+                                            <p className="text-xs text-gray-500 font-medium mt-0.5">{b.locationArea || 'Main Campus'}</p>
                                         </div>
-                                        <span className={`px-2 py-0.5 text-xs font-bold rounded-full ${
-                                            b.status === 'Active' ? 'bg-green-100 text-green-700' :
-                                            b.status === 'Maintenance' ? 'bg-amber-100 text-amber-700' : 'bg-gray-100 text-gray-700'
-                                        }`}>
-                                            {b.status}
-                                        </span>
                                     </div>
                                     {b.description && (
-                                        <p className="text-xs text-gray-600 mt-3 line-clamp-2">{b.description}</p>
+                                        <p className="text-xs text-gray-500 mt-2 line-clamp-2 leading-relaxed">{b.description}</p>
                                     )}
 
-                                    <div className="grid grid-cols-3 gap-2 mt-5 pt-4 border-t border-gray-100 text-center">
-                                        <div>
-                                            <p className="text-xs text-gray-400 font-bold">Floors</p>
-                                            <p className="text-base font-black text-gray-800">{b.floorCount || b.numberOfFloors}</p>
-                                        </div>
-                                        <div>
-                                            <p className="text-xs text-gray-400 font-bold">Rooms</p>
-                                            <p className="text-base font-black text-gray-800">{b.roomCount || 0}</p>
-                                        </div>
-                                        <div>
-                                            <p className="text-xs text-gray-400 font-bold">Capacity</p>
-                                            <p className="text-base font-black text-indigo-600">{b.totalCapacity || 0}</p>
-                                        </div>
+                                    <div className="flex items-center gap-3 mt-3 pt-3 border-t border-gray-100 text-xs text-gray-600 font-medium">
+                                        <span><strong className="text-gray-900 font-semibold">{b.floorCount || b.numberOfFloors || 0}</strong> Floors</span>
+                                        <span className="text-gray-300">·</span>
+                                        <span><strong className="text-gray-900 font-semibold">{b.roomCount || 0}</strong> Rooms</span>
+                                        <span className="text-gray-300">·</span>
+                                        <span><strong className="text-primary font-semibold">{(b.totalCapacity || 0).toLocaleString()}</strong> Seats</span>
                                     </div>
                                 </div>
 
-                                <div className="flex items-center justify-end gap-2 mt-5 pt-3 border-t border-gray-50">
+                                <div className="flex items-center justify-between mt-4 pt-3 border-t border-gray-100">
                                     <button
-                                        onClick={() => handleOpenBuildingModal(b)}
-                                        className="p-2 text-gray-600 hover:text-primary hover:bg-blue-50 rounded-lg transition"
-                                        title="Edit Building"
+                                        onClick={() => handleOpenManageStructure(b)}
+                                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-primary hover:text-blue-800 bg-blue-50 hover:bg-blue-100 rounded-lg transition"
+                                        title="Edit Building Structure"
                                     >
-                                        <FaEdit />
+                                        <FaEdit size={11} />
+                                        <span>Edit Structure</span>
                                     </button>
                                     <button
-                                        onClick={() => handleDeleteBuilding(b)}
-                                        className="p-2 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition"
-                                        title="Delete Building"
+                                        onClick={() => handleOpenRemoveStructureModal(b)}
+                                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-red-600 hover:text-red-700 hover:bg-red-50 rounded-lg transition"
+                                        title="Delete Building Structure"
                                     >
-                                        <FaTrash />
+                                        <FaTrash size={11} />
+                                        <span>Delete</span>
                                     </button>
                                 </div>
                             </div>
                         ))}
                         {filteredBuildings.length === 0 && (
-                            <div className="col-span-full bg-white p-12 rounded-2xl text-center text-gray-400">
-                                <FaBuilding size={32} className="mx-auto mb-2 opacity-40" />
-                                <p className="font-semibold">No buildings found matching filters</p>
+                            <div className="col-span-full bg-white p-12 rounded-xl border border-gray-200/90 text-center text-gray-400">
+                                <FaBuilding size={28} className="mx-auto mb-2 opacity-40 text-gray-400" />
+                                <p className="font-semibold text-sm text-gray-600">No buildings found matching filters</p>
                             </div>
                         )}
                     </div>
@@ -550,12 +505,10 @@ const CampusFacilities = () => {
                 <div className="space-y-4">
                     <div className="flex justify-between items-center">
                         <h2 className="text-lg font-black text-gray-900">Building Floors</h2>
-                        <button
-                            onClick={() => handleOpenFloorModal()}
-                            className="flex items-center gap-2 px-5 py-2.5 bg-primary text-white font-bold rounded-xl text-sm shadow hover:bg-blue-700 transition"
-                        >
-                            <FaPlus /> Add Floor
-                        </button>
+                        <div className="flex items-center gap-2 text-xs text-gray-500 font-medium">
+                            <FaLayerGroup size={14} className="text-gray-400" />
+                            <span>Floors are created within their building structure.</span>
+                        </div>
                     </div>
 
                     <div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
@@ -610,7 +563,13 @@ const CampusFacilities = () => {
                                 ))}
                                 {floors.length === 0 && (
                                     <tr>
-                                        <td colSpan="6" className="p-8 text-center text-gray-400">No floors found.</td>
+                                        <td colSpan="6" className="p-8 text-center">
+                                            <div className="text-gray-400">
+                                                <FaLayerGroup size={28} className="mx-auto mb-2 opacity-40" />
+                                                <p className="font-semibold">No floors found.</p>
+                                                <p className="text-xs mt-1">To create a new floor, use Create Building Structure or Edit Structure on a building.</p>
+                                            </div>
+                                        </td>
                                     </tr>
                                 )}
                             </tbody>
@@ -659,12 +618,10 @@ const CampusFacilities = () => {
                                 {STATUS_OPTIONS.map(s => <option key={s} value={s}>{s}</option>)}
                             </select>
                         </div>
-                        <button
-                            onClick={() => handleOpenRoomModal()}
-                            className="flex items-center gap-2 px-5 py-2.5 bg-primary text-white font-bold rounded-xl text-sm shadow hover:bg-blue-700 transition self-start"
-                        >
-                            <FaPlus /> Add Room
-                        </button>
+                        <div className="flex items-center gap-2 text-xs text-gray-500 font-medium self-start sm:mt-1">
+                            <FaDoorOpen size={14} className="text-gray-400" />
+                            <span>Rooms are created within their building structure.</span>
+                        </div>
                     </div>
 
                     <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
@@ -734,7 +691,8 @@ const CampusFacilities = () => {
                         {filteredRooms.length === 0 && (
                             <div className="col-span-full bg-white p-12 rounded-2xl text-center text-gray-400">
                                 <FaDoorOpen size={32} className="mx-auto mb-2 opacity-40" />
-                                <p className="font-semibold">No rooms found matching filters</p>
+                                <p className="font-semibold">No rooms found.</p>
+                                <p className="text-xs mt-1">To create rooms, use the building structure editor.</p>
                             </div>
                         )}
                     </div>
@@ -891,310 +849,235 @@ const CampusFacilities = () => {
                 </div>
             )}
 
-            {/* ── MODAL: ADD / EDIT BUILDING ──────────────────────────── */}
-            {showBuildingModal && (
-                <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
-                    <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-xl space-y-4">
-                        <h2 className="text-xl font-black text-gray-900">
-                            {editingBuilding ? 'Edit Building' : 'Add New Building'}
-                        </h2>
-                        <form onSubmit={handleSaveBuilding} className="space-y-4">
-                            <div>
-                                <label className="block text-xs font-bold text-gray-700 uppercase mb-1">Building Name *</label>
-                                <input
-                                    type="text"
-                                    required
-                                    placeholder="e.g. D-Block, Bhagat Singh Building"
-                                    value={buildingFormData.name}
-                                    onChange={(e) => setBuildingFormData({ ...buildingFormData, name: e.target.value })}
-                                    className="w-full p-2.5 border border-gray-300 rounded-xl text-sm focus:ring-2 focus:ring-primary focus:outline-none"
-                                />
-                            </div>
-                            <div className="grid grid-cols-2 gap-3">
-                                <div>
-                                    <label className="block text-xs font-bold text-gray-700 uppercase mb-1">Building Code *</label>
-                                    <input
-                                        type="text"
-                                        required
-                                        placeholder="e.g. D, BS, A"
-                                        value={buildingFormData.code}
-                                        onChange={(e) => setBuildingFormData({ ...buildingFormData, code: e.target.value })}
-                                        className="w-full p-2.5 border border-gray-300 rounded-xl text-sm font-mono uppercase focus:ring-2 focus:ring-primary focus:outline-none"
-                                    />
-                                </div>
-                                <div>
-                                    <label className="block text-xs font-bold text-gray-700 uppercase mb-1">Number of Floors *</label>
-                                    <input
-                                        type="number"
-                                        min="1"
-                                        max="50"
-                                        required
-                                        value={buildingFormData.numberOfFloors}
-                                        onChange={(e) => setBuildingFormData({ ...buildingFormData, numberOfFloors: e.target.value })}
-                                        className="w-full p-2.5 border border-gray-300 rounded-xl text-sm focus:ring-2 focus:ring-primary focus:outline-none"
-                                    />
-                                </div>
-                            </div>
-                            <div className="grid grid-cols-2 gap-3">
-                                <div>
-                                    <label className="block text-xs font-bold text-gray-700 uppercase mb-1">Location / Area</label>
-                                    <input
-                                        type="text"
-                                        placeholder="e.g. North Campus"
-                                        value={buildingFormData.locationArea}
-                                        onChange={(e) => setBuildingFormData({ ...buildingFormData, locationArea: e.target.value })}
-                                        className="w-full p-2.5 border border-gray-300 rounded-xl text-sm focus:ring-2 focus:ring-primary focus:outline-none"
-                                    />
-                                </div>
-                                <div>
-                                    <label className="block text-xs font-bold text-gray-700 uppercase mb-1">Status</label>
-                                    <select
-                                        value={buildingFormData.status}
-                                        onChange={(e) => setBuildingFormData({ ...buildingFormData, status: e.target.value })}
-                                        className="w-full p-2.5 border border-gray-300 rounded-xl text-sm bg-white focus:ring-2 focus:ring-primary focus:outline-none"
-                                    >
-                                        {STATUS_OPTIONS.map(s => <option key={s} value={s}>{s}</option>)}
-                                    </select>
-                                </div>
-                            </div>
-                            <div>
-                                <label className="block text-xs font-bold text-gray-700 uppercase mb-1">Description</label>
-                                <textarea
-                                    rows="2"
-                                    placeholder="Optional notes or facilities available..."
-                                    value={buildingFormData.description}
-                                    onChange={(e) => setBuildingFormData({ ...buildingFormData, description: e.target.value })}
-                                    className="w-full p-2.5 border border-gray-300 rounded-xl text-sm focus:ring-2 focus:ring-primary focus:outline-none resize-none"
-                                />
-                            </div>
-
-                            <div className="flex justify-end gap-2 pt-3 border-t border-gray-100">
-                                <button
-                                    type="button"
-                                    onClick={() => setShowBuildingModal(false)}
-                                    className="px-4 py-2 text-gray-600 hover:bg-gray-100 rounded-xl text-sm font-semibold"
-                                >
-                                    Cancel
-                                </button>
-                                <button
-                                    type="submit"
-                                    className="px-5 py-2 bg-primary text-white font-bold rounded-xl text-sm shadow hover:bg-blue-700"
-                                >
-                                    Save Building
-                                </button>
-                            </div>
-                        </form>
-                    </div>
-                </div>
-            )}
-
             {/* ── MODAL: ADD / EDIT FLOOR ─────────────────────────────── */}
-            {showFloorModal && (
-                <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
-                    <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-xl space-y-4">
-                        <h2 className="text-xl font-black text-gray-900">
-                            {editingFloor ? 'Edit Floor' : 'Add Floor to Building'}
-                        </h2>
-                        <form onSubmit={handleSaveFloor} className="space-y-4">
-                            <div>
-                                <label className="block text-xs font-bold text-gray-700 uppercase mb-1">Building *</label>
-                                <select
-                                    disabled={!!editingFloor}
-                                    value={floorFormData.building}
-                                    onChange={(e) => setFloorFormData({ ...floorFormData, building: e.target.value })}
-                                    required
-                                    className="w-full p-2.5 border border-gray-300 rounded-xl text-sm bg-white focus:ring-2 focus:ring-primary focus:outline-none disabled:bg-gray-100"
-                                >
-                                    {buildings.map(b => <option key={b._id} value={b._id}>{b.name} ({b.code})</option>)}
-                                </select>
-                            </div>
-                            <div className="grid grid-cols-2 gap-3">
-                                <div>
-                                    <label className="block text-xs font-bold text-gray-700 uppercase mb-1">Floor Number *</label>
-                                    <input
-                                        type="number"
-                                        required
-                                        placeholder="0, 1, 2..."
-                                        value={floorFormData.floorNumber}
-                                        onChange={(e) => setFloorFormData({ ...floorFormData, floorNumber: e.target.value })}
-                                        className="w-full p-2.5 border border-gray-300 rounded-xl text-sm focus:ring-2 focus:ring-primary focus:outline-none"
-                                    />
-                                </div>
-                                <div>
-                                    <label className="block text-xs font-bold text-gray-700 uppercase mb-1">Floor Name *</label>
-                                    <input
-                                        type="text"
-                                        required
-                                        placeholder="e.g. Ground Floor, Floor 1"
-                                        value={floorFormData.floorName}
-                                        onChange={(e) => setFloorFormData({ ...floorFormData, floorName: e.target.value })}
-                                        className="w-full p-2.5 border border-gray-300 rounded-xl text-sm focus:ring-2 focus:ring-primary focus:outline-none"
-                                    />
-                                </div>
-                            </div>
-                            <div>
-                                <label className="block text-xs font-bold text-gray-700 uppercase mb-1">Status</label>
-                                <select
-                                    value={floorFormData.status}
-                                    onChange={(e) => setFloorFormData({ ...floorFormData, status: e.target.value })}
-                                    className="w-full p-2.5 border border-gray-300 rounded-xl text-sm bg-white focus:ring-2 focus:ring-primary focus:outline-none"
-                                >
-                                    {STATUS_OPTIONS.map(s => <option key={s} value={s}>{s}</option>)}
-                                </select>
-                            </div>
-
-                            <div className="flex justify-end gap-2 pt-3 border-t border-gray-100">
-                                <button
-                                    type="button"
-                                    onClick={() => setShowFloorModal(false)}
-                                    className="px-4 py-2 text-gray-600 hover:bg-gray-100 rounded-xl text-sm font-semibold"
-                                >
-                                    Cancel
-                                </button>
-                                <button
-                                    type="submit"
-                                    className="px-5 py-2 bg-primary text-white font-bold rounded-xl text-sm shadow hover:bg-blue-700"
-                                >
-                                    Save Floor
-                                </button>
-                            </div>
-                        </form>
+            <AdminModal
+                isOpen={showFloorModal}
+                onClose={() => setShowFloorModal(false)}
+                title={editingFloor ? 'Edit Floor' : 'Create Floor'}
+                subtitle="Facility vertical division and spatial grouping"
+                category="Campus Facilities"
+                icon={<FaLayerGroup />}
+                size="md"
+            >
+                <form onSubmit={handleSaveFloor} className="space-y-4">
+                    <div>
+                        <label className="block text-xs font-bold text-gray-700 uppercase mb-1">Building *</label>
+                        <select
+                            disabled={!!editingFloor}
+                            value={floorFormData.building}
+                            onChange={(e) => setFloorFormData({ ...floorFormData, building: e.target.value })}
+                            required
+                            className="w-full p-2.5 border border-gray-300 rounded-xl text-xs font-bold bg-white focus:ring-2 focus:ring-blue-500 outline-none disabled:bg-gray-100"
+                        >
+                            {buildings.map(b => <option key={b._id} value={b._id}>{b.name} ({b.code})</option>)}
+                        </select>
                     </div>
-                </div>
-            )}
+                    <div className="grid grid-cols-2 gap-3">
+                        <div>
+                            <label className="block text-xs font-bold text-gray-700 uppercase mb-1">Floor Number *</label>
+                            <input
+                                type="number"
+                                required
+                                placeholder="0, 1, 2..."
+                                value={floorFormData.floorNumber}
+                                onChange={(e) => setFloorFormData({ ...floorFormData, floorNumber: e.target.value })}
+                                className="w-full p-2.5 border border-gray-300 rounded-xl text-xs font-medium focus:ring-2 focus:ring-blue-500 outline-none"
+                            />
+                        </div>
+                        <div>
+                            <label className="block text-xs font-bold text-gray-700 uppercase mb-1">Floor Name *</label>
+                            <input
+                                type="text"
+                                required
+                                placeholder="e.g. Ground Floor, Floor 1"
+                                value={floorFormData.floorName}
+                                onChange={(e) => setFloorFormData({ ...floorFormData, floorName: e.target.value })}
+                                className="w-full p-2.5 border border-gray-300 rounded-xl text-xs font-medium focus:ring-2 focus:ring-blue-500 outline-none"
+                            />
+                        </div>
+                    </div>
+                    <div>
+                        <label className="block text-xs font-bold text-gray-700 uppercase mb-1">Status</label>
+                        <select
+                            value={floorFormData.status}
+                            onChange={(e) => setFloorFormData({ ...floorFormData, status: e.target.value })}
+                            className="w-full p-2.5 border border-gray-300 rounded-xl text-xs font-bold bg-white focus:ring-2 focus:ring-blue-500 outline-none"
+                        >
+                            {STATUS_OPTIONS.map(s => <option key={s} value={s}>{s}</option>)}
+                        </select>
+                    </div>
+
+                    <div className="flex justify-end gap-2 pt-3 border-t border-gray-100">
+                        <button
+                            type="button"
+                            onClick={() => setShowFloorModal(false)}
+                            className="px-4 py-2 text-gray-600 hover:bg-gray-100 rounded-xl text-xs font-bold transition"
+                        >
+                            Cancel
+                        </button>
+                        <button
+                            type="submit"
+                            className="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl text-xs shadow-sm transition"
+                        >
+                            Save Floor
+                        </button>
+                    </div>
+                </form>
+            </AdminModal>
 
             {/* ── MODAL: ADD / EDIT ROOM ──────────────────────────────── */}
-            {showRoomModal && (
-                <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
-                    <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-xl space-y-4 max-h-[90vh] overflow-y-auto">
-                        <h2 className="text-xl font-black text-gray-900">
-                            {editingRoom ? 'Edit Room' : 'Add New Room'}
-                        </h2>
-                        <form onSubmit={handleSaveRoom} className="space-y-4">
-                            <div className="grid grid-cols-2 gap-3">
-                                <div>
-                                    <label className="block text-xs font-bold text-gray-700 uppercase mb-1">Building *</label>
-                                    <select
-                                        value={roomFormData.building}
-                                        onChange={(e) => {
-                                            const bId = e.target.value;
-                                            const matchFloors = floors.filter(fl => String(fl.building?._id || fl.building) === String(bId));
-                                            setRoomFormData({
-                                                ...roomFormData,
-                                                building: bId,
-                                                floor: matchFloors[0]?._id || ''
-                                            });
-                                        }}
-                                        required
-                                        className="w-full p-2.5 border border-gray-300 rounded-xl text-sm bg-white focus:ring-2 focus:ring-primary focus:outline-none"
-                                    >
-                                        {buildings.map(b => <option key={b._id} value={b._id}>{b.name} ({b.code})</option>)}
-                                    </select>
-                                </div>
-                                <div>
-                                    <label className="block text-xs font-bold text-gray-700 uppercase mb-1">Floor *</label>
-                                    <select
-                                        value={roomFormData.floor}
-                                        onChange={(e) => setRoomFormData({ ...roomFormData, floor: e.target.value })}
-                                        required
-                                        className="w-full p-2.5 border border-gray-300 rounded-xl text-sm bg-white focus:ring-2 focus:ring-primary focus:outline-none"
-                                    >
-                                        {availableFloorsForSelectedBuilding.map(fl => (
-                                            <option key={fl._id} value={fl._id}>{fl.floorName} (Floor {fl.floorNumber})</option>
-                                        ))}
-                                    </select>
-                                </div>
-                            </div>
-
-                            <div className="grid grid-cols-2 gap-3">
-                                <div>
-                                    <label className="block text-xs font-bold text-gray-700 uppercase mb-1">Room Code / No *</label>
-                                    <input
-                                        type="text"
-                                        required
-                                        placeholder="e.g. D-404, CSE-LAB-01"
-                                        value={roomFormData.roomNumber}
-                                        onChange={(e) => setRoomFormData({ ...roomFormData, roomNumber: e.target.value })}
-                                        className="w-full p-2.5 border border-gray-300 rounded-xl text-sm font-mono uppercase focus:ring-2 focus:ring-primary focus:outline-none"
-                                    />
-                                </div>
-                                <div>
-                                    <label className="block text-xs font-bold text-gray-700 uppercase mb-1">Room Type *</label>
-                                    <select
-                                        value={roomFormData.roomType}
-                                        onChange={(e) => setRoomFormData({ ...roomFormData, roomType: e.target.value })}
-                                        className="w-full p-2.5 border border-gray-300 rounded-xl text-sm bg-white focus:ring-2 focus:ring-primary focus:outline-none"
-                                    >
-                                        {ROOM_TYPES.map(t => <option key={t} value={t}>{t}</option>)}
-                                    </select>
-                                </div>
-                            </div>
-
-                            <div className="grid grid-cols-2 gap-3">
-                                <div>
-                                    <label className="block text-xs font-bold text-gray-700 uppercase mb-1">Capacity (Seats) *</label>
-                                    <input
-                                        type="number"
-                                        min="1"
-                                        max="500"
-                                        required
-                                        value={roomFormData.capacity}
-                                        onChange={(e) => setRoomFormData({ ...roomFormData, capacity: e.target.value })}
-                                        className="w-full p-2.5 border border-gray-300 rounded-xl text-sm focus:ring-2 focus:ring-primary focus:outline-none"
-                                    />
-                                </div>
-                                <div>
-                                    <label className="block text-xs font-bold text-gray-700 uppercase mb-1">Status</label>
-                                    <select
-                                        value={roomFormData.status}
-                                        onChange={(e) => setRoomFormData({ ...roomFormData, status: e.target.value })}
-                                        className="w-full p-2.5 border border-gray-300 rounded-xl text-sm bg-white focus:ring-2 focus:ring-primary focus:outline-none"
-                                    >
-                                        {STATUS_OPTIONS.map(s => <option key={s} value={s}>{s}</option>)}
-                                    </select>
-                                </div>
-                            </div>
-
-                            <div>
-                                <label className="block text-xs font-bold text-gray-700 uppercase mb-1">Department / Metadata</label>
-                                <input
-                                    type="text"
-                                    placeholder="Optional designated dept or shared usage"
-                                    value={roomFormData.department}
-                                    onChange={(e) => setRoomFormData({ ...roomFormData, department: e.target.value })}
-                                    className="w-full p-2.5 border border-gray-300 rounded-xl text-sm focus:ring-2 focus:ring-primary focus:outline-none"
-                                />
-                            </div>
-
-                            <div>
-                                <label className="block text-xs font-bold text-gray-700 uppercase mb-1">Facilities / Equipment (comma separated)</label>
-                                <input
-                                    type="text"
-                                    placeholder="e.g. Projector, AC, Smart Board, Audio System"
-                                    value={roomFormData.facilities}
-                                    onChange={(e) => setRoomFormData({ ...roomFormData, facilities: e.target.value })}
-                                    className="w-full p-2.5 border border-gray-300 rounded-xl text-sm focus:ring-2 focus:ring-primary focus:outline-none"
-                                />
-                            </div>
-
-                            <div className="flex justify-end gap-2 pt-3 border-t border-gray-100">
-                                <button
-                                    type="button"
-                                    onClick={() => setShowRoomModal(false)}
-                                    className="px-4 py-2 text-gray-600 hover:bg-gray-100 rounded-xl text-sm font-semibold"
-                                >
-                                    Cancel
-                                </button>
-                                <button
-                                    type="submit"
-                                    className="px-5 py-2 bg-primary text-white font-bold rounded-xl text-sm shadow hover:bg-blue-700"
-                                >
-                                    Save Room
-                                </button>
-                            </div>
-                        </form>
+            <AdminModal
+                isOpen={showRoomModal}
+                onClose={() => setShowRoomModal(false)}
+                title={editingRoom ? 'Edit Room' : 'Create Room'}
+                subtitle="Room code, capacity, equipment and departmental assignment"
+                category="Campus Facilities"
+                icon={<FaDoorOpen />}
+                size="lg"
+            >
+                <form onSubmit={handleSaveRoom} className="space-y-4">
+                    <div className="grid grid-cols-2 gap-3">
+                        <div>
+                            <label className="block text-xs font-bold text-gray-700 uppercase mb-1">Building *</label>
+                            <select
+                                value={roomFormData.building}
+                                onChange={(e) => {
+                                    const bId = e.target.value;
+                                    const matchFloors = floors.filter(fl => String(fl.building?._id || fl.building) === String(bId));
+                                    setRoomFormData({
+                                        ...roomFormData,
+                                        building: bId,
+                                        floor: matchFloors[0]?._id || ''
+                                    });
+                                }}
+                                required
+                                className="w-full p-2.5 border border-gray-300 rounded-xl text-xs font-bold bg-white focus:ring-2 focus:ring-blue-500 outline-none"
+                            >
+                                {buildings.map(b => <option key={b._id} value={b._id}>{b.name} ({b.code})</option>)}
+                            </select>
+                        </div>
+                        <div>
+                            <label className="block text-xs font-bold text-gray-700 uppercase mb-1">Floor *</label>
+                            <select
+                                value={roomFormData.floor}
+                                onChange={(e) => setRoomFormData({ ...roomFormData, floor: e.target.value })}
+                                required
+                                className="w-full p-2.5 border border-gray-300 rounded-xl text-xs font-bold bg-white focus:ring-2 focus:ring-blue-500 outline-none"
+                            >
+                                {availableFloorsForSelectedBuilding.map(fl => (
+                                    <option key={fl._id} value={fl._id}>{fl.floorName} (Floor {fl.floorNumber})</option>
+                                ))}
+                            </select>
+                        </div>
                     </div>
-                </div>
+
+                    <div className="grid grid-cols-2 gap-3">
+                        <div>
+                            <label className="block text-xs font-bold text-gray-700 uppercase mb-1">Room Code / No *</label>
+                            <input
+                                type="text"
+                                required
+                                placeholder="e.g. D-404, CSE-LAB-01"
+                                value={roomFormData.roomNumber}
+                                onChange={(e) => setRoomFormData({ ...roomFormData, roomNumber: e.target.value })}
+                                className="w-full p-2.5 border border-gray-300 rounded-xl text-xs font-mono uppercase focus:ring-2 focus:ring-blue-500 outline-none font-bold"
+                            />
+                        </div>
+                        <div>
+                            <label className="block text-xs font-bold text-gray-700 uppercase mb-1">Room Type *</label>
+                            <select
+                                value={roomFormData.roomType}
+                                onChange={(e) => setRoomFormData({ ...roomFormData, roomType: e.target.value })}
+                                className="w-full p-2.5 border border-gray-300 rounded-xl text-xs font-bold bg-white focus:ring-2 focus:ring-blue-500 outline-none"
+                            >
+                                {ROOM_TYPES.map(t => <option key={t} value={t}>{t}</option>)}
+                            </select>
+                        </div>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-3">
+                        <div>
+                            <label className="block text-xs font-bold text-gray-700 uppercase mb-1">Capacity (Seats) *</label>
+                            <input
+                                type="number"
+                                min="1"
+                                max="500"
+                                required
+                                value={roomFormData.capacity}
+                                onChange={(e) => setRoomFormData({ ...roomFormData, capacity: e.target.value })}
+                                className="w-full p-2.5 border border-gray-300 rounded-xl text-xs font-medium focus:ring-2 focus:ring-blue-500 outline-none"
+                            />
+                        </div>
+                        <div>
+                            <label className="block text-xs font-bold text-gray-700 uppercase mb-1">Status</label>
+                            <select
+                                value={roomFormData.status}
+                                onChange={(e) => setRoomFormData({ ...roomFormData, status: e.target.value })}
+                                className="w-full p-2.5 border border-gray-300 rounded-xl text-xs font-bold bg-white focus:ring-2 focus:ring-blue-500 outline-none"
+                            >
+                                {STATUS_OPTIONS.map(s => <option key={s} value={s}>{s}</option>)}
+                            </select>
+                        </div>
+                    </div>
+
+                    <div>
+                        <label className="block text-xs font-bold text-gray-700 uppercase mb-1">Department / Usage</label>
+                        <input
+                            type="text"
+                            placeholder="Optional designated department or shared usage"
+                            value={roomFormData.department}
+                            onChange={(e) => setRoomFormData({ ...roomFormData, department: e.target.value })}
+                            className="w-full p-2.5 border border-gray-300 rounded-xl text-xs font-medium focus:ring-2 focus:ring-blue-500 outline-none"
+                        />
+                    </div>
+
+                    <div>
+                        <label className="block text-xs font-bold text-gray-700 uppercase mb-1">Facilities / Equipment (comma separated)</label>
+                        <input
+                            type="text"
+                            placeholder="e.g. Projector, AC, Smart Board, Audio System"
+                            value={roomFormData.facilities}
+                            onChange={(e) => setRoomFormData({ ...roomFormData, facilities: e.target.value })}
+                            className="w-full p-2.5 border border-gray-300 rounded-xl text-xs font-medium focus:ring-2 focus:ring-blue-500 outline-none"
+                        />
+                    </div>
+
+                    <div className="flex justify-end gap-2 pt-3 border-t border-gray-100">
+                        <button
+                            type="button"
+                            onClick={() => setShowRoomModal(false)}
+                            className="px-4 py-2 text-gray-600 hover:bg-gray-100 rounded-xl text-xs font-bold transition"
+                        >
+                            Cancel
+                        </button>
+                        <button
+                            type="submit"
+                            className="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl text-xs shadow-sm transition"
+                        >
+                            Save Room
+                        </button>
+                    </div>
+                </form>
+            </AdminModal>
+
+            {/* ── HIERARCHICAL STRUCTURE MODALS ────────────────────── */}
+            <CampusStructureModal
+                isOpen={structureModalOpen}
+                mode={structureModalMode}
+                buildingId={structureModalBuildingId}
+                onClose={() => setStructureModalOpen(false)}
+                onSuccess={loadAll}
+            />
+
+            {deleteStructureModalOpen && (
+                <CampusStructureDeleteModal
+                    building={buildingToDeleteStructure}
+                    onClose={() => {
+                        setDeleteStructureModalOpen(false);
+                        setBuildingToDeleteStructure(null);
+                    }}
+                    onSuccess={loadAll}
+                />
             )}
         </div>
     );

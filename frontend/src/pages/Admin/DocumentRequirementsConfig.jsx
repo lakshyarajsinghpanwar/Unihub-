@@ -3,6 +3,7 @@ import axios from 'axios';
 import { toast, ToastContainer } from 'react-toastify';
 import 'react-toastify/dist/ReactToastify.css';
 import { FaPlus, FaTrash, FaEdit, FaSlidersH, FaCheckCircle, FaTimesCircle } from 'react-icons/fa';
+import AdminPageHeader from '../../components/Admin/AdminPageHeader';
 
 const DocumentRequirementsConfig = () => {
     const [requirements, setRequirements] = useState([]);
@@ -115,22 +116,20 @@ const DocumentRequirementsConfig = () => {
             <ToastContainer />
 
             {/* Header */}
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-6">
-                <div>
-                    <h1 className="text-2xl md:text-3xl font-extrabold text-gray-900 flex items-center gap-3">
-                        <span>⚙️</span> Institutional Document Requirements Configuration
-                    </h1>
-                    <p className="text-gray-500 text-sm mt-1">
-                        Configure institutional document checklist templates, verifier role assignments, and correction window policies.
-                    </p>
-                </div>
-                <button
-                    onClick={() => handleOpenModal()}
-                    className="px-4 py-2.5 bg-primary hover:bg-primary-dark text-white rounded-xl text-xs font-bold flex items-center gap-2 shadow-sm transition"
-                >
-                    <FaPlus /> Add Document Requirement
-                </button>
-            </div>
+            <AdminPageHeader
+                category="COMPLIANCE POLICIES"
+                title="Document Requirements Configuration"
+                subtitle="Configure institutional document checklist templates, verifier role assignments, and correction window policies."
+                actions={
+                    <button
+                        onClick={() => handleOpenModal()}
+                        className="inline-flex items-center gap-2 px-4 py-2 bg-primary hover:bg-blue-700 text-white text-xs font-semibold rounded-xl shadow-xs transition"
+                    >
+                        <FaPlus size={11} />
+                        <span>Add Document Requirement</span>
+                    </button>
+                }
+            />
 
             {/* Table */}
             <div className="bg-white rounded-2xl shadow-sm border border-gray-200 overflow-hidden">

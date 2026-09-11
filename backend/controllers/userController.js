@@ -1,14 +1,162 @@
 const User = require('../models/User');
 const Department = require('../models/Department');
+const SystemConfig = require('../models/SystemConfig');
+const UserAuditLog = require('../models/UserAuditLog');
 const { normalizeDepartmentName } = require('../utils/departmentUtils');
 const { getPermissionsForAdminRole } = require('../config/adminPermissions');
 
+// Dereference-safe regex builder (escapes user input used inside RegExp)
+const escapeRegExp = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+// References that make a hard-delete unsafe. Deleting a user who has any of
+// these would orphan critical institutional/historical records.
+const USER_DEPENDENCY_CHECKS = [
+    { model: 'AcademicRecord', field: 'student', label: 'academic records' },
+    { model: 'Attendance', field: 'records.student', label: 'attendance records' },
+    { model: 'Result', field: 'student', label: 'results' },
+    { model: 'Registration', field: 'student', label: 'registrations' },
+    { model: 'StudentFee', field: 'student', label: 'fee records' },
+    { model: 'FeeTransaction', field: 'student', label: 'fee transactions' },
+    { model: 'FeeAlert', field: 'student', label: 'fee alerts' },
+    { model: 'Complaint', field: 'student', label: 'complaints' },
+    { model: 'HostelAllocation', field: 'student', label: 'hostel allocations' },
+    { model: 'HostelLeave', field: 'student', label: 'hostel leave records' },
+    { model: 'ExamSeating', field: 'student', label: 'exam seating' },
+    { model: 'LibraryLoan', field: 'user', label: 'library loans' },
+    { model: 'LibraryMember', field: 'user', label: 'library membership' },
+    { model: 'LibraryFine', field: 'user', label: 'library fines' },
+    { model: 'DocumentVerification', field: 'owner', label: 'document verification records' },
+    { model: 'Notification', field: 'targetUser', label: 'notifications' },
+    { model: 'LeaveRequest', field: 'staff', label: 'leave requests' },
+    { model: 'CourseAllocation', field: 'faculty', label: 'course allocations' },
+    { model: 'Timetable', field: 'teachingStaff', label: 'timetable schedules' },
+    { model: 'PlacementApplication', field: 'student', label: 'placement applications' },
+    { model: 'PlacementOffer', field: 'student', label: 'placement offers' },
+    { model: 'PlacementResume', field: 'student', label: 'placement resumes' },
+    { model: 'ProfileRequest', field: 'user', label: 'profile requests' },
+    { model: 'TransportRegistration', field: 'user', label: 'transport registrations' },
+    { model: 'GateLog', field: 'user', label: 'gate logs' },
+    { model: 'VisitorLog', field: 'user', label: 'visitor logs' },
+    { model: 'LocationReport', field: 'user', label: 'location reports' }
+];
+
+const findUserDependencies = async (userId) => {
+    const found = [];
+    for (const dep of USER_DEPENDENCY_CHECKS) {
+        try {
+            const Model = require(`../models/${dep.model}`);
+            const condition = {};
+            condition[dep.field] = userId;
+            if (await Model.countDocuments(condition)) {
+                found.push(dep.label);
+            }
+        } catch (err) {
+            // Model or field unavailable — skip rather than blocking deletion.
+        }
+    }
+    return found;
+};
+
 // @desc    Get all users
 // @route   GET /api/users
-// @access  Private/Admin
+// @access  Private/Admin/Staff
+// Supports server-side filtering: ?search=&role=&position=&department=&status=&limit=
 const getUsers = async (req, res) => {
-    const users = await User.find({}).select('-password');
+    const { search, role, position, department, status, limit } = req.query;
+
+    const filter = {};
+
+    if (role) {
+        filter.role = role;
+    }
+
+    // Each dimension is an OR-across-the-alternative-fields group; dimensions
+    // must logically AND with one another.
+    const andGroups = [];
+
+    if (position) {
+        andGroups.push({
+            $or: [
+                { facultyPosition: position },
+                { staffPosition: position },
+                { adminRole: position }
+            ]
+        });
+    }
+
+    if (department) {
+        const deptRe = new RegExp(`^${escapeRegExp(department)}$`, 'i');
+        andGroups.push({
+            $or: [
+                { department: deptRe },
+                { staffDepartment: deptRe },
+                { adminDepartment: deptRe }
+            ]
+        });
+    }
+
+    if (search) {
+        const searchRe = new RegExp(escapeRegExp(search), 'i');
+        andGroups.push({
+            $or: [
+                { name: searchRe },
+                { email: searchRe },
+                { enrollmentNo: searchRe },
+                { staffId: searchRe }
+            ]
+        });
+    }
+
+    if (status) {
+        andGroups.push({
+            $or: [
+                { studentStatus: status },
+                { workStatus: status },
+                { adminWorkStatus: status }
+            ]
+        });
+    }
+
+    if (andGroups.length) {
+        filter.$and = andGroups;
+    }
+
+    let query = User.find(filter).select('-password');
+
+    const maxResults = limit && limit !== 'all' ? Math.min(Number(limit) || 500, 1000) : null;
+    if (maxResults) {
+        query = query.limit(maxResults);
+    }
+
+    const users = await query.sort({ role: 1, name: 1 });
     res.json(users);
+};
+
+// @desc    Authoritative user population counts
+// @route   GET /api/users/counts
+// @access  Private/Admin/Staff
+const getUserSummaryCounts = async (req, res) => {
+    const [total, students, teachingStaff, nonTeachingStaff, admins] = await Promise.all([
+        User.countDocuments({}),
+        User.countDocuments({ role: 'student' }),
+        User.countDocuments({ role: 'faculty' }),
+        User.countDocuments({ role: 'staff' }),
+        User.countDocuments({ role: 'admin' })
+    ]);
+
+    res.json({
+        total,
+        students,
+        teachingStaff,
+        nonTeachingStaff,
+        admins,
+        byRole: {
+            student: students,
+            faculty: teachingStaff,
+            staff: nonTeachingStaff,
+            admin: admins
+        }
+    });
 };
 
 // @desc    Get single user
@@ -27,6 +175,9 @@ const getUserById = async (req, res) => {
 // @desc    Delete user
 // @route   DELETE /api/users/:id
 // @access  Private/Admin
+// Serves as a soft-guard: admins cannot hard-delete a user that owns critical
+// historical records (academic, fees, attendance, hostel, library, etc.).
+// Those accounts should be retained/deactivated instead of hard-deleted.
 const deleteUser = async (req, res) => {
     const user = await User.findById(req.params.id);
 
@@ -35,6 +186,22 @@ const deleteUser = async (req, res) => {
         if (req.user?.adminRole === 'Department Admin') {
             return res.status(403).json({ message: 'Access denied: Department Admins do not have deletion authority.' });
         }
+
+        // Do not allow an admin to remove their own account.
+        if (req.user && user._id.equals(req.user._id)) {
+            return res.status(400).json({ message: 'You cannot delete your own account.' });
+        }
+
+        const dependencies = await findUserDependencies(user._id);
+        if (dependencies.length) {
+            const shortList = dependencies.slice(0, 6).join(', ');
+            const more = dependencies.length > 6 ? ` and ${dependencies.length - 6} more reference(s)` : '';
+            return res.status(409).json({
+                message: `Cannot delete '${user.name}' — this account has associated records (${shortList}${more}). ` +
+                    'Deactivate or retain the account instead; hard-deletion would corrupt historical data.'
+            });
+        }
+
         await User.deleteOne({ _id: user._id });
         res.json({ message: 'User removed' });
     } else {
@@ -81,61 +248,158 @@ const updateUser = async (req, res) => {
             }
         }
 
+        // Track changed fields for Audit Log
+        const changedFields = [];
+        const trackChange = (field, oldVal, newVal) => {
+            if (newVal !== undefined && newVal !== null && String(oldVal || '') !== String(newVal || '')) {
+                changedFields.push({ field, oldValue: oldVal, newValue: newVal });
+            }
+        };
+
         // Basic Info
-        user.name = req.body.name || user.name;
-        user.email = req.body.email || user.email;
-        user.personalEmail = req.body.personalEmail || user.personalEmail;
-        user.role = req.body.role || user.role;
-        user.phoneNumber = req.body.phoneNumber || user.phoneNumber;
-        user.dob = req.body.dob || user.dob;
-        user.gender = req.body.gender || user.gender;
-        user.bloodGroup = req.body.bloodGroup || user.bloodGroup;
+        if (req.body.name !== undefined) { trackChange('name', user.name, req.body.name); user.name = req.body.name; }
+        if (req.body.personalEmail !== undefined) { trackChange('personalEmail', user.personalEmail, req.body.personalEmail); user.personalEmail = req.body.personalEmail; }
+        if (req.body.phoneNumber !== undefined) { trackChange('phoneNumber', user.phoneNumber, req.body.phoneNumber); user.phoneNumber = req.body.phoneNumber; }
+        if (req.body.alternatePhone !== undefined) { trackChange('alternatePhone', user.alternatePhone, req.body.alternatePhone); user.alternatePhone = req.body.alternatePhone; }
+        if (req.body.dob !== undefined) { trackChange('dob', user.dob, req.body.dob); user.dob = req.body.dob; }
+        if (req.body.gender !== undefined) { trackChange('gender', user.gender, req.body.gender); user.gender = req.body.gender; }
+        if (req.body.bloodGroup !== undefined) { trackChange('bloodGroup', user.bloodGroup, req.body.bloodGroup); user.bloodGroup = req.body.bloodGroup; }
+        if (req.body.maritalStatus !== undefined) { trackChange('maritalStatus', user.maritalStatus, req.body.maritalStatus); user.maritalStatus = req.body.maritalStatus; }
+        if (req.body.idType !== undefined) { trackChange('idType', user.idType, req.body.idType); user.idType = req.body.idType; }
+        if (req.body.idNumber !== undefined) { trackChange('idNumber', user.idNumber, req.body.idNumber); user.idNumber = req.body.idNumber; user.nationalId = req.body.idNumber; }
+        if (req.body.nationalId !== undefined && !req.body.idNumber) { trackChange('nationalId', user.nationalId, req.body.nationalId); user.nationalId = req.body.nationalId; user.idNumber = req.body.nationalId; }
+        if (req.body.verificationStatus !== undefined) { trackChange('verificationStatus', user.verificationStatus, req.body.verificationStatus); user.verificationStatus = req.body.verificationStatus; }
 
         // Address
-        user.currentAddress = req.body.currentAddress || user.currentAddress;
-        user.permanentAddress = req.body.permanentAddress || user.permanentAddress;
-        user.city = req.body.city || user.city;
-        user.state = req.body.state || user.state;
-        user.pincode = req.body.pincode || user.pincode;
+        if (req.body.currentAddress !== undefined) { trackChange('currentAddress', user.currentAddress, req.body.currentAddress); user.currentAddress = req.body.currentAddress; }
+        if (req.body.permanentAddress !== undefined) { trackChange('permanentAddress', user.permanentAddress, req.body.permanentAddress); user.permanentAddress = req.body.permanentAddress; }
+        if (req.body.city !== undefined) { trackChange('city', user.city, req.body.city); user.city = req.body.city; }
+        if (req.body.state !== undefined) { trackChange('state', user.state, req.body.state); user.state = req.body.state; }
+        if (req.body.pincode !== undefined) { trackChange('pincode', user.pincode, req.body.pincode); user.pincode = req.body.pincode; }
 
         // Role-specific field updates
         if (user.role === 'student') {
-            user.enrollmentNo = req.body.enrollmentNo || user.enrollmentNo;
-            user.department = req.body.department ? normalizeDepartmentName(req.body.department) : user.department;
-            user.course = req.body.course || user.course;
-            user.programs = req.body.programs || user.programs;
-            user.semester = req.body.semester || user.semester;
-            user.year = req.body.year || user.year;
-            user.division = req.body.division || user.division;
-            user.fatherName = req.body.fatherName || user.fatherName;
-            user.motherName = req.body.motherName || user.motherName;
-            user.parentPhoneNumber = req.body.parentPhoneNumber || user.parentPhoneNumber;
-            user.emergencyContact = req.body.emergencyContact || user.emergencyContact;
-            user.isHostelite = req.body.isHostelite !== undefined ? req.body.isHostelite : user.isHostelite;
-            user.hostelBlock = req.body.hostelBlock || user.hostelBlock;
-            user.roomNumber = req.body.roomNumber || user.roomNumber;
+            if (req.body.enrollmentNo !== undefined) { trackChange('enrollmentNo', user.enrollmentNo, req.body.enrollmentNo); user.enrollmentNo = req.body.enrollmentNo; }
+            if (req.body.rollNumber !== undefined) { trackChange('rollNumber', user.rollNumber, req.body.rollNumber); user.rollNumber = req.body.rollNumber ? Number(req.body.rollNumber) : undefined; }
+            if (req.body.department !== undefined) {
+                const normDept = normalizeDepartmentName(req.body.department);
+                trackChange('department', user.department, normDept);
+                user.department = normDept;
+            }
+            if (req.body.course !== undefined) { trackChange('course', user.course, req.body.course); user.course = req.body.course; }
+            if (req.body.programs !== undefined) { trackChange('programs', user.programs, req.body.programs); user.programs = req.body.programs; }
+            if (req.body.studentSpecialization !== undefined) { trackChange('studentSpecialization', user.studentSpecialization, req.body.studentSpecialization); user.studentSpecialization = req.body.studentSpecialization; }
+            if (req.body.semester !== undefined) { trackChange('semester', user.semester, req.body.semester); user.semester = req.body.semester ? Number(req.body.semester) : undefined; }
+            if (req.body.year !== undefined) { trackChange('year', user.year, req.body.year); user.year = req.body.year ? Number(req.body.year) : undefined; }
+            if (req.body.division !== undefined) { trackChange('division', user.division, req.body.division); user.division = req.body.division; }
+            if (req.body.admissionType !== undefined) { trackChange('admissionType', user.admissionType, req.body.admissionType); user.admissionType = req.body.admissionType; }
+            if (req.body.admissionYear !== undefined) { trackChange('admissionYear', user.admissionYear, req.body.admissionYear); user.admissionYear = req.body.admissionYear; }
+            if (req.body.studentStatus !== undefined) { trackChange('studentStatus', user.studentStatus, req.body.studentStatus); user.studentStatus = req.body.studentStatus; }
+
+            // Parent & Guardian Details
+            if (req.body.fatherName !== undefined) { trackChange('fatherName', user.fatherName, req.body.fatherName); user.fatherName = req.body.fatherName; }
+            if (req.body.motherName !== undefined) { trackChange('motherName', user.motherName, req.body.motherName); user.motherName = req.body.motherName; }
+            if (req.body.parentPhoneNumber !== undefined) { trackChange('parentPhoneNumber', user.parentPhoneNumber, req.body.parentPhoneNumber); user.parentPhoneNumber = req.body.parentPhoneNumber; }
+            if (req.body.emergencyContact !== undefined) { trackChange('emergencyContact', user.emergencyContact, req.body.emergencyContact); user.emergencyContact = req.body.emergencyContact; }
+
+            // Hostel Details
+            if (req.body.isHostelite !== undefined) {
+                trackChange('isHostelite', user.isHostelite, req.body.isHostelite);
+                user.isHostelite = req.body.isHostelite;
+                if (!req.body.isHostelite) {
+                    user.hostelName = '';
+                    user.hostelBlock = '';
+                    user.hostelFloor = '';
+                    user.roomNumber = '';
+                    user.bedNumber = '';
+                    user.hostelStatus = '';
+                }
+            }
+            if (user.isHostelite) {
+                if (req.body.hostelName !== undefined) { trackChange('hostelName', user.hostelName, req.body.hostelName); user.hostelName = req.body.hostelName; }
+                if (req.body.hostelBlock !== undefined) { trackChange('hostelBlock', user.hostelBlock, req.body.hostelBlock); user.hostelBlock = req.body.hostelBlock; }
+                if (req.body.hostelFloor !== undefined) { trackChange('hostelFloor', user.hostelFloor, req.body.hostelFloor); user.hostelFloor = req.body.hostelFloor; }
+                if (req.body.roomNumber !== undefined) { trackChange('roomNumber', user.roomNumber, req.body.roomNumber); user.roomNumber = req.body.roomNumber; }
+                if (req.body.bedNumber !== undefined) { trackChange('bedNumber', user.bedNumber, req.body.bedNumber); user.bedNumber = req.body.bedNumber; }
+                if (req.body.hostelStatus !== undefined) { trackChange('hostelStatus', user.hostelStatus, req.body.hostelStatus); user.hostelStatus = req.body.hostelStatus; }
+            }
+
+            // Student Academic History (10th / 12th)
+            if (req.body.academicHistory) {
+                user.academicHistory = {
+                    ...user.academicHistory,
+                    ...req.body.academicHistory
+                };
+            }
         } else if (user.role === 'faculty') {
-            user.department = req.body.department ? normalizeDepartmentName(req.body.department) : user.department;
-            user.course = req.body.course || user.course;
-            user.divisions = req.body.divisions || user.divisions;
-            user.facultyPosition = req.body.facultyPosition || user.facultyPosition;
-            user.subjects = req.body.subjects || user.subjects;
-            user.qualification = req.body.qualification || user.qualification;
-            user.experience = req.body.experience || user.experience;
-            user.specialization = req.body.specialization || user.specialization;
-            user.joiningDate = req.body.joiningDate || user.joiningDate;
+            if (req.body.staffId !== undefined) { trackChange('staffId', user.staffId, req.body.staffId); user.staffId = req.body.staffId; }
+            if (req.body.department !== undefined) {
+                const normDept = normalizeDepartmentName(req.body.department);
+                trackChange('department', user.department, normDept);
+                user.department = normDept;
+            }
+            if (req.body.course !== undefined) { trackChange('course', user.course, req.body.course); user.course = req.body.course; }
+            if (req.body.divisions !== undefined) { trackChange('divisions', JSON.stringify(user.divisions), JSON.stringify(req.body.divisions)); user.divisions = req.body.divisions; }
+            if (req.body.facultyPosition !== undefined) { trackChange('facultyPosition', user.facultyPosition, req.body.facultyPosition); user.facultyPosition = req.body.facultyPosition; }
+            if (req.body.subjects !== undefined) { trackChange('subjects', JSON.stringify(user.subjects), JSON.stringify(req.body.subjects)); user.subjects = req.body.subjects; }
+            if (req.body.qualification !== undefined) { trackChange('qualification', user.qualification, req.body.qualification); user.qualification = req.body.qualification; }
+            if (req.body.experience !== undefined) { trackChange('experience', user.experience, req.body.experience); user.experience = req.body.experience; }
+            if (req.body.specialization !== undefined) { trackChange('specialization', user.specialization, req.body.specialization); user.specialization = req.body.specialization; }
+            if (req.body.areaOfExpertise !== undefined) { trackChange('areaOfExpertise', user.areaOfExpertise, req.body.areaOfExpertise); user.areaOfExpertise = req.body.areaOfExpertise; }
+            if (req.body.researchArea !== undefined) { trackChange('researchArea', user.researchArea, req.body.researchArea); user.researchArea = req.body.researchArea; }
+            if (req.body.publications !== undefined) { trackChange('publications', user.publications, req.body.publications); user.publications = req.body.publications; }
+            if (req.body.assignedYear !== undefined) { trackChange('assignedYear', user.assignedYear, req.body.assignedYear); user.assignedYear = req.body.assignedYear ? Number(req.body.assignedYear) : undefined; }
+            if (req.body.assignedSemester !== undefined) { trackChange('assignedSemester', user.assignedSemester, req.body.assignedSemester); user.assignedSemester = req.body.assignedSemester ? Number(req.body.assignedSemester) : undefined; }
+            if (req.body.joiningDate !== undefined) { trackChange('joiningDate', user.joiningDate, req.body.joiningDate); user.joiningDate = req.body.joiningDate; }
+            if (req.body.employmentType !== undefined) { trackChange('employmentType', user.employmentType, req.body.employmentType); user.employmentType = req.body.employmentType; }
+            if (req.body.workStatus !== undefined) { trackChange('workStatus', user.workStatus, req.body.workStatus); user.workStatus = req.body.workStatus; }
+            if (req.body.officeRoomNumber !== undefined) { trackChange('officeRoomNumber', user.officeRoomNumber, req.body.officeRoomNumber); user.officeRoomNumber = req.body.officeRoomNumber; }
+            if (req.body.shiftTiming !== undefined) { trackChange('shiftTiming', user.shiftTiming, req.body.shiftTiming); user.shiftTiming = req.body.shiftTiming; }
         } else if (user.role === 'staff') {
-            user.staffPosition = req.body.staffPosition || user.staffPosition;
-            user.staffDepartment = req.body.staffDepartment || user.staffDepartment;
-            user.staffType = req.body.staffType || user.staffType;
-            user.joiningDate = req.body.joiningDate || user.joiningDate;
+            if (req.body.staffId !== undefined) { trackChange('staffId', user.staffId, req.body.staffId); user.staffId = req.body.staffId; }
+            if (req.body.staffPosition !== undefined) { trackChange('staffPosition', user.staffPosition, req.body.staffPosition); user.staffPosition = req.body.staffPosition; }
+            if (req.body.staffDepartment !== undefined) {
+                const normDept = normalizeDepartmentName(req.body.staffDepartment);
+                trackChange('staffDepartment', user.staffDepartment, normDept);
+                user.staffDepartment = normDept;
+            }
+            if (req.body.staffType !== undefined) { trackChange('staffType', user.staffType, req.body.staffType); user.staffType = req.body.staffType; }
+            if (req.body.employmentType !== undefined) { trackChange('employmentType', user.employmentType, req.body.employmentType); user.employmentType = req.body.employmentType; }
+            if (req.body.workStatus !== undefined) { trackChange('workStatus', user.workStatus, req.body.workStatus); user.workStatus = req.body.workStatus; }
+            if (req.body.officeLocation !== undefined) { trackChange('officeLocation', user.officeLocation, req.body.officeLocation); user.officeLocation = req.body.officeLocation; }
+            if (req.body.shiftTiming !== undefined) { trackChange('shiftTiming', user.shiftTiming, req.body.shiftTiming); user.shiftTiming = req.body.shiftTiming; }
+            if (req.body.joiningDate !== undefined) { trackChange('joiningDate', user.joiningDate, req.body.joiningDate); user.joiningDate = req.body.joiningDate; }
+
+            // Position-Specific Dynamic Fields
+            const staffPosFields = [
+                'universitySectionAssigned', 'documentAuthorizationLevel', 'academicCalendarManagementAccess', 'studentRecordsManagementAccess', 'degreeCertificateIssuanceAuthority',
+                'examSectionAssigned', 'resultManagementAccess', 'examScheduleManagementAccess', 'questionPaperUploadAuthority', 'examHallAllocationAuthority', 'resultPublicationAuthority',
+                'librarySectionAssigned', 'bookInventoryAccess', 'bookIssueReturnManagementAccess', 'digitalLibraryManagementAccess', 'libraryMembershipManagement',
+                'systemAccessLevel', 'serverManagementAccess', 'databaseManagementAccess', 'networkManagementAccess', 'systemMaintenanceAuthority', 'userAccountManagementAccess',
+                'hostelName', 'hostelBlock', 'hostelFloor', 'roomResponsibilityRange', 'hostelCapacity', 'hostelGender', 'hostelDisciplineManagementAccess',
+                'financialAuthorityLevel', 'budgetManagementAccess', 'feeCollectionManagement', 'scholarshipManagementAccess', 'financialReportAccess',
+                'companyCoordinationAccess', 'placementDatabaseAccess', 'internshipManagementAccess', 'studentPlacementEligibilityManagement', 'companyVisitSchedulingAccess',
+                'fleetManagementAccess', 'routeManagementAccess', 'vehicleAllocationManagement', 'driverAssignmentAccess', 'transportScheduleManagement',
+                'securityZone', 'surveillanceAccess', 'incidentReportingAccess', 'securityStaffManagementAccess', 'emergencyResponseAuthority'
+            ];
+            staffPosFields.forEach(f => {
+                if (req.body[f] !== undefined) {
+                    trackChange(f, user[f], req.body[f]);
+                    user[f] = req.body[f];
+                }
+            });
         } else if (user.role === 'admin') {
-            user.adminRole = req.body.adminRole || user.adminRole;
-            user.adminDepartment = req.body.adminDepartment ? normalizeDepartmentName(req.body.adminDepartment) : user.adminDepartment;
-            user.adminEmploymentLevel = req.body.adminEmploymentLevel || user.adminEmploymentLevel;
-            user.adminWorkStatus = req.body.adminWorkStatus || user.adminWorkStatus;
-            user.adminShiftTiming = req.body.adminShiftTiming || user.adminShiftTiming;
-            user.officeLocation = req.body.officeLocation || user.officeLocation;
+            if (req.body.adminId !== undefined) { trackChange('adminId', user.adminId, req.body.adminId); user.adminId = req.body.adminId; }
+            if (req.body.adminRole !== undefined) { trackChange('adminRole', user.adminRole, req.body.adminRole); user.adminRole = req.body.adminRole; }
+            if (req.body.adminDepartment !== undefined) {
+                const normDept = normalizeDepartmentName(req.body.adminDepartment);
+                trackChange('adminDepartment', user.adminDepartment, normDept);
+                user.adminDepartment = normDept;
+            }
+            if (req.body.adminEmploymentLevel !== undefined) { trackChange('adminEmploymentLevel', user.adminEmploymentLevel, req.body.adminEmploymentLevel); user.adminEmploymentLevel = req.body.adminEmploymentLevel; }
+            if (req.body.adminWorkStatus !== undefined) { trackChange('adminWorkStatus', user.adminWorkStatus, req.body.adminWorkStatus); user.adminWorkStatus = req.body.adminWorkStatus; }
+            if (req.body.adminShiftTiming !== undefined) { trackChange('adminShiftTiming', user.adminShiftTiming, req.body.adminShiftTiming); user.adminShiftTiming = req.body.adminShiftTiming; }
+            if (req.body.officeLocation !== undefined) { trackChange('officeLocation', user.officeLocation, req.body.officeLocation); user.officeLocation = req.body.officeLocation; }
             if (user.adminRole) {
                 user.permissions = getPermissionsForAdminRole(user.adminRole);
             }
@@ -143,25 +407,60 @@ const updateUser = async (req, res) => {
 
         const updatedUser = await user.save();
 
-        res.json({
-            _id: updatedUser._id,
-            name: updatedUser.name,
-            email: updatedUser.email,
-            role: updatedUser.role,
-            // Returning full user object for the frontend to update its state
-            ...updatedUser._doc
-        });
+        // Write Audit Log if any changes were made
+        if (changedFields.length > 0) {
+            try {
+                await UserAuditLog.create({
+                    actor: {
+                        userId: req.user?._id,
+                        name: req.user?.name || 'Administrator',
+                        email: req.user?.email || '',
+                        role: req.user?.role || 'admin',
+                        adminRole: req.user?.adminRole || ''
+                    },
+                    targetUser: {
+                        userId: updatedUser._id,
+                        name: updatedUser.name,
+                        email: updatedUser.email,
+                        role: updatedUser.role
+                    },
+                    action: 'USER_UPDATED',
+                    changedFields,
+                    ipAddress: req.ip || ''
+                });
+            } catch (auditErr) {
+                console.warn('Failed to record UserAuditLog entry:', auditErr.message);
+            }
+        }
+
+        // Return user document with sensitive password field completely removed
+        const cleanUser = updatedUser.toObject ? updatedUser.toObject() : { ...updatedUser._doc };
+        delete cleanUser.password;
+
+        res.json(cleanUser);
     } else {
         res.status(404);
         throw new Error('User not found');
     }
-}
+};
 
 // @desc    Change user password
 // @route   PUT /api/users/change-password
 // @access  Private
 const changePassword = async (req, res) => {
     const { oldPassword, newPassword } = req.body;
+
+    if (!newPassword) {
+        res.status(400);
+        throw new Error('Please provide a new password');
+    }
+
+    const sysConfig = await SystemConfig.findOne({ singleton: 'global' });
+    const minLength = sysConfig?.passwordMinLength || 8;
+    if (newPassword.length < minLength) {
+        res.status(400);
+        throw new Error(`New password must be at least ${minLength} characters long as per security policy`);
+    }
 
     const user = await User.findById(req.user._id);
 
@@ -715,9 +1014,27 @@ const getNonTeachingStaffList = async (req, res) => {
     }
 };
 
+// @desc    Get current authenticated user's complete profile
+// @route   GET /api/users/profile
+// @access  Private (all authenticated roles)
+const getMyProfile = async (req, res) => {
+    try {
+        const user = await User.findById(req.user._id).select('-password');
+        if (!user) {
+            return res.status(404).json({ message: 'User profile not found' });
+        }
+        res.json(user);
+    } catch (error) {
+        console.error('Error fetching own profile:', error);
+        res.status(500).json({ message: 'Server error while fetching profile' });
+    }
+};
+
 module.exports = {
     getUsers,
+    getUserSummaryCounts,
     getUserById,
+    getMyProfile,
     deleteUser,
     updateUser,
     changePassword,

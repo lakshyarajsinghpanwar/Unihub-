@@ -1,25 +1,30 @@
 import { useState, useEffect } from 'react';
 import axios from 'axios';
-import { FaChartBar, FaUserTie, FaSearch, FaChevronRight, FaStar, FaBuilding, FaTimes, FaCommentDots, FaBook, FaUsers } from 'react-icons/fa';
+import {
+    FaChartBar, FaUserTie, FaSearch, FaStar, FaBuilding, FaTimes,
+    FaCommentDots, FaBook, FaUsers, FaSyncAlt, FaLayerGroup
+} from 'react-icons/fa';
 import { toast } from 'react-toastify';
 
 const API = 'http://localhost:5001/api/feedback';
 
 const RatingBar = ({ label, val }) => {
-    const pct = Math.min(100, ((parseFloat(val) || 0) / 5) * 100);
+    const score = parseFloat(val) || 0;
+    const pct = Math.min(100, (score / 5) * 100);
     const color =
         pct >= 90 ? 'bg-emerald-500' :
         pct >= 80 ? 'bg-blue-500' :
-        pct >= 60 ? 'bg-yellow-500' :
-        'bg-red-400';
+        pct >= 60 ? 'bg-amber-500' :
+        'bg-rose-500';
+
     return (
-        <div className="space-y-1.5">
-            <div className="flex justify-between text-xs">
-                <span className="font-bold text-gray-700">{label}</span>
-                <span className="font-black text-blue-600">{val} / 5</span>
+        <div className="space-y-1">
+            <div className="flex justify-between text-xs font-semibold">
+                <span className="text-gray-600">{label}</span>
+                <span className="font-bold text-gray-900 font-mono">{val} / 5</span>
             </div>
-            <div className="h-2.5 bg-gray-100 rounded-full overflow-hidden shadow-inner">
-                <div className={`h-full rounded-full transition-all duration-700 ${color}`} style={{ width: `${pct}%` }} />
+            <div className="h-1.5 bg-gray-100 rounded-full overflow-hidden">
+                <div className={`h-full rounded-full transition-all duration-500 ${color}`} style={{ width: `${pct}%` }} />
             </div>
         </div>
     );
@@ -30,14 +35,14 @@ const FeedbackAnalytics = () => {
     const authConfig = { headers: { Authorization: `Bearer ${token}` } };
 
     const [analytics, setAnalytics] = useState([]);
+    const [rawFeedbacks, setRawFeedbacks] = useState([]);
     const [loading, setLoading] = useState(true);
     const [searchTerm, setSearchTerm] = useState('');
 
     // Detail modal state
-    const [detailFaculty, setDetailFaculty] = useState(null); // { _id, name, position, department }
+    const [detailFaculty, setDetailFaculty] = useState(null);
     const [detail, setDetail] = useState(null);
     const [detailLoading, setDetailLoading] = useState(false);
-    const [detailError, setDetailError] = useState(null);
 
     useEffect(() => {
         fetchAnalytics();
@@ -47,17 +52,18 @@ const FeedbackAnalytics = () => {
         setLoading(true);
         try {
             const res = await axios.get(`${API}/analytics`, authConfig);
+            setRawFeedbacks(Array.isArray(res.data) ? res.data : []);
 
             // Group by Faculty ID
             const facultyStats = {};
-            res.data.forEach(fb => {
+            (res.data || []).forEach(fb => {
                 const fId = fb.faculty?._id;
                 if (!fId) return;
                 if (!facultyStats[fId]) {
                     facultyStats[fId] = {
                         _id: fId,
                         name: fb.faculty.name,
-                        position: fb.faculty.facultyPosition,
+                        position: fb.faculty.facultyPosition || 'Faculty Member',
                         department: fb.faculty.department,
                         submissions: 0,
                         sums: {
@@ -69,24 +75,28 @@ const FeedbackAnalytics = () => {
                 }
                 const stats = facultyStats[fId];
                 stats.submissions++;
-                stats.sums.clarity      += fb.ratings.teachingQuality.clarity;
-                stats.sums.preparation  += fb.ratings.teachingQuality.preparation;
-                stats.sums.participation+= fb.ratings.teachingQuality.participation;
-                stats.sums.support      += fb.ratings.subjectUnderstanding.support;
-                stats.sums.pace         += fb.ratings.subjectUnderstanding.pace;
-                stats.sums.responsiveness += fb.ratings.interaction.responsiveness;
-                stats.sums.environment  += fb.ratings.interaction.environment;
-                stats.sums.overall      += fb.ratings.overall;
+                stats.sums.clarity        += fb.ratings?.teachingQuality?.clarity || 0;
+                stats.sums.preparation    += fb.ratings?.teachingQuality?.preparation || 0;
+                stats.sums.participation  += fb.ratings?.teachingQuality?.participation || 0;
+                stats.sums.support        += fb.ratings?.subjectUnderstanding?.support || 0;
+                stats.sums.pace           += fb.ratings?.subjectUnderstanding?.pace || 0;
+                stats.sums.responsiveness += fb.ratings?.interaction?.responsiveness || 0;
+                stats.sums.environment    += fb.ratings?.interaction?.environment || 0;
+                stats.sums.overall        += fb.ratings?.overall || 0;
             });
 
             const processed = Object.values(facultyStats).map(f => ({
                 ...f,
-                overallAvg: (f.sums.overall / f.submissions).toFixed(1)
+                overallAvg: (f.sums.overall / f.submissions).toFixed(1),
+                clarityAvg: (f.sums.clarity / f.submissions).toFixed(1),
+                prepAvg: (f.sums.preparation / f.submissions).toFixed(1),
+                supportAvg: (f.sums.support / f.submissions).toFixed(1)
             })).sort((a, b) => b.overallAvg - a.overallAvg);
 
             setAnalytics(processed);
         } catch (error) {
-            toast.error('Failed to fetch analytics');
+            console.error('Feedback analytics error:', error);
+            toast.error('Failed to load feedback analytics');
         } finally {
             setLoading(false);
         }
@@ -95,15 +105,12 @@ const FeedbackAnalytics = () => {
     const openDetail = async (fac) => {
         setDetailFaculty(fac);
         setDetail(null);
-        setDetailError(null);
         setDetailLoading(true);
         try {
             const res = await axios.get(`${API}/analytics/${fac._id}`, authConfig);
             setDetail(res.data);
         } catch (err) {
-            const msg = err.response?.data?.message || 'Failed to load faculty feedback detail.';
-            setDetailError(msg);
-            toast.error(msg);
+            toast.error(err.response?.data?.message || 'Failed to load faculty feedback breakdown');
         } finally {
             setDetailLoading(false);
         }
@@ -112,238 +119,253 @@ const FeedbackAnalytics = () => {
     const closeDetail = () => {
         setDetailFaculty(null);
         setDetail(null);
-        setDetailError(null);
     };
 
     const filteredAnalytics = analytics.filter(f =>
         f.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        (f.department || '').toLowerCase().includes(searchTerm.toLowerCase())
+        (f.department || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
+        (f.position || '').toLowerCase().includes(searchTerm.toLowerCase())
     );
+
+    const totalSubmissionsCount = rawFeedbacks.length;
+    const deptAvgOverall = analytics.length
+        ? (analytics.reduce((s, a) => s + parseFloat(a.overallAvg), 0) / analytics.length).toFixed(1)
+        : 0;
 
     if (loading) return (
         <div className="flex flex-col items-center justify-center min-h-[60vh] gap-4">
-            <div className="w-12 h-12 border-4 border-blue-500 border-t-transparent rounded-full animate-spin" />
-            <p className="text-gray-400 font-bold text-sm uppercase tracking-wider animate-pulse">Loading Analytics...</p>
+            <div className="w-12 h-12 border-4 border-indigo-600 border-t-transparent rounded-full animate-spin" />
+            <p className="text-gray-400 font-bold text-xs uppercase tracking-wider animate-pulse">Analyzing Departmental Feedback...</p>
         </div>
     );
 
     return (
-        <div className="max-w-7xl mx-auto">
-            <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-12">
-                <div>
-                    <h1 className="text-4xl font-black text-gray-900 tracking-tight">Feedback Analytics</h1>
-                    <p className="text-gray-500 mt-2 font-medium">Monitoring faculty performance based on anonymous student feedback cycle: March 2026.</p>
+        <div className="p-6 md:p-8 max-w-[1400px] mx-auto min-h-screen space-y-6">
+            {/* Header */}
+            <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 bg-white p-6 rounded-3xl border border-gray-100 shadow-sm">
+                <div className="flex items-center gap-3">
+                    <div className="w-12 h-12 rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center text-xl shadow-xs">
+                        <FaChartBar />
+                    </div>
+                    <div>
+                        <h1 className="text-2xl font-black text-gray-900">Feedback Analytics</h1>
+                        <p className="text-xs text-gray-500 font-medium mt-0.5">
+                            Comprehensive appraisal metrics and instructional quality evaluations across departmental faculty
+                        </p>
+                    </div>
                 </div>
-                <div className="relative w-full md:w-96">
-                    <FaSearch className="absolute left-5 top-1/2 -translate-y-1/2 text-gray-400" />
+
+                <button
+                    onClick={fetchAnalytics}
+                    className="p-2.5 rounded-xl border border-gray-200 bg-white hover:bg-gray-50 text-gray-600 transition-colors shadow-xs self-end sm:self-auto cursor-pointer"
+                    title="Refresh Analytics"
+                >
+                    <FaSyncAlt size={12} />
+                </button>
+            </div>
+
+            {/* Department Summary Cards */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div className="bg-white p-5 rounded-2xl border border-gray-100 shadow-xs">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-gray-400 block">Evaluated Faculty</span>
+                    <span className="text-2xl font-black text-gray-900 mt-1 block">{analytics.length} Members</span>
+                    <p className="text-[11px] text-gray-400 mt-0.5">With active student ratings</p>
+                </div>
+                <div className="bg-white p-5 rounded-2xl border border-gray-100 shadow-xs">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-indigo-600 block">Total Evaluations</span>
+                    <span className="text-2xl font-black text-indigo-600 mt-1 block">{totalSubmissionsCount} Submissions</span>
+                    <p className="text-[11px] text-gray-400 mt-0.5">Anonymous student appraisals</p>
+                </div>
+                <div className="bg-white p-5 rounded-2xl border border-gray-100 shadow-xs">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-amber-600 block">Average Department Score</span>
+                    <div className="flex items-center gap-2 mt-1">
+                        <span className="text-2xl font-black text-gray-900">{deptAvgOverall}</span>
+                        <FaStar className="text-amber-400 text-lg" />
+                        <span className="text-xs text-gray-400 font-bold">/ 5.0</span>
+                    </div>
+                    <p className="text-[11px] text-gray-400 mt-0.5">Aggregated rating across all metrics</p>
+                </div>
+            </div>
+
+            {/* Search Bar */}
+            <div className="bg-white p-4 rounded-2xl border border-gray-100 shadow-sm flex items-center justify-between gap-3">
+                <div className="relative flex-1">
+                    <FaSearch className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400 text-xs pointer-events-none" />
                     <input
                         type="text"
-                        placeholder="Search by faculty name or department..."
+                        placeholder="Filter by faculty name, designation, or department..."
                         value={searchTerm}
                         onChange={(e) => setSearchTerm(e.target.value)}
-                        className="w-full pl-12 pr-5 py-4 bg-white border border-gray-100 rounded-2xl shadow-sm focus:border-blue-500 outline-none transition-all font-medium"
+                        className="w-full pl-9 pr-8 py-2 bg-gray-50 border border-gray-200 rounded-xl text-xs font-semibold text-gray-800 placeholder:text-gray-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
                     />
+                    {searchTerm && (
+                        <button onClick={() => setSearchTerm('')} className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600">
+                            <FaTimes size={12} />
+                        </button>
+                    )}
                 </div>
+                <span className="text-xs text-gray-400 font-bold shrink-0">
+                    {filteredAnalytics.length} of {analytics.length} Faculty
+                </span>
             </div>
 
-            <div className="bg-white rounded-[40px] shadow-2xl shadow-gray-200/50 overflow-hidden border border-gray-100">
-                <div className="overflow-x-auto">
-                    <table className="w-full text-left border-collapse">
-                        <thead>
-                            <tr className="bg-gray-50/50 border-b border-gray-100">
-                                <th className="px-8 py-6 text-[10px] font-black uppercase tracking-[0.2em] text-gray-400">Faculty Member</th>
-                                <th className="px-8 py-6 text-[10px] font-black uppercase tracking-[0.2em] text-gray-400">Department</th>
-                                <th className="px-8 py-6 text-[10px] font-black uppercase tracking-[0.2em] text-gray-400">Total Submissions</th>
-                                <th className="px-8 py-6 text-[10px] font-black uppercase tracking-[0.2em] text-gray-400">Avg Rating</th>
-                                <th className="px-8 py-6 text-[10px] font-black uppercase tracking-[0.2em] text-gray-400">Action</th>
-                            </tr>
-                        </thead>
-                        <tbody className="divide-y divide-gray-50">
-                            {filteredAnalytics.map((fac) => (
-                                <tr key={fac._id} className="group hover:bg-blue-50/30 transition-colors">
-                                    <td className="px-8 py-6">
-                                        <div className="flex items-center gap-4">
-                                            <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-gray-100 to-gray-200 flex items-center justify-center text-gray-500 shadow-inner group-hover:from-blue-100 group-hover:to-blue-200 group-hover:text-blue-600 transition-all">
-                                                <FaUserTie size={20} />
-                                            </div>
-                                            <div>
-                                                <p className="font-black text-gray-900 leading-tight">{fac.name}</p>
-                                                <p className="text-[10px] font-black uppercase tracking-widest text-gray-400 mt-0.5">{fac.position}</p>
-                                            </div>
-                                        </div>
-                                    </td>
-                                    <td className="px-8 py-6">
-                                        <div className="flex items-center gap-2 text-gray-500 font-bold uppercase text-[10px] tracking-widest">
-                                            <FaBuilding className="text-gray-300" />
-                                            {fac.department}
-                                        </div>
-                                    </td>
-                                    <td className="px-8 py-6">
-                                        <span className="px-4 py-1.5 bg-gray-100 text-gray-600 rounded-full text-[10px] font-black uppercase tracking-widest">
-                                            {fac.submissions} Students
-                                        </span>
-                                    </td>
-                                    <td className="px-8 py-6">
-                                        <div className="flex items-center gap-2">
-                                            <span className={`text-xl font-black ${
-                                                fac.overallAvg >= 4.5 ? 'text-emerald-500' :
-                                                fac.overallAvg >= 4.0 ? 'text-blue-500' :
-                                                fac.overallAvg >= 3.0 ? 'text-yellow-500' : 'text-red-500'
-                                            }`}>
-                                                {fac.overallAvg}
-                                            </span>
-                                            <FaStar size={14} className={
-                                                fac.overallAvg >= 4.5 ? 'text-emerald-400' :
-                                                fac.overallAvg >= 4.0 ? 'text-blue-400' :
-                                                fac.overallAvg >= 3.0 ? 'text-yellow-400' : 'text-red-400'
-                                            } />
-                                        </div>
-                                    </td>
-                                    <td className="px-8 py-6 text-right">
-                                        <button
-                                            onClick={() => openDetail(fac)}
-                                            className="p-3 bg-white border border-gray-100 text-gray-400 rounded-xl hover:text-blue-600 hover:border-blue-200 hover:shadow-lg hover:shadow-blue-500/10 transition-all"
-                                            title={`View detailed feedback for ${fac.name}`}
-                                        >
-                                            <FaChevronRight />
-                                        </button>
-                                    </td>
-                                </tr>
-                            ))}
-                        </tbody>
-                    </table>
-                </div>
-
-                {filteredAnalytics.length === 0 && (
-                    <div className="text-center py-20">
-                        <p className="text-gray-300 font-black uppercase text-xs tracking-[0.2em]">No performance data matches your search</p>
+            {/* Faculty Cards Grid */}
+            {filteredAnalytics.length === 0 ? (
+                <div className="bg-white rounded-3xl p-16 text-center border border-gray-100 shadow-sm">
+                    <div className="w-14 h-14 bg-gray-50 text-gray-300 rounded-full flex items-center justify-center mx-auto mb-3 text-2xl">
+                        <FaCommentDots />
                     </div>
-                )}
-            </div>
-
-            {/* ── DETAIL MODAL ── */}
-            {detailFaculty && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-                    <div className="absolute inset-0 bg-gray-900/50 backdrop-blur-sm" onClick={closeDetail} />
-                    <div className="bg-white rounded-[32px] shadow-2xl w-full max-w-3xl max-h-[90vh] overflow-y-auto relative z-10">
-                        {/* Modal Header */}
-                        <div className="bg-gradient-to-r from-gray-900 to-blue-900 p-8 text-white rounded-t-[32px]">
-                            <div className="flex justify-between items-start">
-                                <div>
-                                    <div className="flex items-center gap-3 mb-3">
-                                        <span className="px-3 py-1 bg-white/20 rounded-full text-[10px] font-black uppercase tracking-widest">
-                                            {detailFaculty.position}
-                                        </span>
-                                        <span className="text-blue-200 text-xs font-bold">{detailFaculty.department}</span>
+                    <h3 className="text-base font-bold text-gray-800">
+                        {analytics.length === 0 ? 'No Feedback Records in Department' : 'No Faculty Matching Your Filter'}
+                    </h3>
+                    <p className="text-xs text-gray-400 max-w-sm mx-auto mt-1">
+                        {analytics.length === 0
+                            ? 'Student evaluation submissions for your department will automatically appear here.'
+                            : 'Try adjusting your search terms to inspect other faculty members.'}
+                    </p>
+                </div>
+            ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+                    {filteredAnalytics.map((fac) => (
+                        <div key={fac._id} className="bg-white rounded-3xl border border-gray-100 shadow-xs hover:shadow-md transition-all p-5 flex flex-col justify-between">
+                            <div>
+                                <div className="flex items-start justify-between gap-3 pb-3 border-b border-gray-100">
+                                    <div className="flex items-center gap-3">
+                                        <div className="w-10 h-10 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center font-bold text-sm shrink-0">
+                                            {fac.name.charAt(0)}
+                                        </div>
+                                        <div>
+                                            <h3 className="text-sm font-bold text-gray-900">{fac.name}</h3>
+                                            <span className="text-[10px] text-gray-500 font-semibold">{fac.position}</span>
+                                        </div>
                                     </div>
-                                    <h2 className="text-2xl font-black">{detailFaculty.name}</h2>
-                                    <p className="text-blue-200 text-sm mt-1 font-medium">Aggregated Anonymous Student Feedback</p>
+                                    <div className="text-right shrink-0">
+                                        <div className="flex items-center gap-1 font-black text-gray-900 text-sm">
+                                            <span>{fac.overallAvg}</span>
+                                            <FaStar className="text-amber-400 text-xs" />
+                                        </div>
+                                        <span className="text-[10px] text-gray-400 font-bold">{fac.submissions} reviews</span>
+                                    </div>
                                 </div>
-                                <button
-                                    onClick={closeDetail}
-                                    className="w-9 h-9 flex items-center justify-center bg-white/10 hover:bg-white/20 rounded-full text-white transition-colors"
-                                >
-                                    <FaTimes />
-                                </button>
+
+                                <div className="py-4 space-y-2.5">
+                                    <RatingBar label="Concept Clarity" val={fac.clarityAvg} />
+                                    <RatingBar label="Class Preparation" val={fac.prepAvg} />
+                                    <RatingBar label="Student Support" val={fac.supportAvg} />
+                                </div>
                             </div>
+
+                            <button
+                                onClick={() => openDetail(fac)}
+                                className="w-full mt-2 py-2 bg-gray-50 hover:bg-indigo-50 hover:text-indigo-600 text-gray-700 font-bold text-xs rounded-xl border border-gray-200 transition-colors cursor-pointer"
+                            >
+                                View Subject Breakdown
+                            </button>
+                        </div>
+                    ))}
+                </div>
+            )}
+
+            {/* Drilldown Detail Modal */}
+            {/* Drilldown Detail Modal - Light Professional University Dossier */}
+            {detailFaculty && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-gray-900/40 backdrop-blur-xs">
+                    <div className="bg-white rounded-2xl shadow-xl border border-gray-200 w-full max-w-3xl max-h-[90vh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+                        {/* Light Professional Header */}
+                        <div className="px-6 py-4 bg-white border-b border-gray-100 flex items-center justify-between shrink-0">
+                            <div className="flex items-center gap-3.5">
+                                <div className="w-11 h-11 rounded-xl bg-blue-50 text-blue-700 font-black text-lg border border-blue-100 flex items-center justify-center shrink-0">
+                                    {detailFaculty.name.charAt(0)}
+                                </div>
+                                <div>
+                                    <h2 className="text-base font-black text-gray-900">{detailFaculty.name}</h2>
+                                    <p className="text-xs text-gray-500 font-medium mt-0.5 flex items-center gap-2">
+                                        <span className="font-bold text-gray-700">{detailFaculty.position}</span>
+                                        <span className="text-gray-300">•</span>
+                                        <span className="text-blue-600 font-semibold">{detailFaculty.department}</span>
+                                    </p>
+                                </div>
+                            </div>
+                            <button
+                                onClick={closeDetail}
+                                className="p-2 rounded-xl text-gray-400 hover:text-gray-700 hover:bg-gray-100 transition-colors cursor-pointer"
+                                aria-label="Close modal"
+                            >
+                                <FaTimes size={15} />
+                            </button>
                         </div>
 
-                        {/* Modal Body */}
-                        <div className="p-8">
+                        {/* Content */}
+                        <div className="p-6 overflow-y-auto space-y-6 flex-1">
                             {detailLoading ? (
-                                <div className="flex flex-col items-center justify-center py-16 gap-4">
-                                    <div className="w-10 h-10 border-4 border-blue-500 border-t-transparent rounded-full animate-spin" />
-                                    <p className="text-gray-400 font-bold text-sm">Loading feedback data...</p>
+                                <div className="py-16 text-center">
+                                    <div className="w-10 h-10 border-4 border-indigo-600 border-t-transparent rounded-full animate-spin mx-auto mb-3" />
+                                    <p className="text-xs font-bold text-gray-400">Loading appraisal breakdown...</p>
                                 </div>
-                            ) : detailError ? (
-                                <div className="text-center py-16">
-                                    <div className="w-16 h-16 bg-red-50 rounded-full flex items-center justify-center mx-auto mb-4">
-                                        <FaChartBar className="text-red-300" size={24} />
-                                    </div>
-                                    <p className="text-red-400 font-bold">{detailError}</p>
-                                </div>
-                            ) : detail && detail.totalSubmissions === 0 ? (
-                                <div className="text-center py-16">
-                                    <div className="w-16 h-16 bg-gray-50 rounded-full flex items-center justify-center mx-auto mb-4">
-                                        <FaCommentDots className="text-gray-300" size={24} />
-                                    </div>
-                                    <h3 className="font-black text-gray-900 text-lg mb-2">No Feedback Yet</h3>
-                                    <p className="text-gray-400 text-sm">No student feedback has been submitted for this faculty member.</p>
-                                </div>
-                            ) : detail ? (
-                                <div className="space-y-6">
-                                    {/* Summary bar */}
-                                    <div className="grid grid-cols-2 gap-4 mb-2">
-                                        <div className="bg-blue-50 border border-blue-100 rounded-2xl p-5 text-center">
-                                            <p className="text-[10px] font-black text-blue-400 uppercase tracking-widest mb-2">Total Submissions</p>
-                                            <p className="text-3xl font-black text-blue-700">{detail.totalSubmissions}</p>
+                            ) : !detail ? (
+                                <p className="text-xs text-gray-400 text-center py-8">No feedback records available for this instructor.</p>
+                            ) : (
+                                <div className="space-y-4">
+                                    <div className="grid grid-cols-2 gap-3 bg-gray-50 p-4 rounded-2xl border border-gray-100">
+                                        <div>
+                                            <span className="text-[10px] font-bold text-gray-400 uppercase tracking-wider block">Total Submissions</span>
+                                            <span className="text-xl font-black text-gray-900">{detail.totalSubmissions || 0}</span>
                                         </div>
-                                        <div className="bg-emerald-50 border border-emerald-100 rounded-2xl p-5 text-center">
-                                            <p className="text-[10px] font-black text-emerald-500 uppercase tracking-widest mb-2">Overall Average</p>
-                                            <div className="flex items-center justify-center gap-2">
-                                                <p className="text-3xl font-black text-emerald-700">{detail.overallAvg}</p>
-                                                <FaStar className="text-emerald-400 text-xl" />
+                                        <div>
+                                            <span className="text-[10px] font-bold text-gray-400 uppercase tracking-wider block">Overall Aggregate</span>
+                                            <div className="flex items-center gap-1.5 text-xl font-black text-gray-900">
+                                                <span>{detail.overallAvg || '—'}</span>
+                                                <FaStar className="text-amber-400 text-base" />
                                             </div>
                                         </div>
                                     </div>
 
-                                    {/* Per-subject breakdown */}
-                                    {detail.bySubject.map((sub, idx) => (
-                                        <div key={idx} className="bg-gray-50 rounded-2xl border border-gray-100 overflow-hidden">
-                                            {/* Subject header */}
-                                            <div className="bg-white border-b border-gray-100 px-6 py-4 flex items-center justify-between">
-                                                <div>
-                                                    <div className="flex items-center gap-2">
-                                                        <FaBook className="text-blue-500 text-sm" />
-                                                        <span className="font-black text-gray-900">{sub.subject}</span>
+                                    <div>
+                                        <h4 className="text-xs font-black uppercase tracking-wider text-gray-400 mb-3">Courses Evaluated</h4>
+                                        <div className="space-y-3">
+                                            {(detail.bySubject || []).map((subj, si) => (
+                                                <div key={si} className="p-4 bg-white rounded-2xl border border-gray-200 shadow-2xs">
+                                                    <div className="flex items-center justify-between mb-2">
+                                                        <div>
+                                                            <h5 className="text-sm font-bold text-gray-900">{subj.subject}</h5>
+                                                            <span className="text-[11px] text-gray-400 font-semibold">{subj.division ? `Division ${subj.division} • ` : ''}{subj.count} Reviews</span>
+                                                        </div>
+                                                        <div className="flex items-center gap-1 text-sm font-black text-gray-900">
+                                                            <span>{subj.averages?.overall || '—'}</span>
+                                                            <FaStar className="text-amber-400 text-xs" />
+                                                        </div>
                                                     </div>
-                                                    <div className="flex items-center gap-2 mt-1 text-[10px] text-gray-400 font-bold uppercase tracking-widest">
-                                                        <FaUsers />
-                                                        <span>Division {sub.division}</span>
-                                                        <span className="w-1 h-1 rounded-full bg-gray-300 inline-block" />
-                                                        <span>{sub.totalSubmissions} submission{sub.totalSubmissions !== 1 ? 's' : ''}</span>
-                                                    </div>
-                                                </div>
-                                                <div className="flex items-center gap-1.5">
-                                                    <span className={`text-2xl font-black ${
-                                                        sub.averages.overall >= 4.5 ? 'text-emerald-600' :
-                                                        sub.averages.overall >= 4.0 ? 'text-blue-600' :
-                                                        sub.averages.overall >= 3.0 ? 'text-yellow-600' : 'text-red-500'
-                                                    }`}>{sub.averages.overall}</span>
-                                                    <FaStar className="text-yellow-400" />
-                                                </div>
-                                            </div>
 
-                                            {/* Metrics */}
-                                            <div className="p-6 space-y-4">
-                                                <RatingBar label="Concept Clarity"      val={sub.averages.clarity} />
-                                                <RatingBar label="Class Preparation"    val={sub.averages.preparation} />
-                                                <RatingBar label="Student Participation" val={sub.averages.participation} />
-                                                <RatingBar label="Subject Support"      val={sub.averages.support} />
-                                                <RatingBar label="Teaching Pace"        val={sub.averages.pace} />
-                                                <RatingBar label="Responsiveness"       val={sub.averages.responsiveness} />
-                                                <RatingBar label="Class Environment"    val={sub.averages.environment} />
-                                            </div>
-
-                                            {/* Anonymous remarks */}
-                                            {sub.remarks.length > 0 && (
-                                                <div className="px-6 pb-6">
-                                                    <p className="text-[10px] font-black text-gray-400 uppercase tracking-widest mb-3 flex items-center gap-2">
-                                                        <FaCommentDots /> Anonymous Remarks ({sub.remarks.length})
-                                                    </p>
-                                                    <div className="space-y-2 max-h-40 overflow-y-auto">
-                                                        {sub.remarks.map((r, ri) => (
-                                                            <div key={ri} className="bg-white border border-gray-100 rounded-xl px-4 py-3">
-                                                                <p className="text-gray-600 text-sm italic">"{r.text}"</p>
-                                                            </div>
-                                                        ))}
+                                                    <div className="grid grid-cols-2 gap-x-4 gap-y-2 pt-2 border-t border-gray-100 text-xs">
+                                                        <div className="flex justify-between">
+                                                            <span className="text-gray-500">Clarity:</span>
+                                                            <span className="font-bold text-gray-800">{subj.averages?.clarity || '—'}</span>
+                                                        </div>
+                                                        <div className="flex justify-between">
+                                                            <span className="text-gray-500">Preparation:</span>
+                                                            <span className="font-bold text-gray-800">{subj.averages?.preparation || '—'}</span>
+                                                        </div>
+                                                        <div className="flex justify-between">
+                                                            <span className="text-gray-500">Pace:</span>
+                                                            <span className="font-bold text-gray-800">{subj.averages?.pace || '—'}</span>
+                                                        </div>
+                                                        <div className="flex justify-between">
+                                                            <span className="text-gray-500">Support:</span>
+                                                            <span className="font-bold text-gray-800">{subj.averages?.support || '—'}</span>
+                                                        </div>
                                                     </div>
                                                 </div>
-                                            )}
+                                            ))}
                                         </div>
-                                    ))}
+                                    </div>
                                 </div>
-                            ) : null}
+                            )}
+                        </div>
+
+                        <div className="px-6 py-4 bg-gray-50 border-t border-gray-100 flex justify-end shrink-0">
+                            <button onClick={closeDetail} className="px-5 py-2 bg-white border border-gray-200 rounded-xl text-xs font-bold text-gray-800 hover:bg-gray-100 transition-colors cursor-pointer">
+                                Close
+                            </button>
                         </div>
                     </div>
                 </div>

@@ -48,7 +48,7 @@ const complaintSchema = mongoose.Schema({
     },
     priority: {
         type: String,
-        enum: ['Low', 'Medium', 'High'],
+        enum: ['Low', 'Medium', 'High', 'Critical'],
         default: 'Low'
     },
     status: {
@@ -75,15 +75,23 @@ const complaintSchema = mongoose.Schema({
         type: mongoose.Schema.Types.ObjectId,
         ref: 'User'
     },
-    // AI Classification metadata — stored at submit time for audit
+    // AI Classification metadata — stored at submit time for audit and triage
     aiClassification: {
         suggestedCategory: { type: String },
-        suggestedPriority: { type: String, enum: ['Low', 'Medium', 'High'] },
-        suggestedRecipient: { type: String, enum: ['Admin', 'HOD', 'Hostel Warden'] },
+        suggestedPriority: { type: String, enum: ['Low', 'Medium', 'High', 'Critical'] },
+        suggestedRecipient: { type: String },
+        recommendedRecipient: { type: String },
+        urgency: { type: String },
         aiSummary: { type: String },
         aiReason: { type: String },
-        confidence: { type: String, enum: ['low', 'medium', 'high'] },
+        confidence: { type: String },
+        confidenceScore: { type: Number },
         wasOverridden: { type: Boolean, default: false },
+        originalAiPriority: { type: String },
+        finalAdminPriority: { type: String },
+        overrideReason: { type: String },
+        overriddenBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+        overriddenAt: { type: Date },
         classifiedAt: { type: Date }
     }
 }, {

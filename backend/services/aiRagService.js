@@ -307,6 +307,9 @@ const readNoteFileContent = async (fileUrl) => {
     }
 };
 
+const { cleanPdfExtractionArtifacts, extractDocumentStructure } = require('./documentNormalizationService');
+const { generateStudySynthesis, generateStudyQuiz, answerStudyQuestion } = require('./aiStudyService');
+
 const normalizeDept = (d = '') => (d || '').toLowerCase().replace(/&/g, ' ').replace(/\band\b/gi, ' ').replace(/[^a-z0-9]/g, '');
 
 /**
@@ -339,135 +342,92 @@ const authorizeNoteAccess = async (noteId, user) => {
 };
 
 /**
- * Generates a structured summary of a note document based on the requested mode.
- * NEVER fabricates content from title/description alone.
+ * Returns structured document topics and formal definitions for the Study Mode Topic Navigator
  */
-const summarizeNoteDocument = async (noteId, mode = 'keypoints', user) => {
+const getNoteStudyStructure = async (noteId, user) => {
     const { note, error } = await authorizeNoteAccess(noteId, user);
     if (error) return { success: false, error };
 
-    const content = await readNoteFileContent(note.fileUrl);
-    if (!content) {
+    const rawContent = await readNoteFileContent(note.fileUrl);
+    const cleanedContent = cleanPdfExtractionArtifacts(rawContent || '');
+    const structure = extractDocumentStructure(cleanedContent, note);
+
+    return {
+        success: true,
+        noteId,
+        title: note.title,
+        subject: note.subject,
+        faculty: note.faculty?.name,
+        department: note.department,
+        topics: structure.topics,
+        definitions: structure.definitions,
+        totalTopics: structure.totalTopics
+    };
+};
+
+/**
+ * Generates an interactive study quiz grounded strictly in the course material
+ */
+const getNoteStudyQuiz = async (noteId, user) => {
+    const { note, error } = await authorizeNoteAccess(noteId, user);
+    if (error) return { success: false, error };
+
+    const rawContent = await readNoteFileContent(note.fileUrl);
+    const cleanedContent = cleanPdfExtractionArtifacts(rawContent || '');
+    const structure = extractDocumentStructure(cleanedContent, note);
+    const questions = generateStudyQuiz(structure);
+
+    return {
+        success: true,
+        noteId,
+        title: note.title,
+        subject: note.subject,
+        totalQuestions: questions.length,
+        questions
+    };
+};
+
+/**
+ * Generates structured, pedagogical study content (Key Points, Definitions, Exam Revision, Simple Explanation, etc.)
+ */
+const summarizeNoteDocument = async (noteId, mode = 'keypoints', user, topicId = null) => {
+    const { note, error } = await authorizeNoteAccess(noteId, user);
+    if (error) return { success: false, error };
+
+    const rawContent = await readNoteFileContent(note.fileUrl);
+    if (!rawContent) {
         return {
             success: false,
             error: 'Unable to read this document right now. The file may be in an unsupported format or unavailable. Please try downloading it directly.'
         };
     }
 
-    // Chunk the document for processing (first 8000 chars to avoid overload)
-    const excerpt = content.slice(0, 8000);
-    const words = excerpt.split(/\s+/);
-    const wordCount = words.length;
-
-    // Extract key sentences (simple heuristic: non-trivial sentences > 8 words)
-    const sentences = content
-        .replace(/\n+/g, ' ')
-        .split(/(?<=[.!?])\s+/)
-        .filter(s => s.split(/\s+/).length > 6 && s.length > 40)
-        .slice(0, 60);
-
-    // Extract potential definitions (lines with "is defined as", "refers to", "means", "is a", "are")
-    const definitions = sentences.filter(s =>
-        /is defined as|refers to|is called|are called|means|is a type of|is an example of/i.test(s)
-    ).slice(0, 10);
-
-    // Extract potential key terms (capitalized phrases)
-    const keyTerms = Array.from(new Set(
-        (content.match(/\b[A-Z][a-z]+(?:\s+[A-Z][a-z]+)*/g) || [])
-            .filter(t => t.split(' ').length <= 4 && t.length > 3)
-    )).slice(0, 20);
-
-    let result = '';
-    const docTitle = note.title;
-    const subject = note.subject;
-
-    switch (mode) {
-        case 'short':
-            result = `### 📄 Short Summary — ${docTitle}\n\n`;
-            result += `**Subject:** ${subject}\n\n`;
-            result += sentences.slice(0, 5).map(s => `> ${s.trim()}`).join('\n\n');
-            result += `\n\n*Summary based on ${wordCount} words from the document.*`;
-            break;
-
-        case 'detailed':
-            result = `### 📄 Detailed Summary — ${docTitle}\n\n`;
-            result += `**Subject:** ${subject} | **Words:** ~${wordCount}\n\n`;
-            const chunks = [];
-            for (let i = 0; i < Math.min(sentences.length, 30); i += 5) {
-                const group = sentences.slice(i, i + 5);
-                if (group.length) chunks.push(`**Section ${Math.floor(i / 5) + 1}:**\n${group.map(s => `- ${s.trim()}`).join('\n')}`);
-            }
-            result += chunks.join('\n\n');
-            break;
-
-        case 'keypoints':
-            result = `### 🔑 Key Points — ${docTitle}\n\n`;
-            result += `**Subject:** ${subject}\n\n`;
-            result += sentences.slice(0, 15).map((s, i) => `${i + 1}. ${s.trim()}`).join('\n');
-            break;
-
-        case 'definitions':
-            result = `### 📚 Important Definitions — ${docTitle}\n\n`;
-            result += `**Subject:** ${subject}\n\n`;
-            if (definitions.length > 0) {
-                result += definitions.map((d, i) => `**Definition ${i + 1}:** ${d.trim()}`).join('\n\n');
-            } else {
-                result += `No explicit definitions found in this document. Here are important sentences:\n\n`;
-                result += sentences.slice(0, 8).map((s, i) => `${i + 1}. ${s.trim()}`).join('\n');
-            }
-            if (keyTerms.length > 0) {
-                result += `\n\n**Key Terms Identified:** ${keyTerms.slice(0, 12).join(', ')}`;
-            }
-            break;
-
-        case 'exam_revision':
-            result = `### 📝 Exam Revision Notes — ${docTitle}\n\n`;
-            result += `**Subject:** ${subject}\n\n`;
-            result += `#### Important Points to Remember:\n`;
-            result += sentences.slice(0, 15).map((s, i) => `${i + 1}. ${s.trim()}`).join('\n');
-            if (definitions.length > 0) {
-                result += `\n\n#### Key Definitions:\n`;
-                result += definitions.slice(0, 5).map(d => `- ${d.trim()}`).join('\n');
-            }
-            if (keyTerms.length > 0) {
-                result += `\n\n#### Key Terms: ${keyTerms.slice(0, 10).join(' · ')}`;
-            }
-            result += `\n\n> 💡 **Exam Tip:** Review these points carefully and cross-reference with your course notes.`;
-            break;
-
-        case 'simple':
-            result = `### 💡 Simple Explanation — ${docTitle}\n\n`;
-            result += `**Subject:** ${subject}\n\n`;
-            result += `Here's what this document is about in simple terms:\n\n`;
-            result += sentences.slice(0, 8).map(s => `- ${s.trim()}`).join('\n');
-            result += `\n\n*This is a simplified overview. Open the document for complete details.*`;
-            break;
-
-        default:
-            result = `### 📄 ${docTitle}\n\n`;
-            result += sentences.slice(0, 10).map(s => `- ${s.trim()}`).join('\n');
-    }
+    const cleanedContent = cleanPdfExtractionArtifacts(rawContent);
+    const structure = extractDocumentStructure(cleanedContent, note);
+    const result = generateStudySynthesis(structure, mode, topicId);
 
     return {
         success: true,
         mode,
+        topicId,
         noteId,
         title: note.title,
         subject: note.subject,
-        wordCount,
+        faculty: note.faculty?.name,
+        department: note.department,
         summary: result
     };
 };
 
 /**
- * Answers a specific question about a note document using its actual content.
+ * Answers a specific question about a note document with conversational awareness and source grounding
  */
-const askNoteDocument = async (noteId, question, user) => {
+const askNoteDocument = async (noteId, question, user, conversationHistory = [], currentTopicId = null) => {
     const { note, error } = await authorizeNoteAccess(noteId, user);
     if (error) return { success: false, error };
 
-    const content = await readNoteFileContent(note.fileUrl);
-    if (!content) {
+    const rawContent = await readNoteFileContent(note.fileUrl);
+    if (!rawContent) {
         return {
             success: false,
             error: 'Unable to read this document right now. Please try downloading it directly.',
@@ -475,40 +435,19 @@ const askNoteDocument = async (noteId, question, user) => {
         };
     }
 
-    // Find most relevant sentences using keyword overlap
-    const questionKeywords = extractKeywords(question);
-    const sentences = content
-        .replace(/\n+/g, ' ')
-        .split(/(?<=[.!?])\s+/)
-        .filter(s => s.split(/\s+/).length > 5);
-
-    const scored = sentences.map(s => {
-        const lower = s.toLowerCase();
-        const score = questionKeywords.reduce((acc, kw) =>
-            acc + (lower.includes(kw) ? 2 : 0), 0);
-        return { sentence: s, score };
-    }).filter(x => x.score > 0).sort((a, b) => b.score - a.score);
-
-    let answer;
-    if (scored.length === 0) {
-        answer = `### ❓ "${question}"\n\n*Based on "${note.title}" (${note.subject})*\n\n`;
-        answer += `I could not find a specific answer to this question in the document. The document may not cover this topic explicitly.\n\n`;
-        answer += `Here are the opening sentences of the document:\n`;
-        answer += sentences.slice(0, 5).map(s => `- ${s.trim()}`).join('\n');
-    } else {
-        answer = `### ❓ "${question}"\n\n*From: "${note.title}" (${note.subject})*\n\n`;
-        answer += `**Relevant content from the document:**\n\n`;
-        answer += scored.slice(0, 5).map(x => `> ${x.sentence.trim()}`).join('\n\n');
-        answer += `\n\n*Answer derived from actual document content. Review the full document for complete context.*`;
-    }
+    const cleanedContent = cleanPdfExtractionArtifacts(rawContent);
+    const structure = extractDocumentStructure(cleanedContent, note);
+    const response = answerStudyQuestion(structure, question, conversationHistory, currentTopicId, user);
 
     return {
         success: true,
         noteId,
         title: note.title,
         subject: note.subject,
+        faculty: note.faculty?.name,
         question,
-        answer
+        answer: response.answer,
+        source: response.source
     };
 };
 
@@ -517,6 +456,8 @@ module.exports = {
     indexStudyNotes,
     indexCirculars,
     searchAuthorizedDocuments,
+    getNoteStudyStructure,
+    getNoteStudyQuiz,
     summarizeNoteDocument,
     askNoteDocument
 };

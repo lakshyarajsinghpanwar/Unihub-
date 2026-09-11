@@ -8,6 +8,8 @@ const {
     handleActionExecution,
     handleRagReindex,
     handleClassifyComplaint,
+    handleGetDocumentTopics,
+    handleGetDocumentQuiz,
     handleDocumentSummarize,
     handleDocumentAsk,
     handleCollectFeedback
@@ -32,7 +34,9 @@ router.post('/rag/reindex', authorize('admin', 'faculty'), handleRagReindex);
 // ── Phase 1B: Complaint AI Classification ───────────────────────────────────
 router.post('/classify-complaint', handleClassifyComplaint);
 
-// ── Phase 1A: Document AI (Summarize & Ask) ─────────────────────────────────
+// ── UniHub AI Study Mode: Topics, Quiz, Summarize & Ask ─────────────────────
+router.get('/document/:noteId/topics', handleGetDocumentTopics);
+router.get('/document/:noteId/quiz', handleGetDocumentQuiz);
 router.post('/document/:noteId/summarize', handleDocumentSummarize);
 router.post('/document/:noteId/ask', handleDocumentAsk);
 

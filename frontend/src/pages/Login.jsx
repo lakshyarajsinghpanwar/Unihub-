@@ -14,7 +14,7 @@ const Login = () => {
     const handleSubmit = async (e) => {
         e.preventDefault();
         setLoading(true);
-        const res = await login(formData.email, formData.password, formData.role);
+        const res = await login(formData.email.trim(), formData.password, formData.role);
         if (!res.success) {
             toast.error(res.error);
         }

@@ -22,6 +22,8 @@ const CREATOR_PERMISSIONS = {
     'Teaching Assistant': ['Faculty'],
     'Registrar': ['University', 'Holiday'],
     'Examination Officer': ['Examination'],
+    
+    
     'Placement Officer': ['Placement'],
     'Hostel Warden': ['Hostel'],
     'Transport Manager': ['Transport'],
@@ -69,8 +71,23 @@ const createEvent = async (req, res) => {
             }
         }
 
+        let eventYear = academicYear;
+        let eventSem = semester;
+        if (!eventYear) {
+            const currentPeriod = await AcademicYear.findOne({ isActive: true }).lean() || await AcademicYear.findOne().sort({ startDate: -1 }).lean();
+            if (currentPeriod) {
+                eventYear = currentPeriod.label;
+                if (!eventSem && currentPeriod.semesters?.length) {
+                    eventSem = currentPeriod.semesters[0].name;
+                }
+            }
+        }
+
         const eventData = {
             ...req.body,
+            academicYear: eventYear,
+            semester: eventSem,
+            department: req.body.department || (user.role !== 'admin' ? user.department : undefined),
             attachmentUrl: req.file ? `/uploads/${req.file.filename}` : undefined,
             creatorId: user._id,
             creatorName: getUserName(user),
@@ -230,6 +247,8 @@ const getAllEvents = async (req, res) => {
 /* ─── GET EVENTS (Dean dashboard) ───────────────────────────── */
 const getDeanDashboard = async (req, res) => {
     try {
+        const user = req.user;
+        const deanDepartment = user.department;
         const years = await AcademicYear.find().lean();
         const pendingSemesters = [];
         const publishedSemesters = [];
@@ -237,10 +256,17 @@ const getDeanDashboard = async (req, res) => {
 
         for (const y of years) {
             for (const sem of y.semesters) {
+                // Scope check: If dean has a specific department, match department or university-wide (null/'All')
+                // If user is admin, can view all departments
+                if (user.role !== 'admin' && sem.department && sem.department !== 'All' && deanDepartment && sem.department !== deanDepartment) {
+                    continue;
+                }
+
                 const eventCount = await AcademicEvent.countDocuments({
                     academicYear: y.label,
                     semester: sem.name,
-                    isArchived: false
+                    isArchived: false,
+                    ...(sem.department && sem.department !== 'All' ? { department: sem.department } : {})
                 });
 
                 const semObj = {
@@ -248,19 +274,28 @@ const getDeanDashboard = async (req, res) => {
                     academicYearId: y._id,
                     semesterId: sem._id,
                     semesterName: sem.name,
+                    department: sem.department || deanDepartment || 'University-wide',
+                    program: sem.program || 'UG',
+                    course: sem.course || 'B.Tech',
                     status: sem.status,
+                    version: sem.version || 1,
+                    isActive: sem.isActive || false,
                     totalEvents: eventCount,
                     submittedAt: sem.submittedAt,
                     submittedBy: sem.submittedBy,
+                    submittedByName: sem.submittedByName || 'Department HOD',
                     approvedAt: sem.approvedAt,
                     approvedBy: sem.approvedBy,
+                    approvedByName: sem.approvedByName,
+                    reviewedAt: sem.reviewedAt,
+                    reviewedByName: sem.reviewedByName,
                     rejectionReason: sem.rejectionReason,
                     changesRequested: sem.changesRequested
                 };
 
                 if (sem.status === 'Under Review') {
                     pendingSemesters.push(semObj);
-                } else if (sem.status === 'Published') {
+                } else if (sem.status === 'Published' || sem.status === 'Approved') {
                     publishedSemesters.push(semObj);
                 } else if (sem.status === 'Rejected' || sem.status === 'Changes-Requested') {
                     rejectedSemesters.push(semObj);
@@ -357,7 +392,7 @@ const getHODCalendar = async (req, res) => {
         const user = req.user;
         const department = user.department;
 
-        const [myEvents, deptPublished] = await Promise.all([
+        const [myEvents, deptPublished, years] = await Promise.all([
             AcademicEvent.find({ creatorId: user._id, isArchived: false })
                 .select('-versions -auditLog').lean(),
             AcademicEvent.find({
@@ -369,10 +404,42 @@ const getHODCalendar = async (req, res) => {
                     { eventCategory: 'Examination' },
                     { eventCategory: 'Department', department }
                 ]
-            }).select('-versions -auditLog').lean()
+            }).select('-versions -auditLog').lean(),
+            AcademicYear.find().lean()
         ]);
 
-        res.json({ success: true, data: { myEvents, deptPublished } });
+        const semesterPlans = [];
+        for (const y of years) {
+            for (const sem of y.semesters) {
+                if (!sem.department || sem.department === department || sem.department === 'All') {
+                    semesterPlans.push({
+                        academicYearLabel: y.label,
+                        academicYearId: y._id,
+                        semesterId: sem._id,
+                        semesterName: sem.name,
+                        department: sem.department || department,
+                        status: sem.status,
+                        version: sem.version || 1,
+                        isActive: sem.isActive || false,
+                        submittedAt: sem.submittedAt,
+                        approvedAt: sem.approvedAt,
+                        approvedByName: sem.approvedByName,
+                        changesRequested: sem.changesRequested,
+                        rejectionReason: sem.rejectionReason
+                    });
+                }
+            }
+        }
+
+        res.json({
+            success: true,
+            data: {
+                myEvents,
+                deptPublished,
+                semesterPlans,
+                academicYears: years.map(y => ({ label: y.label, semesters: y.semesters.map(s => s.name) }))
+            }
+        });
     } catch (err) {
         res.status(500).json({ success: false, message: err.message });
     }
@@ -467,21 +534,51 @@ const deleteEvent = async (req, res) => {
     }
 };
 
+/* ─── SUBMIT SINGLE EVENT FOR REVIEW ────────────────────────── */
+const submitEvent = async (req, res) => {
+    try {
+        const event = await AcademicEvent.findById(req.params.id);
+        if (!event) return res.status(404).json({ success: false, message: 'Event not found' });
+        event.approvalStatus = 'Pending';
+        event.submittedAt = new Date();
+        event.addAudit('Submitted', req.user._id, getUserName(req.user), 'Submitted event for Dean approval');
+        await event.save();
+        sendCalendarNotification('submitted', event, req.user).catch(console.error);
+        res.json({ success: true, message: 'Event submitted for Dean approval', data: event });
+    } catch (err) {
+        res.status(500).json({ success: false, message: err.message });
+    }
+};
+
 /* ─── SUBMIT SEMESTER FOR APPROVAL ──────────────────────────── */
 const submitSemesterForApproval = async (req, res) => {
     try {
-        const { academicYear, semesterName } = req.body;
+        const { academicYear, semesterName, department } = req.body;
+        const targetDept = department || req.user.department || null;
 
         const ay = await AcademicYear.findOne({ label: academicYear });
         if (!ay) return res.status(404).json({ success: false, message: 'Academic Year not found' });
 
-        const sem = ay.semesters.find(s => s.name === semesterName);
-        if (!sem) return res.status(404).json({ success: false, message: 'Semester not found' });
-
-        // Update semester status
-        sem.status = 'Under Review';
-        sem.submittedAt = new Date();
-        sem.submittedBy = req.user._id;
+        // Find or create semester entry for this department
+        let sem = ay.semesters.find(s => s.name === semesterName && (s.department === targetDept || (!s.department && !targetDept)));
+        if (!sem) {
+            sem = {
+                name: semesterName,
+                department: targetDept,
+                status: 'Under Review',
+                submittedAt: new Date(),
+                submittedBy: req.user._id,
+                submittedByName: getUserName(req.user),
+                version: 1
+            };
+            ay.semesters.push(sem);
+        } else {
+            sem.status = 'Under Review';
+            sem.submittedAt = new Date();
+            sem.submittedBy = req.user._id;
+            sem.submittedByName = getUserName(req.user);
+            if (targetDept) sem.department = targetDept;
+        }
 
         if (ay.status === 'Not Started' || ay.status === 'Draft') {
             ay.status = 'Under Review';
@@ -489,17 +586,35 @@ const submitSemesterForApproval = async (req, res) => {
 
         await ay.save();
 
-        // Update events
+        // Update events belonging to this semester and department
+        const eventFilter = {
+            academicYear,
+            semester: semesterName,
+            isArchived: false,
+            approvalStatus: { $in: ['Draft', 'Rejected', 'Changes-Requested'] }
+        };
+        if (targetDept && targetDept !== 'All') {
+            eventFilter.$or = [{ department: targetDept }, { department: null }];
+        }
+
         const result = await AcademicEvent.updateMany(
-            { academicYear, semester: semesterName, isArchived: false, approvalStatus: { $in: ['Draft', 'Rejected', 'Changes-Requested'] } },
+            eventFilter,
             { $set: { approvalStatus: 'Pending', submittedAt: new Date() } }
         );
 
-        // Send Notification to Dean
-        const eventMock = { title: `${semesterName} Plan`, eventCategory: 'University', creatorId: req.user._id };
+        // Send notification to the Dean of that department
+        const eventMock = {
+            title: `${targetDept ? targetDept + ' ' : ''}${semesterName} Academic Calendar`,
+            eventCategory: 'Department',
+            department: targetDept,
+            creatorId: req.user._id
+        };
         sendCalendarNotification('submitted', eventMock, req.user).catch(console.error);
 
-        res.json({ success: true, message: `Semester submitted for Dean approval. Updated ${result.modifiedCount} events.` });
+        res.json({
+            success: true,
+            message: `Academic calendar for ${semesterName} submitted for Dean approval. Updated ${result.modifiedCount} events.`
+        });
     } catch (err) {
         res.status(500).json({ success: false, message: err.message });
     }
@@ -508,25 +623,44 @@ const submitSemesterForApproval = async (req, res) => {
 /* ─── DEAN APPROVE SEMESTER (Publish) ────────────────────────── */
 const approveSemester = async (req, res) => {
     try {
-        const { academicYear, semesterName } = req.body;
+        const { academicYear, semesterName, department } = req.body;
         const user = req.user;
+
+        // Authoritative role check: Dean or Admin
+        if (user.role !== 'admin' && user.facultyPosition !== 'Dean') {
+            return res.status(403).json({ success: false, message: 'Only Dean or Administrator is authorized to approve academic calendars.' });
+        }
 
         const ay = await AcademicYear.findOne({ label: academicYear });
         if (!ay) return res.status(404).json({ success: false, message: 'Academic Year not found' });
 
-        const sem = ay.semesters.find(s => s.name === semesterName);
-        if (!sem) return res.status(404).json({ success: false, message: 'Semester not found' });
+        const targetDept = department || user.department;
+        let sem = ay.semesters.find(s => s.name === semesterName && (!targetDept || s.department === targetDept || !s.department));
+        if (!sem) return res.status(404).json({ success: false, message: 'Semester plan not found' });
 
-        sem.status = 'Published';
+        // Department scope enforcement: Dean can only approve within their department scope
+        if (user.role !== 'admin' && user.department && sem.department && sem.department !== user.department && sem.department !== 'All') {
+            return res.status(403).json({ success: false, message: `Unauthorized: You are Dean of ${user.department}, cannot approve calendars for ${sem.department}.` });
+        }
+
+        sem.status = 'Approved';
+        sem.isActive = true;
         sem.approvedAt = new Date();
         sem.approvedBy = user._id;
+        sem.approvedByName = getUserName(user);
+        sem.changesRequested = undefined;
 
         ay.status = 'Published';
         await ay.save();
 
-        // Approve and publish all events
+        // Approve and publish all associated events
+        const eventFilter = { academicYear, semester: semesterName, isArchived: false };
+        if (sem.department && sem.department !== 'All') {
+            eventFilter.$or = [{ department: sem.department }, { department: null }];
+        }
+
         await AcademicEvent.updateMany(
-            { academicYear, semester: semesterName, isArchived: false },
+            eventFilter,
             {
                 $set: {
                     approvalStatus: 'Approved',
@@ -541,15 +675,25 @@ const approveSemester = async (req, res) => {
             }
         );
 
-        // Send notifications
-        const eventMock = { title: `${semesterName} Plan`, eventCategory: 'University', creatorId: sem.submittedBy || user._id };
+        // Notify submitting HOD
+        const eventMock = {
+            title: `${sem.department ? sem.department + ' ' : ''}${semesterName} Academic Calendar`,
+            eventCategory: 'Department',
+            creatorId: sem.submittedBy || user._id,
+            department: sem.department
+        };
         sendCalendarNotification('approved', eventMock, user).catch(console.error);
 
-        // Also trigger general notification
-        const pubMock = { title: `Semester Calendar for ${academicYear} - ${semesterName}`, eventCategory: 'University', visibilityScope: 'All' };
+        // Publish notification to department / university
+        const pubMock = {
+            title: `Official Academic Calendar for ${academicYear} - ${semesterName}`,
+            eventCategory: 'University',
+            visibilityScope: sem.department ? 'Department' : 'All',
+            department: sem.department
+        };
         sendCalendarNotification('published', pubMock, user).catch(console.error);
 
-        res.json({ success: true, message: `${semesterName} has been approved and published.` });
+        res.json({ success: true, message: `Academic calendar for ${semesterName} has been approved and published.` });
     } catch (err) {
         res.status(500).json({ success: false, message: err.message });
     }
@@ -558,59 +702,101 @@ const approveSemester = async (req, res) => {
 /* ─── DEAN REJECT SEMESTER ─────────────────────────────────── */
 const rejectSemester = async (req, res) => {
     try {
-        const { academicYear, semesterName, reason } = req.body;
+        const { academicYear, semesterName, department, reason } = req.body;
         const user = req.user;
+
+        if (user.role !== 'admin' && user.facultyPosition !== 'Dean') {
+            return res.status(403).json({ success: false, message: 'Only Dean or Administrator is authorized to reject academic calendars.' });
+        }
+
+        if (!reason || !reason.trim()) {
+            return res.status(400).json({ success: false, message: 'Rejection reason is mandatory.' });
+        }
 
         const ay = await AcademicYear.findOne({ label: academicYear });
         if (!ay) return res.status(404).json({ success: false, message: 'Academic Year not found' });
 
-        const sem = ay.semesters.find(s => s.name === semesterName);
-        if (!sem) return res.status(404).json({ success: false, message: 'Semester not found' });
+        const targetDept = department || user.department;
+        let sem = ay.semesters.find(s => s.name === semesterName && (!targetDept || s.department === targetDept || !s.department));
+        if (!sem) return res.status(404).json({ success: false, message: 'Semester plan not found' });
 
         sem.status = 'Rejected';
-        sem.rejectionReason = reason || 'No reason provided';
+        sem.rejectionReason = reason.trim();
+        sem.reviewedAt = new Date();
+        sem.reviewedBy = user._id;
+        sem.reviewedByName = getUserName(user);
         await ay.save();
 
-        // Mark events rejected
+        const eventFilter = { academicYear, semester: semesterName, isArchived: false, approvalStatus: 'Pending' };
+        if (sem.department && sem.department !== 'All') {
+            eventFilter.$or = [{ department: sem.department }, { department: null }];
+        }
         await AcademicEvent.updateMany(
-            { academicYear, semester: semesterName, isArchived: false, approvalStatus: 'Pending' },
-            { $set: { approvalStatus: 'Rejected', rejectionReason: reason } }
+            eventFilter,
+            { $set: { approvalStatus: 'Rejected', rejectionReason: reason.trim() } }
         );
 
-        const eventMock = { title: `${semesterName} Plan`, eventCategory: 'University', creatorId: sem.submittedBy || user._id, rejectionReason: reason };
+        const eventMock = {
+            title: `${sem.department ? sem.department + ' ' : ''}${semesterName} Academic Calendar`,
+            eventCategory: 'Department',
+            creatorId: sem.submittedBy || user._id,
+            rejectionReason: reason.trim()
+        };
         sendCalendarNotification('rejected', eventMock, user).catch(console.error);
 
-        res.json({ success: true, message: `${semesterName} has been rejected.` });
+        res.json({ success: true, message: `Academic calendar for ${semesterName} has been rejected.` });
     } catch (err) {
         res.status(500).json({ success: false, message: err.message });
     }
 };
 
-/* ─── DEAN REQUEST CHANGES ──────────────────────────────────── */
+/* ─── DEAN REQUEST CHANGES (Send Back) ──────────────────────── */
 const requestChangesSemester = async (req, res) => {
     try {
-        const { academicYear, semesterName, comment } = req.body;
+        const { academicYear, semesterName, department, comment, reason } = req.body;
         const user = req.user;
+        const feedback = (comment || reason || '').trim();
+
+        if (user.role !== 'admin' && user.facultyPosition !== 'Dean') {
+            return res.status(403).json({ success: false, message: 'Only Dean or Administrator can request calendar revisions.' });
+        }
+
+        if (!feedback) {
+            return res.status(400).json({ success: false, message: 'Feedback / revision instructions are mandatory when sending back for review.' });
+        }
 
         const ay = await AcademicYear.findOne({ label: academicYear });
         if (!ay) return res.status(404).json({ success: false, message: 'Academic Year not found' });
 
-        const sem = ay.semesters.find(s => s.name === semesterName);
-        if (!sem) return res.status(404).json({ success: false, message: 'Semester not found' });
+        const targetDept = department || user.department;
+        let sem = ay.semesters.find(s => s.name === semesterName && (!targetDept || s.department === targetDept || !s.department));
+        if (!sem) return res.status(404).json({ success: false, message: 'Semester plan not found' });
 
         sem.status = 'Changes-Requested';
-        sem.changesRequested = comment || 'No comments';
+        sem.changesRequested = feedback;
+        sem.reviewedAt = new Date();
+        sem.reviewedBy = user._id;
+        sem.reviewedByName = getUserName(user);
         await ay.save();
 
+        const eventFilter = { academicYear, semester: semesterName, isArchived: false, approvalStatus: 'Pending' };
+        if (sem.department && sem.department !== 'All') {
+            eventFilter.$or = [{ department: sem.department }, { department: null }];
+        }
         await AcademicEvent.updateMany(
-            { academicYear, semester: semesterName, isArchived: false, approvalStatus: 'Pending' },
-            { $set: { approvalStatus: 'Changes-Requested', adminComment: comment } }
+            eventFilter,
+            { $set: { approvalStatus: 'Changes-Requested', adminComment: feedback } }
         );
 
-        const eventMock = { title: `${semesterName} Plan`, eventCategory: 'University', creatorId: sem.submittedBy || user._id, adminComment: comment };
+        const eventMock = {
+            title: `${sem.department ? sem.department + ' ' : ''}${semesterName} Academic Calendar`,
+            eventCategory: 'Department',
+            creatorId: sem.submittedBy || user._id,
+            adminComment: feedback
+        };
         sendCalendarNotification('changes_requested', eventMock, user).catch(console.error);
 
-        res.json({ success: true, message: 'Changes requested.' });
+        res.json({ success: true, message: 'Academic calendar sent back to department with revision notes.' });
     } catch (err) {
         res.status(500).json({ success: false, message: err.message });
     }
@@ -673,12 +859,16 @@ const archiveSemester = async (req, res) => {
 /* ─── GET EVENTS PREVIEW ────────────────────────────────────── */
 const getEventsPreview = async (req, res) => {
     try {
-        const { academicYear, semester } = req.query;
-        const events = await AcademicEvent.find({
+        const { academicYear, semester, department } = req.query;
+        const query = {
             academicYear,
             semester,
             isArchived: false
-        }).sort({ startDate: 1 }).lean();
+        };
+        if (department && department !== 'University-wide' && department !== 'All') {
+            query.$or = [{ department }, { department: null }, { department: 'All' }];
+        }
+        const events = await AcademicEvent.find(query).sort({ startDate: 1 }).lean();
 
         res.json({ success: true, data: events });
     } catch (err) {
@@ -999,6 +1189,7 @@ module.exports = {
     updateEvent,
     deleteEvent,
     restoreEvent,
+    submitEvent,
     submitSemesterForApproval,
     approveSemester,
     rejectSemester,

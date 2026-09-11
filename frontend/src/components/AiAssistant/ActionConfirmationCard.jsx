@@ -3,7 +3,7 @@ import { FaCheckCircle, FaTimesCircle, FaSpinner, FaShieldAlt } from 'react-icon
 import axios from 'axios';
 import { toast } from 'react-toastify';
 
-const ActionConfirmationCard = ({ action, onExecuted }) => {
+const ActionConfirmationCard = ({ action, onExecuted, onCancelled }) => {
     const [loading, setLoading] = useState(false);
     const [status, setStatus] = useState('PENDING'); // 'PENDING' | 'SUCCESS' | 'CANCELLED' | 'ERROR'
     const [resultMessage, setResultMessage] = useState('');
@@ -22,6 +22,7 @@ const ActionConfirmationCard = ({ action, onExecuted }) => {
             setStatus('SUCCESS');
             setResultMessage(res.data.message || 'Action executed successfully!');
             toast.success(res.data.message || 'Action executed!');
+            // Pass full API response so drawer can render a follow-up message bubble
             if (onExecuted) onExecuted(res.data);
         } catch (error) {
             console.error('Action execution failed:', error);
@@ -37,6 +38,8 @@ const ActionConfirmationCard = ({ action, onExecuted }) => {
     const handleCancel = () => {
         setStatus('CANCELLED');
         toast.info('Action cancelled.');
+        // Notify parent so it can clear pendingAction from chat state
+        if (onCancelled) onCancelled();
     };
 
     if (status === 'SUCCESS') {

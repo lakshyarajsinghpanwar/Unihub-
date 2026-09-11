@@ -6,13 +6,85 @@ const { notifyUser, notifyRegistrars, notifyAdmins } = require('../utils/notific
 const asyncHandler = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 
 /**
+ * Helper to check if a requirement applies to a student based on admission pathway / entry qualification
+ */
+const checkRequirementApplicability = (user, reqItem) => {
+    if (!user) return { isApplicable: true, applicableReason: null };
+
+    if (user.role !== 'student') {
+        // For staff/faculty, check applicableStaffPositions
+        if (reqItem.applicableStaffPositions && reqItem.applicableStaffPositions.length > 0) {
+            const pos = user.staffPosition || user.facultyPosition;
+            if (pos && !reqItem.applicableStaffPositions.includes(pos)) {
+                return {
+                    isApplicable: false,
+                    applicableReason: `Not required for staff position: ${pos}`
+                };
+            }
+        }
+        return { isApplicable: true, applicableReason: null };
+    }
+
+    const admissionType = user.admissionType || 'Regular';
+    const isLateralOrDiploma = ['Lateral Entry', 'Diploma Entry'].includes(admissionType) || user.programs === 'Diploma';
+
+    // 1. Check applicablePrograms if defined
+    if (reqItem.applicablePrograms && reqItem.applicablePrograms.length > 0 && user.programs) {
+        if (!reqItem.applicablePrograms.includes(user.programs)) {
+            return {
+                isApplicable: false,
+                applicableReason: `Not required for ${user.programs} program`
+            };
+        }
+    }
+
+    // 2. Check applicableAdmissionTypes if defined on requirement
+    if (reqItem.applicableAdmissionTypes && reqItem.applicableAdmissionTypes.length > 0) {
+        if (!reqItem.applicableAdmissionTypes.includes(admissionType)) {
+            if (reqItem.code === 'diploma_cert') {
+                return {
+                    isApplicable: false,
+                    applicableReason: 'Student admission pathway is 12th / Higher Secondary (Regular UG)'
+                };
+            }
+            if (reqItem.code === 'twelfth_marksheet') {
+                return {
+                    isApplicable: false,
+                    applicableReason: 'Student admission pathway is Diploma / Lateral Entry'
+                };
+            }
+            return {
+                isApplicable: false,
+                applicableReason: `Not required for ${admissionType} admission pathway`
+            };
+        }
+    }
+
+    // 3. Fallback check for 12th vs Diploma
+    if (reqItem.code === 'diploma_cert' && !isLateralOrDiploma) {
+        return {
+            isApplicable: false,
+            applicableReason: 'Student admission pathway is 12th / Higher Secondary (Regular UG)'
+        };
+    }
+    if (reqItem.code === 'twelfth_marksheet' && isLateralOrDiploma) {
+        return {
+            isApplicable: false,
+            applicableReason: 'Student admission pathway is Diploma / Lateral Entry'
+        };
+    }
+
+    return { isApplicable: true, applicableReason: null };
+};
+
+/**
  * Evaluates and synchronizes overall verification status for a user
  */
 const evaluateUserVerificationStatus = async (userId) => {
     const user = await User.findById(userId);
     if (!user) return;
 
-    // Find all active requirements matching this user
+    // Find all active requirements matching this user's role
     const reqFilter = {
         isActive: true,
         applicableRole: { $in: [user.role, 'all'] }
@@ -24,7 +96,16 @@ const evaluateUserVerificationStatus = async (userId) => {
         ];
     }
     const matchingReqs = await DocumentRequirement.find(reqFilter);
-    const requiredCodes = matchingReqs.filter(r => r.isRequired).map(r => r.code);
+    
+    // Filter ONLY applicable required codes
+    const requiredCodes = [];
+    for (const reqItem of matchingReqs) {
+        if (!reqItem.isRequired) continue;
+        const { isApplicable } = checkRequirementApplicability(user, reqItem);
+        if (isApplicable) {
+            requiredCodes.push(reqItem.code);
+        }
+    }
 
     const userDocs = await DocumentVerification.find({ owner: userId });
 
@@ -50,9 +131,15 @@ const evaluateUserVerificationStatus = async (userId) => {
             await doc.save();
         }
 
-        if (doc.status === 'OVERDUE') hasOverdue = true;
-        if (doc.status === 'REJECTED' || doc.status === 'Correction Required') hasRejected = true;
-        if (['UPLOADED', 'UNDER_REVIEW', 'RESUBMITTED'].includes(doc.status)) hasUploaded = true;
+        // Only count toward user status if document is actually applicable
+        const matchingReqItem = matchingReqs.find(r => r.code === doc.documentCode || r.name === doc.documentType);
+        const applicability = matchingReqItem ? checkRequirementApplicability(user, matchingReqItem) : { isApplicable: true };
+
+        if (applicability.isApplicable) {
+            if (doc.status === 'OVERDUE') hasOverdue = true;
+            if (doc.status === 'REJECTED' || doc.status === 'Correction Required') hasRejected = true;
+            if (['UPLOADED', 'UNDER_REVIEW', 'RESUBMITTED'].includes(doc.status)) hasUploaded = true;
+        }
     }
 
     for (const reqCode of requiredCodes) {
@@ -108,8 +195,9 @@ const getMyDocuments = asyncHandler(async (req, res) => {
     // 3. Fetch existing user documents
     const existingDocs = await DocumentVerification.find({ owner: user._id }).sort({ createdAt: -1 });
 
-    // 4. Merge requirements with existing uploads
+    // 4. Merge requirements with existing uploads & evaluate applicability
     const checklist = matchingReqs.map(reqItem => {
+        const { isApplicable, applicableReason } = checkRequirementApplicability(user, reqItem);
         const found = existingDocs.find(d =>
             (d.requirement && d.requirement.toString() === reqItem._id.toString()) ||
             d.documentCode === reqItem.code ||
@@ -120,7 +208,10 @@ const getMyDocuments = asyncHandler(async (req, res) => {
             return {
                 ...found.toObject(),
                 requirementDetails: reqItem,
-                isRequired: reqItem.isRequired
+                isRequired: isApplicable ? reqItem.isRequired : false,
+                isApplicable,
+                applicableReason,
+                status: isApplicable ? found.status : 'NOT_APPLICABLE'
             };
         }
 
@@ -132,8 +223,10 @@ const getMyDocuments = asyncHandler(async (req, res) => {
             documentType: reqItem.name,
             title: reqItem.name,
             description: reqItem.description,
-            status: 'PENDING_UPLOAD',
-            isRequired: reqItem.isRequired,
+            status: isApplicable ? 'PENDING_UPLOAD' : 'NOT_APPLICABLE',
+            isRequired: isApplicable ? reqItem.isRequired : false,
+            isApplicable,
+            applicableReason,
             requirementDetails: reqItem,
             versionHistory: [],
             auditTrail: []
@@ -146,23 +239,40 @@ const getMyDocuments = asyncHandler(async (req, res) => {
         if (!alreadyIncluded) {
             checklist.push({
                 ...d.toObject(),
-                isRequired: false
+                isRequired: false,
+                isApplicable: true,
+                applicableReason: null
             });
         }
     }
 
-    const updatedUser = await User.findById(user._id).select('verificationStatus academicHistory idType idNumber');
+    const updatedUser = await User.findById(user._id).select('verificationStatus academicHistory idType idNumber admissionType');
 
-    const total = checklist.length;
-    const approved = checklist.filter(d => ['APPROVED', 'Verified'].includes(d.status)).length;
-    const pending = checklist.filter(d => ['PENDING_UPLOAD', 'Pending'].includes(d.status)).length;
-    const underReview = checklist.filter(d => ['UPLOADED', 'UNDER_REVIEW', 'RESUBMITTED'].includes(d.status)).length;
-    const rejected = checklist.filter(d => ['REJECTED', 'Correction Required'].includes(d.status)).length;
-    const overdue = checklist.filter(d => d.status === 'OVERDUE').length;
+    // Filter metrics counting ONLY applicable documents
+    const applicableDocs = checklist.filter(d => d.isApplicable !== false);
+    const notApplicableDocs = checklist.filter(d => d.isApplicable === false);
+
+    const total = applicableDocs.length;
+    const required = applicableDocs.filter(d => d.isRequired).length;
+    const approved = applicableDocs.filter(d => ['APPROVED', 'Verified'].includes(d.status)).length;
+    const pending = applicableDocs.filter(d => ['PENDING_UPLOAD', 'Pending'].includes(d.status)).length;
+    const underReview = applicableDocs.filter(d => ['UPLOADED', 'UNDER_REVIEW', 'RESUBMITTED'].includes(d.status)).length;
+    const rejected = applicableDocs.filter(d => ['REJECTED', 'Correction Required'].includes(d.status)).length;
+    const overdue = applicableDocs.filter(d => d.status === 'OVERDUE').length;
 
     res.json({
         overallStatus: updatedUser.verificationStatus,
-        summary: { total, approved, pending, underReview, rejected, overdue },
+        admissionType: user.admissionType || 'Regular',
+        summary: {
+            total,
+            required,
+            approved,
+            pending,
+            underReview,
+            rejected,
+            overdue,
+            notApplicable: notApplicableDocs.length
+        },
         documents: checklist
     });
 });
@@ -377,7 +487,7 @@ const getRegistrarQueue = asyncHandler(async (req, res) => {
     }
 
     const docs = await DocumentVerification.find(filter)
-        .populate('owner', 'name enrollmentNo email department course programs semester division academicHistory idType idNumber verificationStatus')
+        .populate('owner', 'name enrollmentNo email department course programs admissionType semester division academicHistory idType idNumber verificationStatus')
         .sort({ updatedAt: -1, createdAt: -1 });
 
     // Optional program filter on populated owner

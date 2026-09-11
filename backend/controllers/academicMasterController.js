@@ -516,15 +516,59 @@ const upsertCurriculum = async (req, res) => {
             return res.status(400).json({ message: 'At least one subject is required for curriculum mapping' });
         }
 
+        // ── Relational Hierarchy Validation ──────────────────────────────────
+        // 1. Verify program exists
+        const progDoc = await Program.findOne({ name: new RegExp(`^${program.trim()}$`, 'i') });
+        if (!progDoc) {
+            return res.status(400).json({ message: `Invalid academic combination: Program "${program}" does not exist in master records.` });
+        }
+
+        // 2. Verify course belongs to this program
+        const courseDoc = await Course.findOne({
+            name: new RegExp(`^${course.trim()}$`, 'i'),
+            program: new RegExp(`^${program.trim()}$`, 'i')
+        });
+        if (!courseDoc) {
+            return res.status(400).json({ message: `Invalid academic combination: Course "${course}" does not belong to Program "${program}".` });
+        }
+
+        // 3. Verify department belongs to this course
         const normalizedDept = normalizeDepartmentName(department);
+        const deptDoc = await Department.findOne({
+            $or: [
+                { name: new RegExp(`^${normalizedDept}$`, 'i') },
+                { name: new RegExp(`^${department.trim()}$`, 'i') }
+            ]
+        });
+        if (!deptDoc) {
+            return res.status(400).json({ message: `Invalid academic combination: Department "${department}" does not exist.` });
+        }
+        if (deptDoc.courses && deptDoc.courses.length > 0) {
+            const hasCourse = deptDoc.courses.some(c => c.toLowerCase() === course.trim().toLowerCase());
+            if (!hasCourse) {
+                return res.status(400).json({ message: `Invalid academic combination: Department "${department}" is not mapped to Course "${course}".` });
+            }
+        }
+
+        // 4. Verify specialization belongs to this department if not 'Core'
         const spec = specialization || 'Core';
+        if (spec !== 'Core') {
+            const specDoc = await Specialization.findOne({
+                name: new RegExp(`^${spec.trim()}$`, 'i'),
+                department: new RegExp(`^${deptDoc.name}$`, 'i')
+            });
+            if (!specDoc) {
+                return res.status(400).json({ message: `Invalid academic combination: Specialization "${spec}" does not belong to Department "${department}".` });
+            }
+        }
+
         const yr = Number(year);
         const sem = Number(semester);
 
         const filter = {
-            program: program.trim(),
-            course: course.trim(),
-            department: normalizedDept,
+            program: progDoc.name,
+            course: courseDoc.name,
+            department: deptDoc.name,
             specialization: spec,
             year: yr,
             semester: sem

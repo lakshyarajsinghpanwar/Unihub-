@@ -3,6 +3,7 @@ const router = express.Router();
 const {
     getSystemConfig,
     updateSystemConfig,
+    getSystemConfigAuditLogs,
     getDatabaseHealth,
     getDatabaseStats,
     getCollectionStats,
@@ -26,6 +27,11 @@ router.get('/config',
 router.put('/config',
     requirePermission('System Configuration Access'),
     updateSystemConfig
+);
+
+router.get('/audit-logs',
+    requirePermission('System Configuration Access'),
+    getSystemConfigAuditLogs
 );
 
 // ── Database Management ────────────────────────────────────────────────────

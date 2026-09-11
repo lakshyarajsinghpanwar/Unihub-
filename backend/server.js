@@ -43,6 +43,10 @@ app.use((req, res, next) => {
     next();
 });
 
+// Maintenance Mode Guard
+const maintenanceMiddleware = require('./middleware/maintenanceMiddleware');
+app.use(maintenanceMiddleware);
+
 // Routes
 app.use('/api/auth', require('./routes/authRoutes'));
 app.use('/api/users', require('./routes/userRoutes'));

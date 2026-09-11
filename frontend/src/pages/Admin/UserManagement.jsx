@@ -6,88 +6,266 @@ import {
     FaTrash, FaEdit, FaEye, FaPlus, FaUsers,
     FaUserGraduate, FaChalkboardTeacher, FaUserTie,
     FaUserShield, FaSearch, FaTimes, FaPhone,
-    FaEnvelope, FaMapMarkerAlt, FaCalendarAlt, FaIdCard
+    FaEnvelope, FaMapMarkerAlt, FaCalendarAlt, FaIdCard,
+    FaCheckCircle, FaShieldAlt, FaGraduationCap, FaBriefcase
 } from 'react-icons/fa';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { subjectsByDepartment, generateDivisions } from '../../constants/academicData';
+import AdminPageHeader from '../../components/Admin/AdminPageHeader';
+import AdminMetricCard from '../../components/Admin/AdminMetricCard';
+import AdminModal from '../../components/Admin/AdminModal';
+import UserProfileModal from '../../components/Admin/UserProfileModal';
+import UserEditModal from '../../components/Admin/UserEditModal';
+
+const API = 'http://localhost:5001/api';
+
+// Authoritative values from the backend User model — do not add positions that
+// do not exist in the database.
+const FACULTY_POSITIONS = ['Professor', 'Associate Professor', 'Assistant Professor', 'Lecturer', 'HOD', 'Dean', 'Teaching Assistant', 'Lab Instructor'];
+const ADMIN_ROLES = ['Super Admin', 'System Admin', 'Academic Admin', 'Department Admin'];
+const ADMIN_EMPLOYMENT_LEVELS = ['Permanent', 'Temporary', 'Contract'];
+const ADMIN_WORK_STATUSES = ['Active', 'On Leave', 'Suspended'];
+const ADMIN_SHIFT_TIMINGS = ['7:30 AM – 2:30 PM', '9:30 AM – 4:20 PM', 'Full Time'];
+const FACULTY_WORK_STATUSES = ['Active', 'On Leave', 'Retired'];
+const STUDENT_STATUSES = ['Active', 'Inactive', 'Graduated', 'Suspended', 'Withdrawn'];
+const ADMISSION_TYPES = ['Regular', 'Lateral Entry', 'Diploma Entry', 'Transfer', 'International'];
+const COURSES = ['B.Tech', 'M.Tech', 'BCA', 'MCA', 'B.Sc', 'M.Sc', 'Diploma'];
+const BLOOD_GROUPS = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'];
+const STAFF_TYPES = ['Administrative', 'Technical', 'Support', 'Maintenance', 'Security', 'Other'];
+
+const ROLE_OPTIONS = [
+    { value: 'all', label: 'All Users' },
+    { value: 'student', label: 'Student' },
+    { value: 'faculty', label: 'Teaching Staff' },
+    { value: 'staff', label: 'Non-Teaching Staff' },
+    { value: 'admin', label: 'Admin' }
+];
+
+const ROLE_LABELS = {
+    admin: 'Admin',
+    student: 'Student',
+    faculty: 'Teaching Staff',
+    staff: 'Non-Teaching Staff'
+};
+
+const uniqueSorted = (values) => [...new Set(values.filter(Boolean))].sort((a, b) => a.localeCompare(b));
+
+const getPositionOptions = (users, role) => {
+    if (role === 'student') return [];
+    if (role === 'faculty') return uniqueSorted(users.filter(u => u.role === 'faculty').map(u => u.facultyPosition));
+    if (role === 'staff') return uniqueSorted(users.filter(u => u.role === 'staff').map(u => u.staffPosition));
+    if (role === 'admin') return uniqueSorted(users.filter(u => u.role === 'admin').map(u => u.adminRole));
+    return uniqueSorted(users.flatMap(u => [u.facultyPosition, u.staffPosition, u.adminRole]));
+};
+
+const getDepartmentOptions = (users, role) => {
+    if (role === 'all') return uniqueSorted(users.flatMap(u => [u.department, u.staffDepartment, u.adminDepartment]));
+    if (role === 'staff') return uniqueSorted(users.filter(u => u.role === 'staff').map(u => u.staffDepartment));
+    if (role === 'admin') return uniqueSorted(users.filter(u => u.role === 'admin').map(u => u.adminDepartment));
+    return uniqueSorted(users.filter(u => u.role === role).map(u => u.department));
+};
+
+const getStatusOptions = (users, role) => {
+    if (role === 'student') return uniqueSorted(users.filter(u => u.role === 'student').map(u => u.studentStatus));
+    if (role === 'faculty') return uniqueSorted(users.filter(u => u.role === 'faculty').map(u => u.workStatus));
+    if (role === 'admin' || role === 'staff') return uniqueSorted(users.filter(u => u.role === role).map(u => u.adminWorkStatus || u.workStatus));
+    return uniqueSorted(users.flatMap(u => [u.studentStatus, u.workStatus, u.adminWorkStatus]));
+};
+
+const matchesPosition = (user, position) => {
+    if (user.role === 'faculty') return user.facultyPosition === position;
+    if (user.role === 'staff') return user.staffPosition === position;
+    if (user.role === 'admin') return user.adminRole === position;
+    return false;
+};
+
+const matchesDepartment = (user, department) => {
+    const val = user.role === 'staff' ? user.staffDepartment : user.role === 'admin' ? user.adminDepartment : user.department;
+    return val === department;
+};
+
+const matchesStatus = (user, status) => {
+    const val = user.role === 'student' ? user.studentStatus
+        : user.role === 'faculty' ? user.workStatus
+            : user.adminWorkStatus || user.workStatus;
+    return val === status;
+};
+
+const accountStatus = (user) => {
+    if (user.role === 'student') return user.studentStatus;
+    if (user.role === 'faculty') return user.workStatus;
+    return user.adminWorkStatus || user.workStatus || 'Active';
+};
+
+const roleSubtitle = (user) => {
+    if (user.role === 'admin') return user.adminRole || 'Admin';
+    if (user.role === 'faculty') return user.facultyPosition || 'Teaching Staff';
+    if (user.role === 'staff') return user.staffPosition || 'Non-Teaching Staff';
+    return [user.course, user.department].filter(Boolean).join(' · ') || 'Student';
+};
 
 const UserManagement = () => {
     const navigate = useNavigate();
+    const [searchParams, setSearchParams] = useSearchParams();
+
     const [users, setUsers] = useState([]);
     const [filteredUsers, setFilteredUsers] = useState([]);
+    const [counts, setCounts] = useState(null);
     const [selectedRole, setSelectedRole] = useState('all');
+    const [selectedPosition, setSelectedPosition] = useState('all');
+    const [selectedDepartment, setSelectedDepartment] = useState('all');
+    const [selectedStatus, setSelectedStatus] = useState('all');
     const [searchQuery, setSearchQuery] = useState('');
     const [loading, setLoading] = useState(true);
 
     // Modals state
     const [viewingUser, setViewingUser] = useState(null);
     const [editingUser, setEditingUser] = useState(null);
-    const [editFormData, setEditFormData] = useState({});
+    const [departmentsList, setDepartmentsList] = useState([]);
+    const [hostelTree, setHostelTree] = useState([]);
 
     useEffect(() => {
+        // Support deep links such as /admin/users?role=student (used by old
+        // /admin/student-records, /admin/teaching-staff redirects).
+        const roleParam = searchParams.get('role');
+        if (['student', 'faculty', 'staff', 'admin'].includes(roleParam)) {
+            setSelectedRole(roleParam);
+        }
         fetchUsers();
+        fetchCounts();
+
+        // Fetch auxiliary master data for editing
+        const fetchAuxiliaryData = async () => {
+            try {
+                const token = localStorage.getItem('token');
+                const [deptRes, hostelRes] = await Promise.allSettled([
+                    axios.get('http://localhost:5001/api/academic-master/departments?all=true', { headers: { Authorization: `Bearer ${token}` } }),
+                    axios.get('http://localhost:5001/api/hostel-admin/availability', { headers: { Authorization: `Bearer ${token}` } })
+                ]);
+                if (deptRes.status === 'fulfilled') setDepartmentsList(deptRes.value.data || []);
+                if (hostelRes.status === 'fulfilled') setHostelTree(hostelRes.value.data || []);
+            } catch (e) {
+                console.warn('Auxiliary data fetch error:', e);
+            }
+        };
+        fetchAuxiliaryData();
+        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
 
     useEffect(() => {
         let result = users;
 
-        // Filter by role
         if (selectedRole !== 'all') {
             result = result.filter(user => user.role === selectedRole);
         }
 
-        // Search by name, email, or enrollment
         if (searchQuery) {
             const query = searchQuery.toLowerCase();
             result = result.filter(user =>
                 user.name?.toLowerCase().includes(query) ||
                 user.email?.toLowerCase().includes(query) ||
-                user.enrollmentNo?.toLowerCase().includes(query)
+                user.enrollmentNo?.toLowerCase().includes(query) ||
+                user.staffId?.toLowerCase().includes(query) ||
+                String(user.rollNumber || '').toLowerCase().includes(query) ||
+                user.department?.toLowerCase().includes(query) ||
+                user.staffDepartment?.toLowerCase().includes(query)
             );
         }
 
+        if (selectedPosition !== 'all') {
+            result = result.filter(user => matchesPosition(user, selectedPosition));
+        }
+
+        if (selectedDepartment !== 'all') {
+            result = result.filter(user => matchesDepartment(user, selectedDepartment));
+        }
+
+        if (selectedStatus !== 'all') {
+            result = result.filter(user => matchesStatus(user, selectedStatus));
+        }
+
         setFilteredUsers(result);
-    }, [selectedRole, searchQuery, users]);
+    }, [selectedRole, searchQuery, selectedPosition, selectedDepartment, selectedStatus, users]);
 
     const fetchUsers = async () => {
         try {
-            const res = await axios.get('http://localhost:5001/api/users');
+            const res = await axios.get(`${API}/users?limit=500`);
             setUsers(res.data);
             setFilteredUsers(res.data);
-        } catch (error) {
+        } catch {
             toast.error('Failed to fetch users');
         } finally {
             setLoading(false);
         }
     };
 
-    const handleDelete = async (user) => {
-        if (window.confirm(`Are you sure you want to delete ${user.name}? This action cannot be undone.`)) {
-            try {
-                await axios.delete(`http://localhost:5001/api/users/${user._id}`);
-                setUsers(users.filter(u => u._id !== user._id));
-                toast.success('User removed successfully');
-            } catch (error) {
-                toast.error('Failed to delete user');
-            }
-        }
-    };
-
-    const handleEdit = (user) => {
-        setEditingUser(user);
-        setEditFormData({ ...user });
-    };
-
-    const handleUpdate = async (e) => {
-        e.preventDefault();
+    const fetchCounts = async () => {
         try {
-            const res = await axios.put(`http://localhost:5001/api/users/${editingUser._id}`, editFormData);
-            setUsers(users.map(user => user._id === editingUser._id ? res.data : user));
-            setEditingUser(null);
-            toast.success('User updated successfully');
-        } catch (error) {
-            toast.error(error.response?.data?.message || 'Failed to update user');
+            const res = await axios.get(`${API}/users/counts`);
+            setCounts(res.data);
+        } catch {
+            // Counts fall back to client-side derivation from the user list.
         }
+    };
+
+    const handleRoleSelect = (id) => {
+        setSelectedRole(id);
+        setSelectedPosition('all');
+        setSelectedDepartment('all');
+        setSelectedStatus('all');
+        if (id === 'all') {
+            setSearchParams({}, { replace: true });
+        } else {
+            setSearchParams({ role: id }, { replace: true });
+        }
+    };
+
+    const handleDelete = async (user) => {
+        if (!window.confirm(`Are you sure you want to delete ${user.name}? This action cannot be undone.`)) {
+            return;
+        }
+        try {
+            await axios.delete(`${API}/users/${user._id}`);
+            toast.success('User removed successfully');
+            setUsers(users.filter(u => u._id !== user._id));
+            fetchCounts();
+        } catch (error) {
+            // 409 surfaces the backend dependency check (deactivate instead of delete).
+            toast.error(error.response?.data?.message || 'Failed to delete user');
+        }
+    };
+
+    const handleViewProfile = async (userSummary) => {
+        try {
+            const token = localStorage.getItem('token');
+            const res = await axios.get(`${API}/users/${userSummary._id}`, {
+                headers: { Authorization: `Bearer ${token}` }
+            });
+            setViewingUser(res.data);
+        } catch {
+            setViewingUser(userSummary);
+        }
+    };
+
+    const handleOpenEdit = async (userSummary) => {
+        try {
+            const token = localStorage.getItem('token');
+            const res = await axios.get(`${API}/users/${userSummary._id}`, {
+                headers: { Authorization: `Bearer ${token}` }
+            });
+            setEditingUser(res.data);
+        } catch {
+            setEditingUser(userSummary);
+        }
+    };
+
+    const handleUpdateSuccess = (updatedUser) => {
+        setUsers(prev => prev.map(u => u._id === updatedUser._id ? { ...u, ...updatedUser } : u));
+        setFilteredUsers(prev => prev.map(u => u._id === updatedUser._id ? { ...u, ...updatedUser } : u));
+        if (viewingUser && viewingUser._id === updatedUser._id) {
+            setViewingUser(updatedUser);
+        }
+        fetchCounts();
     };
 
     const getRoleIcon = (role) => {
@@ -107,21 +285,18 @@ const UserManagement = () => {
         staff: 'bg-yellow-100 text-yellow-700'
     };
 
-    const departments = [
-        { name: 'Computer Science & Engineering', code: 'CSE' },
-        { name: 'Artificial Intelligence & Data Science', code: 'AIDS' },
-        { name: 'Machine Learning', code: 'ML' },
-        { name: 'Data Science', code: 'DS' },
-        { name: 'Information Technology', code: 'IT' },
-        { name: 'Electronics & Communication Engineering', code: 'ECE' },
-        { name: 'Mechanical Engineering', code: 'ME' },
-        { name: 'Civil Engineering', code: 'CE' }
-    ];
+    const cardCounts = {
+        all: counts?.total ?? users.length,
+        student: counts?.students ?? users.filter(u => u.role === 'student').length,
+        faculty: counts?.teachingStaff ?? users.filter(u => u.role === 'faculty').length,
+        staff: counts?.nonTeachingStaff ?? users.filter(u => u.role === 'staff').length,
+        admin: counts?.admins ?? users.filter(u => u.role === 'admin').length
+    };
 
-    const facultyPositions = ['Professor', 'Associate Professor', 'Assistant Professor', 'Lecturer', 'Visiting Faculty'];
-    const courses = ['B.Tech', 'M.Tech', 'BCA', 'MCA', 'B.Sc', 'M.Sc', 'Diploma'];
-    const bloodGroups = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'];
-    const staffTypes = ['Administrative', 'Technical', 'Support', 'Maintenance', 'Security', 'Other'];
+    const positionOptions = getPositionOptions(users, selectedRole);
+    const departmentOptions = getDepartmentOptions(users, selectedRole);
+    const statusOptions = getStatusOptions(users, selectedRole);
+    const editDepartmentOptions = uniqueSorted(users.flatMap(u => [u.department, u.staffDepartment, u.adminDepartment]));
 
     if (loading) return <div className="flex justify-center items-center h-64"><div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary"></div></div>;
 
@@ -129,467 +304,214 @@ const UserManagement = () => {
         <div className="pb-10">
             <ToastContainer />
 
-            <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 mb-8">
-                <div>
-                    <h1 className="text-3xl font-bold text-gray-800">User Management</h1>
-                    <p className="text-gray-500">Manage all university members and their profiles</p>
-                </div>
-                <button
-                    onClick={() => navigate('/admin/register')}
-                    className="flex items-center gap-2 px-6 py-3 bg-primary text-white rounded-xl hover:bg-blue-700 shadow-lg transition-all transform hover:-translate-y-1"
-                >
-                    <FaPlus /> <span>Add New Member</span>
-                </button>
-            </div>
+            {/* Header */}
+            <AdminPageHeader
+                category="USER DIRECTORY & ACCESS"
+                title="User Management"
+                subtitle="Manage all university members, staff, faculty, students, and system credentials."
+                actions={
+                    <button
+                        onClick={() => navigate('/admin/register')}
+                        className="inline-flex items-center gap-2 px-4 py-2 bg-primary hover:bg-blue-700 text-white text-xs font-semibold rounded-xl shadow-xs transition"
+                    >
+                        <FaPlus size={11} />
+                        <span>Add New Member</span>
+                    </button>
+                }
+            />
 
             {/* Quick Stats & Role Filter */}
-            <div className="grid grid-cols-2 md:grid-cols-5 gap-4 mb-8">
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3.5 mb-6">
                 {[
-                    { id: 'all', label: 'All Members', icon: FaUsers, count: users.length, color: 'from-gray-500 to-gray-700' },
-                    { id: 'student', label: 'Students', icon: FaUserGraduate, count: users.filter(u => u.role === 'student').length, color: 'from-blue-500 to-blue-700' },
-                    { id: 'faculty', label: 'Teaching Staff', icon: FaChalkboardTeacher, count: users.filter(u => u.role === 'faculty').length, color: 'from-green-500 to-green-700' },
-                    { id: 'staff', label: 'Non-Teaching Staff', icon: FaUserTie, count: users.filter(u => u.role === 'staff').length, color: 'from-yellow-500 to-yellow-700' },
-                    { id: 'admin', label: 'Admins', icon: FaUserShield, count: users.filter(u => u.role === 'admin').length, color: 'from-purple-500 to-purple-700' }
+                    { id: 'all', label: 'All Members', icon: <FaUsers size={16} />, iconColorClass: 'bg-gray-100 text-gray-700' },
+                    { id: 'student', label: 'Students', icon: <FaGraduationCap size={16} />, iconColorClass: 'bg-blue-50 text-blue-600' },
+                    { id: 'faculty', label: 'Teaching Staff', icon: <FaChalkboardTeacher size={16} />, iconColorClass: 'bg-emerald-50 text-emerald-600' },
+                    { id: 'staff', label: 'Non-Teaching', icon: <FaBriefcase size={16} />, iconColorClass: 'bg-amber-50 text-amber-600' },
+                    { id: 'admin', label: 'Admins', icon: <FaShieldAlt size={16} />, iconColorClass: 'bg-purple-50 text-purple-600' }
                 ].map((item) => (
-                    <div
+                    <AdminMetricCard
                         key={item.id}
-                        onClick={() => setSelectedRole(item.id)}
-                        className={`cursor-pointer rounded-2xl p-4 shadow-md transition-all ${selectedRole === item.id
-                            ? 'bg-gradient-to-br ' + item.color + ' text-white scale-105 shadow-xl'
-                            : 'bg-white text-gray-700 hover:bg-gray-50 border border-gray-100'
-                            }`}
-                    >
-                        <div className="flex justify-between items-start mb-2">
-                            <item.icon size={20} className={selectedRole === item.id ? 'text-white' : 'text-gray-400'} />
-                            <span className="font-bold text-2xl">{item.count}</span>
-                        </div>
-                        <p className="text-sm font-semibold truncate">{item.label}</p>
-                    </div>
+                        label={item.label}
+                        value={cardCounts[item.id] ?? 0}
+                        icon={item.icon}
+                        iconColorClass={item.iconColorClass}
+                        selected={selectedRole === item.id}
+                        onClick={() => handleRoleSelect(item.id)}
+                        badge={selectedRole === item.id ? <span className="text-[10px] font-bold text-primary">Active Filter</span> : null}
+                    />
                 ))}
             </div>
 
-            {/* Search Bar */}
-            <div className="relative mb-8">
-                <FaSearch className="absolute left-4 top-1/2 transform -translate-y-1/2 text-gray-400" />
-                <input
-                    type="text"
-                    placeholder="Search by name, email, enrollment number..."
-                    className="w-full pl-12 pr-4 py-4 bg-white border border-gray-100 rounded-2xl shadow-sm focus:ring-2 focus:ring-primary focus:border-transparent"
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                />
+            {/* Search + Filters */}
+            <div className="bg-white rounded-xl border border-gray-200/90 shadow-xs p-4 mb-6 space-y-3">
+                <div className="relative">
+                    <FaSearch className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400" size={13} />
+                    <input
+                        type="text"
+                        placeholder="Search by name, email, enrollment number, staff ID, department..."
+                        className="w-full pl-9 pr-4 py-2 bg-gray-50/60 hover:bg-white focus:bg-white border border-gray-200/90 rounded-lg text-xs focus:ring-2 focus:ring-primary/20 focus:border-primary transition outline-none font-medium"
+                        value={searchQuery}
+                        onChange={(e) => setSearchQuery(e.target.value)}
+                    />
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                    <div>
+                        <label className="block text-[11px] font-bold text-gray-500 uppercase mb-1">User Type</label>
+                        <select
+                            className="w-full p-2 border border-gray-200 rounded-lg text-xs bg-white outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary"
+                            value={selectedRole}
+                            onChange={(e) => handleRoleSelect(e.target.value)}
+                        >
+                            {ROLE_OPTIONS.map(opt => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
+                        </select>
+                    </div>
+
+                    <div>
+                        <label className="block text-[11px] font-bold text-gray-500 uppercase mb-1">Position</label>
+                        <select
+                            className="w-full p-2 border border-gray-200 rounded-lg text-xs bg-white outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary disabled:bg-gray-50 disabled:text-gray-400"
+                            value={selectedPosition}
+                            disabled={selectedRole === 'student' || positionOptions.length === 0}
+                            onChange={(e) => setSelectedPosition(e.target.value)}
+                        >
+                            <option value="all">All Positions</option>
+                            {positionOptions.map(p => <option key={p} value={p}>{p}</option>)}
+                        </select>
+                    </div>
+
+                    <div>
+                        <label className="block text-[11px] font-bold text-gray-500 uppercase mb-1">Department</label>
+                        <select
+                            className="w-full p-2 border border-gray-200 rounded-lg text-xs bg-white outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary"
+                            value={selectedDepartment}
+                            onChange={(e) => setSelectedDepartment(e.target.value)}
+                        >
+                            <option value="all">All Departments</option>
+                            {departmentOptions.map(d => <option key={d} value={d}>{d}</option>)}
+                        </select>
+                    </div>
+
+                    <div>
+                        <label className="block text-[11px] font-bold text-gray-500 uppercase mb-1">Status</label>
+                        <select
+                            className="w-full p-2 border border-gray-200 rounded-lg text-xs bg-white outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary"
+                            value={selectedStatus}
+                            onChange={(e) => setSelectedStatus(e.target.value)}
+                        >
+                            <option value="all">All Statuses</option>
+                            {statusOptions.map(s => <option key={s} value={s}>{s}</option>)}
+                        </select>
+                    </div>
+                </div>
             </div>
 
             {/* User Cards Grid */}
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                 {filteredUsers.length === 0 ? (
-                    <div className="col-span-full py-20 text-center">
-                        <div className="text-gray-300 mb-4"><FaUsers size={64} className="mx-auto" /></div>
-                        <p className="text-gray-500 text-lg">No users found matching your criteria</p>
+                    <div className="col-span-full py-16 text-center bg-white rounded-xl border border-gray-200/90">
+                        <div className="text-gray-300 mb-3"><FaUsers size={40} className="mx-auto" /></div>
+                        <p className="text-gray-600 font-semibold text-sm">No users found matching your criteria</p>
+                        <p className="text-gray-400 text-xs mt-1">Try adjusting your search query or filters</p>
                     </div>
                 ) : (
                     filteredUsers.map((user) => (
-                        <div key={user._id} className="bg-white rounded-2xl p-6 shadow-sm border border-gray-100 hover:shadow-xl transition-all duration-300 group">
-                            <div className="flex justify-between items-start mb-4">
-                                <div className="w-16 h-16 rounded-2xl bg-gray-50 flex items-center justify-center border border-gray-100 mb-4 text-primary group-hover:bg-primary group-hover:text-white transition-colors overflow-hidden">
-                                    {user.profilePicture ? (
-                                        <img src={user.profilePicture} alt={user.name} className="w-full h-full object-cover" />
-                                    ) : (
-                                        <span className="text-2xl font-bold">{user.name.charAt(0)}</span>
+                        <div key={user._id} className="bg-white rounded-xl p-4 shadow-xs border border-gray-200/90 hover:border-blue-300 hover:shadow-sm transition flex flex-col justify-between">
+                            <div>
+                                <div className="flex justify-between items-start mb-3 gap-2">
+                                    <div className="flex items-center gap-3 min-w-0">
+                                        <div className="w-10 h-10 rounded-xl bg-gray-100 flex items-center justify-center text-gray-700 font-bold text-sm shrink-0 overflow-hidden border border-gray-200/80">
+                                            {user.profilePicture ? (
+                                                <img src={user.profilePicture} alt={user.name} className="w-full h-full object-cover" />
+                                            ) : (
+                                                <span>{user.name.charAt(0)}</span>
+                                            )}
+                                        </div>
+                                        <div className="min-w-0">
+                                            <h3 className="text-sm font-bold text-gray-900 truncate" title={user.name}>{user.name}</h3>
+                                            <p className="text-[11px] text-gray-500 font-medium truncate">{user.email}</p>
+                                        </div>
+                                    </div>
+                                    <span className={`px-2 py-0.5 rounded-md text-[10px] font-bold uppercase shrink-0 ${roleColors[user.role]}`}>
+                                        {ROLE_LABELS[user.role] || user.role}
+                                    </span>
+                                </div>
+
+                                <div className="space-y-1.5 py-2.5 border-t border-b border-gray-100 text-xs text-gray-600">
+                                    {user.role === 'student' && user.enrollmentNo && (
+                                        <div className="flex items-center justify-between text-[11px]">
+                                            <span className="text-gray-400 font-medium">Enrollment</span>
+                                            <span className="font-mono font-semibold text-gray-800">{user.enrollmentNo}</span>
+                                        </div>
                                     )}
+                                    <div className="flex items-center justify-between text-[11px]">
+                                        <span className="text-gray-400 font-medium">Department / Role</span>
+                                        <span className="font-medium text-gray-800 truncate max-w-[180px] text-right" title={roleSubtitle(user)}>
+                                            {roleSubtitle(user)}
+                                        </span>
+                                    </div>
+                                    <div className="flex items-center justify-between text-[11px]">
+                                        <span className="text-gray-400 font-medium">Status</span>
+                                        <span className={`font-semibold ${
+                                            accountStatus(user) === 'Active' ? 'text-emerald-600' : 'text-amber-600'
+                                        }`}>
+                                            {accountStatus(user)}
+                                        </span>
+                                    </div>
                                 </div>
-                                <span className={`px-3 py-1 rounded-full text-xs font-bold uppercase ${roleColors[user.role]}`}>
-                                    {user.role === 'faculty' ? 'Teaching Staff' : user.role === 'staff' ? 'Non-Teaching Staff' : user.role}
-                                </span>
                             </div>
 
-                            <h3 className="text-xl font-bold text-gray-800 mb-1">{user.name}</h3>
-                            <div className="space-y-2 mb-6">
-                                <p className="text-gray-500 text-sm flex items-center gap-2">
-                                    <FaEnvelope className="text-gray-400" /> {user.email}
-                                </p>
-                                {user.role === 'student' && user.enrollmentNo && (
-                                    <p className="text-gray-500 text-sm flex items-center gap-2">
-                                        <FaIdCard className="text-gray-400" /> {user.enrollmentNo}
-                                    </p>
-                                )}
-                                <p className="text-gray-500 text-sm flex items-center gap-2">
-                                    <FaChalkboardTeacher className="text-gray-400" />
-                                    {user.facultyPosition || user.staffPosition || user.department || 'General Member'}
-                                </p>
-                            </div>
-
-                            <div className="flex items-center gap-3 pt-5 mt-auto border-t border-gray-100">
+                            <div className="flex items-center gap-2 pt-3 mt-3">
                                 <button
-                                    onClick={() => setViewingUser(user)}
-                                    className="flex-1 flex justify-center items-center gap-2 py-3 bg-gradient-to-r from-blue-600 to-blue-700 text-white rounded-2xl hover:from-blue-700 hover:to-blue-800 transition-all duration-500 font-bold text-sm shadow-[0_10px_20px_-10px_rgba(37,99,235,0.4)] hover:shadow-[0_15px_25px_-10px_rgba(37,99,235,0.5)] active:scale-[0.98]"
+                                    onClick={() => handleViewProfile(user)}
+                                    className="p-2 bg-blue-50 hover:bg-blue-100 text-primary rounded-lg transition"
+                                    aria-label="View user profile"
+                                    title="View user profile"
                                 >
-                                    <FaEye className="text-blue-100" /> View Profile
+                                    <FaEye size={13} />
                                 </button>
-                                <div className="flex gap-2">
-                                    <button
-                                        onClick={() => handleEdit(user)}
-                                        className="p-3 bg-gray-50 text-gray-600 rounded-2xl hover:bg-green-50 hover:text-green-600 border border-gray-100 transition-all duration-300 active:scale-95 group"
-                                        title="Edit Member"
-                                    >
-                                        <FaEdit size={18} className="group-hover:rotate-12 transition-transform" />
-                                    </button>
-                                    <button
-                                        onClick={() => handleDelete(user)}
-                                        className="p-3 bg-gray-50 text-gray-500 rounded-2xl hover:bg-red-50 hover:text-red-600 border border-gray-100 transition-all duration-300 active:scale-95 group"
-                                        title="Delete Member"
-                                    >
-                                        <FaTrash size={16} className="group-hover:scale-110 transition-transform" />
-                                    </button>
-                                </div>
+                                <button
+                                    onClick={() => handleOpenEdit(user)}
+                                    className="p-2 text-gray-500 hover:text-emerald-700 hover:bg-emerald-50 rounded-lg border border-gray-200 transition"
+                                    title="Edit Member"
+                                >
+                                    <FaEdit size={12} />
+                                </button>
+                                <button
+                                    onClick={() => handleDelete(user)}
+                                    className="p-2 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-lg border border-gray-200 transition"
+                                    title="Delete Member"
+                                >
+                                    <FaTrash size={11} />
+                                </button>
                             </div>
                         </div>
                     ))
                 )}
             </div>
 
-            {/* View User Modal */}
-            {viewingUser && (
-                <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
-                    <div className="bg-white rounded-3xl shadow-2xl p-0 max-w-4xl w-full max-h-[90vh] overflow-y-auto">
-                        <div className="sticky top-0 bg-white p-6 border-b flex justify-between items-center z-10">
-                            <h2 className="text-2xl font-bold flex items-center gap-3">
-                                <span className={`p-3 rounded-2xl ${roleColors[viewingUser.role]}`}>{getRoleIcon(viewingUser.role)}</span>
-                                {viewingUser.name}'s Profile
-                            </h2>
-                            <button onClick={() => setViewingUser(null)} className="p-2 hover:bg-gray-100 rounded-full text-gray-500">
-                                <FaTimes size={24} />
-                            </button>
-                        </div>
+            {/* Complete View Profile Modal */}
+            <UserProfileModal
+                isOpen={Boolean(viewingUser)}
+                onClose={() => setViewingUser(null)}
+                user={viewingUser}
+                onOpenEdit={(user) => {
+                    setViewingUser(null);
+                    setEditingUser(user);
+                }}
+            />
 
-                        <div className="p-8 space-y-10">
-                            <Section title="Basic Information">
-                                <InfoItem label="Full Name" value={viewingUser.name} icon={<FaUsers size={16} />} />
-                                <InfoItem label="University Email" value={viewingUser.email} icon={<FaEnvelope size={14} />} />
-                                <InfoItem label="Personal Email" value={viewingUser.personalEmail} icon={<FaEnvelope size={14} />} />
-                                <InfoItem label="Phone Number" value={viewingUser.phoneNumber} icon={<FaPhone size={14} />} />
-                                <InfoItem label="Date of Birth" value={viewingUser.dob ? new Date(viewingUser.dob).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }) : null} icon={<FaCalendarAlt size={14} />} />
-                                <InfoItem label="Gender" value={viewingUser.gender} />
-                                <InfoItem label="Blood Group" value={viewingUser.bloodGroup} />
-                            </Section>
-
-                            <Section title="Address Details">
-                                <InfoItem label="Current Address" value={viewingUser.currentAddress} icon={<FaMapMarkerAlt size={14} />} fullWidth />
-                                <InfoItem label="Permanent Address" value={viewingUser.permanentAddress} icon={<FaMapMarkerAlt size={14} />} fullWidth />
-                                <div className="grid grid-cols-3 gap-4 lg:col-span-3">
-                                    <InfoItem label="City" value={viewingUser.city} />
-                                    <InfoItem label="State" value={viewingUser.state} />
-                                    <InfoItem label="Pincode" value={viewingUser.pincode} />
-                                </div>
-                            </Section>
-
-                            {viewingUser.role === 'student' && (
-                                <>
-                                    <Section title="Academic Information">
-                                        <InfoItem label="Enrollment Number" value={viewingUser.enrollmentNo} icon={<FaIdCard size={14} />} />
-                                        <InfoItem label="Course" value={viewingUser.course} />
-                                        <InfoItem label="Department" value={viewingUser.department} />
-                                        <InfoItem label="Year" value={viewingUser.year ? `${viewingUser.year}${['st', 'nd', 'rd', 'th'][viewingUser.year - 1] || 'th'} Year` : null} />
-                                        <InfoItem label="Semester" value={viewingUser.semester ? `Semester ${viewingUser.semester}` : null} />
-                                        <InfoItem label="Division" value={viewingUser.division} />
-                                    </Section>
-                                    <Section title="Family & Emergency">
-                                        <InfoItem label="Father's Name" value={viewingUser.fatherName} icon={<FaUsers size={14} />} />
-                                        <InfoItem label="Mother's Name" value={viewingUser.motherName} icon={<FaUsers size={14} />} />
-                                        <InfoItem label="Parent Phone" value={viewingUser.parentPhoneNumber} icon={<FaPhone size={14} />} />
-                                        <InfoItem label="Emergency Contact" value={viewingUser.emergencyContact} icon={<FaPhone size={14} />} />
-                                    </Section>
-                                    <Section title="Hostel Details">
-                                        <InfoItem label="Is Hostelite?" value={viewingUser.isHostelite ? 'Yes, Staying in Hostel' : 'No, Day Scholar'} />
-                                        {viewingUser.isHostelite && (
-                                            <>
-                                                <InfoItem label="Block" value={viewingUser.hostelBlock} />
-                                                <InfoItem label="Room Number" value={viewingUser.roomNumber} />
-                                            </>
-                                        )}
-                                    </Section>
-                                </>
-                            )}
-
-                            {viewingUser.role === 'faculty' && (
-                                <>
-                                    <Section title="Professional Details">
-                                        <InfoItem label="Department" value={viewingUser.department} />
-                                        <InfoItem label="Course" value={viewingUser.course} />
-                                        <InfoItem label="Current Position" value={viewingUser.facultyPosition} />
-                                        <InfoItem label="Highest Qualification" value={viewingUser.qualification} />
-                                        <InfoItem label="Experience" value={viewingUser.experience ? `${viewingUser.experience} Years` : null} />
-                                        <InfoItem label="Specialization" value={viewingUser.specialization} />
-                                        <InfoItem label="Joining Date" value={viewingUser.joiningDate ? new Date(viewingUser.joiningDate).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }) : null} />
-                                    </Section>
-                                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                                        <div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
-                                            <div className="bg-gray-50 px-6 py-3 border-b">
-                                                <h4 className="text-[10px] font-black text-gray-400 uppercase tracking-widest">Assigned Divisions ({viewingUser.divisions?.length || 0})</h4>
-                                            </div>
-                                            <div className="p-6 flex flex-wrap gap-2">
-                                                {viewingUser.divisions?.length > 0 ? (
-                                                    viewingUser.divisions.map(d => <span key={d} className="bg-blue-50 text-blue-700 px-3 py-1.5 rounded-xl text-xs font-bold border border-blue-100">{d}</span>)
-                                                ) : <span className="text-gray-300 italic text-sm">No divisions assigned</span>}
-                                            </div>
-                                        </div>
-                                        <div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
-                                            <div className="bg-gray-50 px-6 py-3 border-b">
-                                                <h4 className="text-[10px] font-black text-gray-400 uppercase tracking-widest">Subjects Taught ({viewingUser.subjects?.length || 0})</h4>
-                                            </div>
-                                            <div className="p-6 flex flex-wrap gap-2">
-                                                {viewingUser.subjects?.length > 0 ? (
-                                                    viewingUser.subjects.map(s => <span key={s} className="bg-green-50 text-green-700 px-3 py-1.5 rounded-xl text-xs font-bold border border-green-100">{s}</span>)
-                                                ) : <span className="text-gray-300 italic text-sm">No subjects assigned</span>}
-                                            </div>
-                                        </div>
-                                    </div>
-                                </>
-                            )}
-
-                            {viewingUser.role === 'staff' && (
-                                <Section title="Non-Teaching Staff Employment Info">
-                                    <InfoItem label="Job Position" value={viewingUser.staffPosition} />
-                                    <InfoItem label="Assigned Department" value={viewingUser.staffDepartment} />
-                                    <InfoItem label="Employment Type" value={viewingUser.staffType} />
-                                    <InfoItem label="Joining Date" value={viewingUser.joiningDate ? new Date(viewingUser.joiningDate).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }) : null} />
-                                </Section>
-                            )}
-                        </div>
-                        <div className="p-8 bg-gray-50 rounded-b-3xl flex justify-end">
-                            <button onClick={() => setViewingUser(null)} className="px-8 py-3 bg-gray-800 text-white rounded-xl hover:bg-gray-900 transition-all font-bold">
-                                Close Profile
-                            </button>
-                        </div>
-                    </div>
-                </div>
-            )
-            }
-
-            {/* Edit User Modal */}
-            {
-                editingUser && (
-                    <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
-                        <div className="bg-white rounded-3xl shadow-2xl p-0 max-w-5xl w-full max-h-[90vh] overflow-y-auto">
-                            <div className="sticky top-0 bg-white p-6 border-b flex justify-between items-center z-10">
-                                <h2 className="text-2xl font-bold flex items-center gap-3">
-                                    <span className={`p-3 rounded-2xl ${roleColors[editingUser.role]}`}><FaEdit /></span>
-                                    Edit Member: {editingUser.name}
-                                </h2>
-                                <button onClick={() => setEditingUser(null)} className="p-2 hover:bg-gray-100 rounded-full text-gray-500">
-                                    <FaTimes size={24} />
-                                </button>
-                            </div>
-
-                            <form onSubmit={handleUpdate} className="p-8 space-y-10">
-                                {/* Form Sections */}
-                                <div>
-                                    <h3 className="text-lg font-bold mb-4 text-primary">Basic Information</h3>
-                                    <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                                        <FormInput label="Full Name" value={editFormData.name} onChange={(v) => setEditFormData({ ...editFormData, name: v })} required />
-                                        <FormInput label="University Email" value={editFormData.email} onChange={(v) => setEditFormData({ ...editFormData, email: v })} required />
-                                        <FormInput label="Personal Email" value={editFormData.personalEmail} onChange={(v) => setEditFormData({ ...editFormData, personalEmail: v })} />
-                                        <FormInput label="Phone Number" value={editFormData.phoneNumber} onChange={(v) => setEditFormData({ ...editFormData, phoneNumber: v })} />
-                                        <FormDate label="Date of Birth" value={editFormData.dob ? new Date(editFormData.dob).toISOString().split('T')[0] : ''} onChange={(v) => setEditFormData({ ...editFormData, dob: v })} />
-                                        <FormSelect label="Gender" value={editFormData.gender} options={['Male', 'Female', 'Other']} onChange={(v) => setEditFormData({ ...editFormData, gender: v })} />
-                                        <FormSelect label="Blood Group" value={editFormData.bloodGroup} options={bloodGroups} onChange={(v) => setEditFormData({ ...editFormData, bloodGroup: v })} />
-                                        <FormSelect label="Role" value={editFormData.role} options={[
-                                            { value: 'student', label: 'Student' },
-                                            { value: 'faculty', label: 'Teaching Staff' },
-                                            { value: 'staff', label: 'Non-Teaching Staff' },
-                                            { value: 'admin', label: 'Admin' }
-                                        ]} onChange={(v) => setEditFormData({ ...editFormData, role: v })} />
-                                    </div>
-                                </div>
-
-                                <div>
-                                    <h3 className="text-lg font-bold mb-4 text-primary">Address</h3>
-                                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                                        <div className="md:col-span-2">
-                                            <label className="block text-sm font-medium text-gray-700">Current Address</label>
-                                            <textarea className="mt-1 w-full p-3 border rounded-xl" value={editFormData.currentAddress || ''} onChange={(e) => setEditFormData({ ...editFormData, currentAddress: e.target.value })} rows="2" />
-                                        </div>
-                                        <FormInput label="City" value={editFormData.city} onChange={(v) => setEditFormData({ ...editFormData, city: v })} />
-                                        <FormInput label="State" value={editFormData.state} onChange={(v) => setEditFormData({ ...editFormData, state: v })} />
-                                        <FormInput label="Pincode" value={editFormData.pincode} onChange={(v) => setEditFormData({ ...editFormData, pincode: v })} />
-                                    </div>
-                                </div>
-
-                                {editFormData.role === 'student' && (
-                                    <>
-                                        <div>
-                                            <h3 className="text-lg font-bold mb-4 text-primary">Academic</h3>
-                                            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                                                <FormInput label="Enrollment No" value={editFormData.enrollmentNo} onChange={(v) => setEditFormData({ ...editFormData, enrollmentNo: v })} />
-                                                <FormSelect label="Course" value={editFormData.course} options={courses} onChange={(v) => setEditFormData({ ...editFormData, course: v })} />
-                                                <FormSelect label="Department" value={editFormData.department} options={departments.map(d => d.name)} onChange={(v) => setEditFormData({ ...editFormData, department: v })} />
-                                                <FormSelect label="Semester" value={editFormData.semester} options={[1, 2, 3, 4, 5, 6, 7, 8]} onChange={(v) => setEditFormData({ ...editFormData, semester: v })} />
-                                                <FormInput label="Division" value={editFormData.division} onChange={(v) => setEditFormData({ ...editFormData, division: v })} />
-                                            </div>
-                                        </div>
-                                        <div>
-                                            <h3 className="text-lg font-bold mb-4 text-primary">Parent Details</h3>
-                                            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                                                <FormInput label="Father's Name" value={editFormData.fatherName} onChange={(v) => setEditFormData({ ...editFormData, fatherName: v })} />
-                                                <FormInput label="Mother's Name" value={editFormData.motherName} onChange={(v) => setEditFormData({ ...editFormData, motherName: v })} />
-                                            </div>
-                                        </div>
-                                    </>
-                                )}
-
-                                {editFormData.role === 'faculty' && (
-                                    <>
-                                        <div>
-                                            <h3 className="text-lg font-bold mb-4 text-primary">Professional</h3>
-                                            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                                                <FormSelect label="Department" value={editFormData.department} options={departments.map(d => d.name)} onChange={(v) => {
-                                                    setEditFormData({ ...editFormData, department: v, assignedSemester: '', divisions: [], subjects: [] });
-                                                }} />
-                                                <FormSelect label="Course" value={editFormData.course} options={courses} onChange={(v) => setEditFormData({ ...editFormData, course: v })} />
-                                                <FormSelect label="Position" value={editFormData.facultyPosition} options={facultyPositions} onChange={(v) => setEditFormData({ ...editFormData, facultyPosition: v })} />
-                                                <FormSelect label="Assigned Semester" value={editFormData.assignedSemester} options={[1, 2, 3, 4, 5, 6, 7, 8]} onChange={(v) => setEditFormData({ ...editFormData, assignedSemester: v, divisions: [] })} />
-                                                <FormInput label="Qualification" value={editFormData.qualification} onChange={(v) => setEditFormData({ ...editFormData, qualification: v })} />
-                                                <FormInput label="Experience" value={editFormData.experience} onChange={(v) => setEditFormData({ ...editFormData, experience: v })} type="number" />
-                                            </div>
-                                        </div>
-
-                                        {editFormData.department && (
-                                            <>
-                                                <div className="bg-gray-50 p-6 rounded-2xl">
-                                                    <label className="block text-sm font-bold text-gray-700 mb-4">Assign Divisions</label>
-                                                    {!editFormData.assignedSemester ? (
-                                                        <p className="text-sm text-gray-500 italic">Select an assigned semester above to view available divisions.</p>
-                                                    ) : (
-                                                    <div className="grid grid-cols-5 sm:grid-cols-8 md:grid-cols-10 gap-2 overflow-y-auto max-h-48 p-2">
-                                                        {generateDivisions(editFormData.department, editFormData.assignedSemester).map(division => (
-                                                            <div key={division} onClick={() => {
-                                                                const current = editFormData.divisions || [];
-                                                                const updated = current.includes(division)
-                                                                    ? current.filter(d => d !== division)
-                                                                    : [...current, division];
-                                                                setEditFormData({ ...editFormData, divisions: updated });
-                                                            }}
-                                                                className={`cursor-pointer px-2 py-1.5 rounded-lg text-center text-xs font-bold transition-all ${(editFormData.divisions || []).includes(division) ? 'bg-primary text-white shadow-md' : 'bg-white text-gray-600 border border-gray-200 hover:bg-gray-100'
-                                                                    }`}>
-                                                                {division}
-                                                            </div>
-                                                        ))}
-                                                    </div>
-                                                    )}
-                                                </div>
-
-                                                <div className="bg-gray-50 p-6 rounded-2xl">
-                                                    <label className="block text-sm font-bold text-gray-700 mb-4">Assign Subjects</label>
-                                                    <div className="max-h-64 overflow-y-auto p-2 space-y-4">
-                                                        {[1, 2, 3, 4, 5, 6, 7, 8].map(semester => (
-                                                            <div key={semester}>
-                                                                <h4 className="text-xs font-bold text-gray-400 uppercase mb-2">Semester {semester}</h4>
-                                                                <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
-                                                                    {subjectsByDepartment[editFormData.department]?.[semester]?.map(subject => (
-                                                                        <div key={subject} onClick={() => {
-                                                                            const current = editFormData.subjects || [];
-                                                                            const updated = current.includes(subject)
-                                                                                ? current.filter(s => s !== subject)
-                                                                                : [...current, subject];
-                                                                            setEditFormData({ ...editFormData, subjects: updated });
-                                                                        }}
-                                                                            className={`cursor-pointer px-3 py-2 rounded-xl text-xs font-bold transition-all ${(editFormData.subjects || []).includes(subject) ? 'bg-green-600 text-white shadow-md' : 'bg-white text-gray-600 border border-gray-200 hover:bg-gray-50'
-                                                                                }`}>
-                                                                            {subject}
-                                                                        </div>
-                                                                    ))}
-                                                                </div>
-                                                            </div>
-                                                        ))}
-                                                    </div>
-                                                </div>
-                                            </>
-                                        )}
-                                    </>
-                                )}
-
-                                <div className="flex gap-4 pt-6 border-t">
-                                    <button type="submit" className="flex-1 bg-primary text-white py-4 rounded-2xl hover:bg-blue-700 font-bold shadow-lg transition-all active:scale-95">
-                                        Update Member Profile
-                                    </button>
-                                    <button type="button" onClick={() => setEditingUser(null)} className="flex-1 bg-gray-100 text-gray-700 py-4 rounded-2xl hover:bg-gray-200 font-bold transition-all">
-                                        Cancel
-                                    </button>
-                                </div>
-                            </form>
-                        </div>
-                    </div>
-                )
-            }
-        </div >
+            {/* Complete Edit Profile Modal */}
+            <UserEditModal
+                isOpen={Boolean(editingUser)}
+                onClose={() => setEditingUser(null)}
+                user={editingUser}
+                departmentsList={departmentsList}
+                hostelTree={hostelTree}
+                onUserUpdated={handleUpdateSuccess}
+            />
+        </div>
     );
 };
-
-// UI Components
-const Section = ({ title, children }) => (
-    <div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden mb-6 last:mb-0">
-        <div className="bg-gray-50 px-6 py-3 border-b border-gray-100">
-            <h3 className="text-sm font-black text-gray-500 uppercase tracking-widest">{title}</h3>
-        </div>
-        <div className="p-6 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-y-6 gap-x-10">
-            {children}
-        </div>
-    </div>
-);
-
-const InfoItem = ({ label, value, icon, fullWidth }) => (
-    <div className={`${fullWidth ? 'md:col-span-2 lg:col-span-3' : ''} group min-w-0`}>
-        <p className="text-[10px] font-black text-gray-400 uppercase tracking-tighter mb-1 group-hover:text-primary transition-colors">{label}</p>
-        <div className="flex items-start gap-3 min-w-0">
-            {icon && <span className="text-primary mt-0.5 opacity-70 group-hover:opacity-100 transition-opacity shrink-0">{icon}</span>}
-            <span className="text-gray-800 font-bold leading-tight break-all min-w-0">
-                {value || <span className="text-gray-300 font-medium italic">Not provided</span>}
-            </span>
-        </div>
-    </div>
-);
-
-const FormInput = ({ label, value, onChange, type = 'text', required = false }) => (
-    <div>
-        <label className="block text-xs font-bold text-gray-500 uppercase mb-1">{label} {required && '*'}</label>
-        <input
-            type={type}
-            className="w-full p-3 border border-gray-200 rounded-xl focus:ring-2 focus:ring-primary focus:border-transparent outline-none"
-            value={value || ''}
-            onChange={(e) => onChange(e.target.value)}
-            required={required}
-        />
-    </div>
-);
-
-const FormDate = ({ label, value, onChange }) => (
-    <div>
-        <label className="block text-xs font-bold text-gray-500 uppercase mb-1">{label}</label>
-        <input
-            type="date"
-            className="w-full p-3 border border-gray-200 rounded-xl focus:ring-2 focus:ring-primary outline-none"
-            value={value || ''}
-            onChange={(e) => onChange(e.target.value)}
-        />
-    </div>
-);
-
-const FormSelect = ({ label, value, options, onChange }) => (
-    <div>
-        <label className="block text-xs font-bold text-gray-500 uppercase mb-1">{label}</label>
-        <select
-            className="w-full p-3 border border-gray-200 rounded-xl focus:ring-2 focus:ring-primary bg-white outline-none"
-            value={value || ''}
-            onChange={(e) => onChange(e.target.value)}
-        >
-            <option value="">Select {label}</option>
-            {options.map(opt => (
-                <option key={typeof opt === 'object' ? opt.value : opt} value={typeof opt === 'object' ? opt.value : opt}>
-                    {typeof opt === 'object' ? opt.label : opt}
-                </option>
-            ))}
-        </select>
-    </div>
-);
 
 export default UserManagement;

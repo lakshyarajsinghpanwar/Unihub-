@@ -259,7 +259,7 @@ const RegistrarDocumentVerification = () => {
                                         </td>
                                         <td className="py-3.5 px-4 text-xs">
                                             <div className="font-semibold text-gray-700">{doc.owner?.department || 'Core'}</div>
-                                            <div className="text-gray-500">{doc.owner?.programs || 'UG'} · Sem {doc.owner?.semester || '1'}</div>
+                                            <div className="text-gray-500">{doc.owner?.admissionType || 'Regular'} · {doc.owner?.programs || 'UG'} Sem {doc.owner?.semester || '1'}</div>
                                         </td>
                                         <td className="py-3.5 px-4">
                                             <span className={`inline-block px-2.5 py-1 rounded-full text-xs font-bold ${
@@ -281,7 +281,7 @@ const RegistrarDocumentVerification = () => {
                                                     setRejectionReason('');
                                                     setApprovalRemarks('');
                                                 }}
-                                                className="px-3.5 py-1.5 bg-primary hover:bg-primary-dark text-white rounded-xl text-xs font-bold shadow-sm transition"
+                                                className="px-3.5 py-1.5 bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white rounded-xl text-xs font-bold shadow-sm transition active:scale-95"
                                             >
                                                 Inspect & Verify
                                             </button>

@@ -3,20 +3,884 @@ import axios from 'axios';
 import { toast } from 'react-toastify';
 import {
     FaTasks, FaPlus, FaUpload, FaClipboardList, FaChalkboardTeacher,
-    FaFlask, FaTimes, FaSearch, FaSave, FaTrash, FaEye, FaDownload,
-    FaCheckCircle, FaHourglassHalf, FaBookOpen
+    FaFlask, FaTimes, FaSearch, FaTrash, FaEye,
+    FaCheckCircle, FaSpinner, FaExclamationCircle, FaSync,
+    FaBookOpen, FaFile
 } from 'react-icons/fa';
 
 const API = 'http://localhost:5001/api/assignments';
 
+// ─── Helpers ────────────────────────────────────────────────────────────────
+const fmtDate = (d) => d ? new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—';
+
+const StatusBadge = ({ status }) => {
+    const map = {
+        Submitted: 'bg-blue-50 text-blue-700 border-blue-200',
+        Evaluated: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+        Pending: 'bg-rose-50 text-rose-700 border-rose-200',
+        Checked: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+        Unchecked: 'bg-amber-50 text-amber-700 border-amber-200',
+    };
+    return (
+        <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-semibold border ${map[status] || 'bg-slate-50 text-slate-500 border-slate-200'}`}>
+            {status === 'Checked' && <FaCheckCircle size={9} />}
+            {status}
+        </span>
+    );
+};
+
+const TableSkeleton = ({ cols = 5, rows = 3 }) => (
+    <div className="p-3 space-y-2">
+        {Array.from({ length: rows }).map((_, i) => (
+            <div key={i} className="animate-pulse flex gap-3">
+                {Array.from({ length: cols }).map((_, j) => (
+                    <div key={j} className={`h-7 bg-slate-100 rounded flex-1 ${j === 0 ? 'max-w-[60px]' : ''}`} />
+                ))}
+            </div>
+        ))}
+    </div>
+);
+
+const EmptyTableRow = ({ cols, icon: Icon, title, subtitle }) => (
+    <tr>
+        <td colSpan={cols} className="py-10 text-center">
+            <div className="flex flex-col items-center gap-2">
+                {Icon && <Icon className="text-slate-300" size={22} />}
+                <p className="text-sm font-semibold text-slate-500">{title}</p>
+                {subtitle && <p className="text-xs text-slate-400">{subtitle}</p>}
+            </div>
+        </td>
+    </tr>
+);
+
+// ─── Sub-components ──────────────────────────────────────────────────────────
+
+/** Compact module header */
+const AssignmentHeader = ({ uniqueSubjects, mySubjects }) => (
+    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3 pb-3 border-b border-slate-200">
+        <div className="flex items-center gap-3">
+            <div className="w-8 h-8 rounded-lg bg-blue-50 border border-blue-200 text-blue-600 flex items-center justify-center flex-shrink-0">
+                <FaTasks size={14} />
+            </div>
+            <div>
+                <h1 className="text-xl font-bold text-slate-900 tracking-tight">Assignment Management</h1>
+                <p className="text-xs text-slate-500 font-medium">
+                    {mySubjects.length === 0
+                        ? 'No subjects assigned via timetable yet'
+                        : `Managing ${uniqueSubjects.length} subject${uniqueSubjects.length !== 1 ? 's' : ''} across ${mySubjects.length} division${mySubjects.length !== 1 ? 's' : ''}`}
+                </p>
+            </div>
+        </div>
+    </div>
+);
+
+/** Compact segmented tab bar */
+const AssignmentTabs = ({ tabs, activeTab, onSelect }) => (
+    <div className="flex items-center bg-slate-100 border border-slate-200 rounded-lg p-0.5 w-full overflow-x-auto mb-4 gap-0.5">
+        {tabs.map(tab => {
+            const Icon = tab.icon;
+            const active = activeTab === tab.id;
+            return (
+                <button
+                    key={tab.id}
+                    onClick={() => onSelect(tab.id)}
+                    className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold whitespace-nowrap transition-all flex-1 justify-center ${
+                        active
+                            ? 'bg-white text-blue-700 shadow-sm border border-slate-200'
+                            : 'text-slate-500 hover:text-slate-800 hover:bg-slate-50'
+                    }`}
+                >
+                    <Icon size={11} />
+                    {tab.label}
+                </button>
+            );
+        })}
+    </div>
+);
+
+/** Compact select/filter toolbar row */
+const FilterToolbar = ({ children }) => (
+    <div className="flex flex-wrap gap-2 items-end p-3 bg-slate-50/60 border border-slate-200 rounded-lg mb-3">
+        {children}
+    </div>
+);
+
+const FilterSelect = ({ label, value, onChange, disabled, children, width = 'w-44' }) => (
+    <div className="flex flex-col gap-1">
+        <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">{label}</label>
+        <select
+            value={value}
+            onChange={onChange}
+            disabled={disabled}
+            className={`${width} h-8 px-2.5 bg-white border border-slate-300 rounded-md text-xs font-medium text-slate-800 focus:outline-none focus:border-blue-600 focus:ring-1 focus:ring-blue-600 transition-colors disabled:opacity-50 disabled:cursor-not-allowed`}
+        >
+            {children}
+        </select>
+    </div>
+);
+
+const SearchInput = ({ value, onChange, placeholder }) => (
+    <div className="flex flex-col gap-1">
+        <label className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Search</label>
+        <div className="relative">
+            <FaSearch className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" size={10} />
+            <input
+                type="text"
+                value={value}
+                onChange={e => onChange(e.target.value)}
+                placeholder={placeholder}
+                className="h-8 pl-7 pr-3 bg-white border border-slate-300 rounded-md text-xs font-medium text-slate-800 placeholder-slate-400 focus:outline-none focus:border-blue-600 focus:ring-1 focus:ring-blue-600 transition-colors w-40"
+            />
+        </div>
+    </div>
+);
+
+/** Table chrome wrapper */
+const DataTable = ({ children }) => (
+    <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+        <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse">
+                {children}
+            </table>
+        </div>
+    </div>
+);
+
+const Th = ({ children, width }) => (
+    <th className={`py-2 px-3 text-[10px] font-bold text-slate-500 uppercase tracking-wider bg-slate-50 border-b border-slate-200 ${width || ''}`}>
+        {children}
+    </th>
+);
+
+const Td = ({ children, className = '' }) => (
+    <td className={`py-2 px-3 text-xs border-b border-slate-100 ${className}`}>
+        {children}
+    </td>
+);
+
+// ────────────────────────────────────────────────────────────────────────────
+// TAB 1 — UPLOAD ASSIGNMENT
+// ────────────────────────────────────────────────────────────────────────────
+const UploadAssignmentTab = ({
+    assignments, loadingAssignments, filteredAssignments,
+    searchAssignment, setSearchAssignment,
+    mySubjects, setShowCreateModal,
+    handleDeleteAssignment, fetchAssignments
+}) => (
+    <div>
+        {/* Toolbar */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3">
+            <div className="flex items-center gap-2">
+                <span className="text-xs font-bold text-slate-700">Assignments</span>
+                <span className="px-2 py-0.5 bg-slate-200 text-slate-700 text-[11px] font-bold rounded-full">
+                    {assignments.length}
+                </span>
+            </div>
+            <div className="flex items-center gap-2">
+                <div className="relative">
+                    <FaSearch className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" size={10} />
+                    <input
+                        type="text"
+                        placeholder="Search assignments..."
+                        value={searchAssignment}
+                        onChange={e => setSearchAssignment(e.target.value)}
+                        className="h-8 pl-7 pr-3 bg-white border border-slate-300 rounded-md text-xs font-medium text-slate-800 placeholder-slate-400 focus:outline-none focus:border-blue-600 focus:ring-1 focus:ring-blue-600 transition-colors w-48"
+                    />
+                </div>
+                <button
+                    type="button"
+                    onClick={fetchAssignments}
+                    disabled={loadingAssignments}
+                    className="h-8 w-8 flex items-center justify-center rounded-md border border-slate-300 bg-white text-slate-500 hover:text-blue-600 hover:border-blue-400 transition-colors disabled:opacity-50"
+                    title="Refresh"
+                >
+                    <FaSync size={11} className={loadingAssignments ? 'animate-spin' : ''} />
+                </button>
+                <button
+                    type="button"
+                    onClick={() => setShowCreateModal(true)}
+                    disabled={mySubjects.length === 0}
+                    className="flex items-center gap-1.5 h-8 px-3 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs font-bold rounded-md transition-colors"
+                >
+                    <FaPlus size={10} /> Create Assignment
+                </button>
+            </div>
+        </div>
+
+        {mySubjects.length === 0 && (
+            <div className="flex items-start gap-2 p-3 mb-3 bg-amber-50 border border-amber-200 rounded-lg text-xs text-amber-800">
+                <FaExclamationCircle className="text-amber-600 flex-shrink-0 mt-0.5" size={12} />
+                No subjects found from published timetable. Ask your HOD to publish the timetable with your assignments first.
+            </div>
+        )}
+
+        {loadingAssignments ? (
+            <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+                <TableSkeleton cols={7} rows={4} />
+            </div>
+        ) : (
+            <DataTable>
+                <thead>
+                    <tr>
+                        <Th>Assignment</Th>
+                        <Th>Subject</Th>
+                        <Th width="w-20">Division</Th>
+                        <Th width="w-20">Max Marks</Th>
+                        <Th width="w-28">Due Date</Th>
+                        <Th width="w-12">File</Th>
+                        <Th width="w-20">Actions</Th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {filteredAssignments.length === 0 ? (
+                        <EmptyTableRow
+                            cols={7}
+                            icon={FaBookOpen}
+                            title={searchAssignment ? 'No assignments match your search' : 'No assignments yet'}
+                            subtitle={searchAssignment ? 'Try a different search term.' : "Click 'Create Assignment' to upload your first one."}
+                        />
+                    ) : filteredAssignments.map((a, idx) => (
+                        <tr key={a._id} className={`hover:bg-slate-50/70 transition-colors ${idx % 2 === 0 ? '' : 'bg-slate-50/30'}`}>
+                            <Td>
+                                <div className="font-semibold text-slate-900 text-xs">{a.title}</div>
+                                {a.description && (
+                                    <div className="text-[11px] text-slate-400 truncate max-w-[180px]" title={a.description}>
+                                        {a.description}
+                                    </div>
+                                )}
+                            </Td>
+                            <Td>
+                                <span className="text-xs text-slate-700 font-medium">{a.subject || '—'}</span>
+                            </Td>
+                            <Td>
+                                <span className="inline-flex px-1.5 py-0.5 rounded text-[11px] font-semibold bg-slate-100 text-slate-700 border border-slate-200">
+                                    {a.division || '—'}
+                                </span>
+                            </Td>
+                            <Td className="text-slate-700 font-medium">{a.maxMarks}</Td>
+                            <Td className="text-slate-600 whitespace-nowrap">{fmtDate(a.deadline)}</Td>
+                            <Td>
+                                {a.fileUrl ? (
+                                    <FaFile className="text-blue-500" size={13} title="File attached" />
+                                ) : (
+                                    <span className="text-slate-300 text-[11px]">—</span>
+                                )}
+                            </Td>
+                            <Td>
+                                <div className="flex items-center gap-1">
+                                    {a.fileUrl && (
+                                        <a
+                                            href={`http://localhost:5001${a.fileUrl}`}
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                            className="h-7 w-7 flex items-center justify-center rounded-md border border-slate-200 text-slate-500 hover:bg-blue-50 hover:text-blue-600 hover:border-blue-300 transition-colors"
+                                            title="View File"
+                                            aria-label="View File"
+                                        >
+                                            <FaEye size={11} />
+                                        </a>
+                                    )}
+                                    <button
+                                        type="button"
+                                        onClick={() => handleDeleteAssignment(a._id)}
+                                        className="h-7 w-7 flex items-center justify-center rounded-md border border-slate-200 text-slate-500 hover:bg-rose-50 hover:text-rose-600 hover:border-rose-300 transition-colors"
+                                        title="Delete Assignment"
+                                        aria-label="Delete Assignment"
+                                    >
+                                        <FaTrash size={10} />
+                                    </button>
+                                </div>
+                            </Td>
+                        </tr>
+                    ))}
+                </tbody>
+            </DataTable>
+        )}
+    </div>
+);
+
+// ────────────────────────────────────────────────────────────────────────────
+// TAB 2 — SUBMISSION TRACKING
+// ────────────────────────────────────────────────────────────────────────────
+const SubmissionTrackingTab = ({
+    uniqueNonLabSubjects, mySubjects, divisionsForSubject,
+    trackingSubjectFilter, setTrackingSubjectFilter,
+    trackingDivisionFilter, setTrackingDivisionFilter,
+    filteredAssignmentsForTracking,
+    selectedAssignmentId, setSelectedAssignmentId,
+    selectedAssignmentInfo, submissionRoster, filteredRoster,
+    loadingRoster, submissionSearch, setSubmissionSearch,
+    updateRosterItem, handleSaveEvaluation
+}) => (
+    <div>
+        {/* Filter toolbar */}
+        <FilterToolbar>
+            <FilterSelect
+                label="Subject"
+                value={trackingSubjectFilter}
+                onChange={e => { setTrackingSubjectFilter(e.target.value); setTrackingDivisionFilter(''); setSelectedAssignmentId(''); }}
+            >
+                <option value="">All Subjects</option>
+                {uniqueNonLabSubjects.map(s => <option key={s} value={s}>{s}</option>)}
+            </FilterSelect>
+
+            <FilterSelect
+                label="Division"
+                value={trackingDivisionFilter}
+                onChange={e => { setTrackingDivisionFilter(e.target.value); setSelectedAssignmentId(''); }}
+            >
+                <option value="">All Divisions</option>
+                {(trackingSubjectFilter ? divisionsForSubject(trackingSubjectFilter) : [...new Set(mySubjects.map(c => c.division))]).map(d => (
+                    <option key={d} value={d}>{d}</option>
+                ))}
+            </FilterSelect>
+
+            <FilterSelect
+                label="Assignment *"
+                value={selectedAssignmentId}
+                onChange={e => setSelectedAssignmentId(e.target.value)}
+                width="w-60"
+            >
+                <option value="">— Select assignment —</option>
+                {filteredAssignmentsForTracking.map(a => (
+                    <option key={a._id} value={a._id}>{a.title} ({a.subject} / {a.division})</option>
+                ))}
+            </FilterSelect>
+
+            {selectedAssignmentId && (
+                <SearchInput
+                    value={submissionSearch}
+                    onChange={setSubmissionSearch}
+                    placeholder="Search student..."
+                />
+            )}
+        </FilterToolbar>
+
+        {!selectedAssignmentId ? (
+            <div className="bg-white border border-slate-200 rounded-lg py-10 text-center">
+                <FaClipboardList className="text-slate-300 mx-auto mb-2" size={22} />
+                <p className="text-sm font-semibold text-slate-500">Select an assignment</p>
+                <p className="text-xs text-slate-400">Choose a subject, division and assignment above.</p>
+            </div>
+        ) : loadingRoster ? (
+            <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+                <TableSkeleton cols={6} rows={4} />
+            </div>
+        ) : (
+            <div>
+                {/* Summary bar */}
+                {selectedAssignmentInfo && (
+                    <div className="flex flex-wrap items-center gap-4 py-2 px-3 mb-3 bg-slate-50 border border-slate-200 rounded-lg text-xs">
+                        <div>
+                            <span className="font-bold text-slate-900">{selectedAssignmentInfo.title}</span>
+                            <span className="text-slate-500 ml-1.5">
+                                {selectedAssignmentInfo.subject} • {selectedAssignmentInfo.division} • Max {selectedAssignmentInfo.maxMarks}
+                            </span>
+                        </div>
+                        <div className="ml-auto flex items-center gap-3 text-xs font-semibold">
+                            <span className="text-slate-600">{submissionRoster.length} Total</span>
+                            <span className="text-blue-700">{submissionRoster.filter(s => s.status !== 'Pending').length} Submitted</span>
+                            <span className="text-rose-700">{submissionRoster.filter(s => s.status === 'Pending').length} Pending</span>
+                        </div>
+                    </div>
+                )}
+
+                <DataTable>
+                    <thead>
+                        <tr>
+                            <Th width="w-16">Roll No</Th>
+                            <Th>Student</Th>
+                            <Th width="w-24">Status</Th>
+                            <Th width="w-28">Marks</Th>
+                            <Th width="w-36">Remarks</Th>
+                            <Th width="w-16">Action</Th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {filteredRoster.length === 0 ? (
+                            <EmptyTableRow cols={6} icon={FaClipboardList} title="No students found" subtitle="No students match your search." />
+                        ) : filteredRoster.map((item, idx) => {
+                            const realIdx = submissionRoster.findIndex(s => s.studentId === item.studentId);
+                            return (
+                                <tr key={item.studentId} className={`hover:bg-slate-50/70 transition-colors ${idx % 2 === 0 ? '' : 'bg-slate-50/30'}`}>
+                                    <Td className="text-slate-500 font-medium">{item.rollNumber || '—'}</Td>
+                                    <Td>
+                                        <div className="font-semibold text-slate-900 text-xs">{item.name}</div>
+                                        <div className="text-[11px] text-slate-400">{item.enrollmentNo}</div>
+                                    </Td>
+                                    <Td><StatusBadge status={item.status} /></Td>
+                                    <Td>
+                                        <div className="flex items-center gap-1">
+                                            <input
+                                                type="number"
+                                                min={0}
+                                                max={selectedAssignmentInfo?.maxMarks}
+                                                placeholder="—"
+                                                value={item.marks ?? ''}
+                                                onChange={e => updateRosterItem(realIdx, 'marks', e.target.value === '' ? null : Number(e.target.value))}
+                                                className="w-14 h-7 px-2 bg-white border border-slate-300 rounded-md text-center text-xs font-semibold text-slate-800 focus:outline-none focus:border-blue-600 focus:ring-1 focus:ring-blue-600"
+                                            />
+                                            <span className="text-[11px] text-slate-400">/{selectedAssignmentInfo?.maxMarks}</span>
+                                        </div>
+                                    </Td>
+                                    <Td>
+                                        <input
+                                            type="text"
+                                            placeholder="Remarks..."
+                                            value={item.remarks || ''}
+                                            onChange={e => updateRosterItem(realIdx, 'remarks', e.target.value)}
+                                            className="w-32 h-7 px-2 bg-white border border-slate-300 rounded-md text-xs font-medium text-slate-800 placeholder-slate-400 focus:outline-none focus:border-blue-600 focus:ring-1 focus:ring-blue-600"
+                                        />
+                                    </Td>
+                                    <Td>
+                                        <button
+                                            type="button"
+                                            onClick={() => handleSaveEvaluation(item)}
+                                            className="flex items-center gap-1 h-7 px-2.5 bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-bold rounded-md transition-colors"
+                                        >
+                                            Save
+                                        </button>
+                                    </Td>
+                                </tr>
+                            );
+                        })}
+                    </tbody>
+                </DataTable>
+            </div>
+        )}
+    </div>
+);
+
+// ────────────────────────────────────────────────────────────────────────────
+// TAB 3 — MID-SEMESTER MARKS
+// ────────────────────────────────────────────────────────────────────────────
+const MidSemesterMarksTab = ({
+    uniqueNonLabSubjects, divisionsForSubject,
+    midSubject, setMidSubject, midDivision, setMidDivision,
+    setMidRoster, midRoster, filteredMidRoster,
+    loadingMid, midSearch, setMidSearch,
+    updateMidItem, handleSaveMidSem, savingMid
+}) => (
+    <div>
+        <FilterToolbar>
+            <FilterSelect
+                label="Subject *"
+                value={midSubject}
+                onChange={e => { setMidSubject(e.target.value); setMidDivision(''); setMidRoster([]); }}
+            >
+                <option value="">Select Subject</option>
+                {uniqueNonLabSubjects.map(s => <option key={s} value={s}>{s}</option>)}
+            </FilterSelect>
+
+            <FilterSelect
+                label="Division *"
+                value={midDivision}
+                onChange={e => setMidDivision(e.target.value)}
+                disabled={!midSubject}
+            >
+                <option value="">Select Division</option>
+                {divisionsForSubject(midSubject).map(d => <option key={d} value={d}>{d}</option>)}
+            </FilterSelect>
+
+            {midSubject && midDivision && (
+                <SearchInput
+                    value={midSearch}
+                    onChange={setMidSearch}
+                    placeholder="Search student..."
+                />
+            )}
+
+            {midSubject && midDivision && !loadingMid && (
+                <div className="ml-auto self-end flex items-center gap-2 text-xs text-slate-500 font-medium pb-0.5">
+                    {midRoster.length} student{midRoster.length !== 1 ? 's' : ''}
+                </div>
+            )}
+        </FilterToolbar>
+
+        {!midSubject || !midDivision ? (
+            <div className="bg-white border border-slate-200 rounded-lg py-10 text-center">
+                <FaChalkboardTeacher className="text-slate-300 mx-auto mb-2" size={22} />
+                <p className="text-sm font-semibold text-slate-500">Select subject &amp; division</p>
+                <p className="text-xs text-slate-400">Choose a subject and division to load the student roster.</p>
+            </div>
+        ) : loadingMid ? (
+            <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+                <TableSkeleton cols={5} rows={4} />
+            </div>
+        ) : (
+            <DataTable>
+                <thead>
+                    <tr>
+                        <Th width="w-16">Roll No</Th>
+                        <Th>Student</Th>
+                        <Th width="w-32">Marks Obtained</Th>
+                        <Th width="w-28">Maximum Marks</Th>
+                        <Th width="w-16">Action</Th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {filteredMidRoster.length === 0 ? (
+                        <EmptyTableRow cols={5} icon={FaChalkboardTeacher} title="No students found" subtitle="No students match your search, or none are enrolled in this division." />
+                    ) : filteredMidRoster.map((item) => {
+                        const realIdx = midRoster.findIndex(s => s.studentId === item.studentId);
+                        return (
+                            <tr key={item.studentId} className={`hover:bg-slate-50/70 transition-colors ${realIdx % 2 === 0 ? '' : 'bg-slate-50/30'}`}>
+                                <Td className="text-slate-500 font-medium">{item.rollNumber || '—'}</Td>
+                                <Td>
+                                    <div className="font-semibold text-slate-900 text-xs">{item.name}</div>
+                                    <div className="text-[11px] text-slate-400">{item.enrollmentNo}</div>
+                                </Td>
+                                <Td>
+                                    <input
+                                        type="number"
+                                        min={0}
+                                        max={item.midSemMaxMarks}
+                                        placeholder="—"
+                                        value={item.midSemMarks ?? ''}
+                                        onChange={e => updateMidItem(realIdx, 'midSemMarks', e.target.value === '' ? null : Number(e.target.value))}
+                                        className="w-16 h-7 px-2 bg-white border border-slate-300 rounded-md text-center text-xs font-semibold text-slate-800 focus:outline-none focus:border-blue-600 focus:ring-1 focus:ring-blue-600"
+                                    />
+                                </Td>
+                                <Td>
+                                    <input
+                                        type="number"
+                                        min={1}
+                                        value={item.midSemMaxMarks || 40}
+                                        onChange={e => updateMidItem(realIdx, 'midSemMaxMarks', Number(e.target.value))}
+                                        className="w-14 h-7 px-2 bg-white border border-slate-300 rounded-md text-center text-xs font-medium text-slate-700 focus:outline-none focus:border-blue-600 focus:ring-1 focus:ring-blue-600"
+                                    />
+                                </Td>
+                                <Td>
+                                    <button
+                                        type="button"
+                                        onClick={() => handleSaveMidSem(item, realIdx)}
+                                        disabled={!!savingMid[realIdx]}
+                                        className="flex items-center gap-1 h-7 px-2.5 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-[11px] font-bold rounded-md transition-colors"
+                                    >
+                                        {savingMid[realIdx] ? <FaSpinner className="animate-spin" size={9} /> : 'Save'}
+                                    </button>
+                                </Td>
+                            </tr>
+                        );
+                    })}
+                </tbody>
+            </DataTable>
+        )}
+    </div>
+);
+
+// ────────────────────────────────────────────────────────────────────────────
+// TAB 4 — LAB MANUAL
+// ────────────────────────────────────────────────────────────────────────────
+const LabManualTab = ({
+    uniqueLabSubjects, labSubjects,
+    labSubject, setLabSubject, labDivision, setLabDivision,
+    setLabRoster, labRoster, filteredLabRoster,
+    loadingLab, labSearch, setLabSearch,
+    handleToggleLabManual, savingLab
+}) => (
+    <div>
+        {uniqueLabSubjects.length === 0 && (
+            <div className="flex items-start gap-2 p-3 mb-3 bg-amber-50 border border-amber-200 rounded-lg text-xs text-amber-800">
+                <FaExclamationCircle className="text-amber-600 flex-shrink-0 mt-0.5" size={12} />
+                No lab subjects found in your timetable. Lab subjects are marked as "Lab" in the published timetable.
+            </div>
+        )}
+
+        <FilterToolbar>
+            <FilterSelect
+                label="Lab Subject *"
+                value={labSubject}
+                onChange={e => { setLabSubject(e.target.value); setLabDivision(''); setLabRoster([]); }}
+                width="w-56"
+            >
+                <option value="">Select Lab Subject</option>
+                {uniqueLabSubjects.map(s => <option key={s} value={s}>{s}</option>)}
+            </FilterSelect>
+
+            <FilterSelect
+                label="Division *"
+                value={labDivision}
+                onChange={e => setLabDivision(e.target.value)}
+                disabled={!labSubject}
+            >
+                <option value="">Select Division</option>
+                {labSubjects.filter(c => c.subject === labSubject).map(c => (
+                    <option key={c.division} value={c.division}>{c.division}</option>
+                ))}
+            </FilterSelect>
+
+            {labSubject && labDivision && (
+                <SearchInput
+                    value={labSearch}
+                    onChange={setLabSearch}
+                    placeholder="Search student..."
+                />
+            )}
+
+            {labSubject && labDivision && !loadingLab && labRoster.length > 0 && (
+                <div className="ml-auto self-end flex items-center gap-3 text-xs font-semibold pb-0.5">
+                    <span className="text-emerald-700">
+                        {labRoster.filter(s => s.labManualStatus === 'Checked').length} Checked
+                    </span>
+                    <span className="text-amber-700">
+                        {labRoster.filter(s => s.labManualStatus !== 'Checked').length} Pending
+                    </span>
+                </div>
+            )}
+        </FilterToolbar>
+
+        {!labSubject || !labDivision ? (
+            <div className="bg-white border border-slate-200 rounded-lg py-10 text-center">
+                <FaFlask className="text-slate-300 mx-auto mb-2" size={22} />
+                <p className="text-sm font-semibold text-slate-500">Select lab subject &amp; division</p>
+                <p className="text-xs text-slate-400">Choose a lab subject and division to track manual submissions.</p>
+            </div>
+        ) : loadingLab ? (
+            <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+                <TableSkeleton cols={4} rows={4} />
+            </div>
+        ) : (
+            <DataTable>
+                <thead>
+                    <tr>
+                        <Th width="w-16">Roll No</Th>
+                        <Th>Student</Th>
+                        <Th width="w-28">Manual Status</Th>
+                        <Th width="w-20">Toggle</Th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {filteredLabRoster.length === 0 ? (
+                        <EmptyTableRow cols={4} icon={FaFlask} title="No students found" subtitle="No students match your search." />
+                    ) : filteredLabRoster.map((item) => {
+                        const realIdx = labRoster.findIndex(s => s.studentId === item.studentId);
+                        const isChecked = item.labManualStatus === 'Checked';
+                        return (
+                            <tr key={item.studentId} className={`hover:bg-slate-50/70 transition-colors ${realIdx % 2 === 0 ? '' : 'bg-slate-50/30'}`}>
+                                <Td className="text-slate-500 font-medium">{item.rollNumber || '—'}</Td>
+                                <Td>
+                                    <div className="font-semibold text-slate-900 text-xs">{item.name}</div>
+                                    <div className="text-[11px] text-slate-400">{item.enrollmentNo}</div>
+                                </Td>
+                                <Td><StatusBadge status={isChecked ? 'Checked' : 'Unchecked'} /></Td>
+                                <Td>
+                                    <button
+                                        type="button"
+                                        onClick={() => handleToggleLabManual(item, realIdx)}
+                                        disabled={!!savingLab[realIdx]}
+                                        aria-label={isChecked ? 'Mark as Unchecked' : 'Mark as Checked'}
+                                        title={isChecked ? 'Mark as Unchecked' : 'Mark as Checked'}
+                                        className={`relative w-10 h-5 rounded-full transition-colors duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${isChecked ? 'bg-emerald-500' : 'bg-slate-300'} disabled:opacity-60`}
+                                    >
+                                        <div className={`absolute top-0.5 w-4 h-4 bg-white rounded-full shadow transition-all duration-200 ${isChecked ? 'left-5' : 'left-0.5'}`} />
+                                    </button>
+                                </Td>
+                            </tr>
+                        );
+                    })}
+                </tbody>
+            </DataTable>
+        )}
+    </div>
+);
+
+// ────────────────────────────────────────────────────────────────────────────
+// CREATE ASSIGNMENT MODAL
+// ────────────────────────────────────────────────────────────────────────────
+const CreateAssignmentModal = ({
+    onClose, onSubmit, creating,
+    newAssignment, setNewAssignment,
+    selectedFile, setSelectedFile,
+    uniqueNonLabSubjects, divisionsForSubject,
+    handleSubjectChange, handleDivisionChange
+}) => (
+    <div
+        className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm"
+        onClick={onClose}
+    >
+        <div
+            className="bg-white rounded-xl w-full max-w-lg shadow-2xl overflow-hidden max-h-[90vh] flex flex-col"
+            onClick={e => e.stopPropagation()}
+        >
+            {/* Modal header */}
+            <div className="flex items-center justify-between px-5 py-4 border-b border-slate-200 bg-slate-50/60 flex-shrink-0">
+                <div className="flex items-center gap-2.5">
+                    <FaUpload className="text-blue-600" size={14} />
+                    <div>
+                        <h2 className="text-sm font-bold text-slate-900">Create Assignment</h2>
+                        <p className="text-[11px] text-slate-400">Fill in the assignment details</p>
+                    </div>
+                </div>
+                <button type="button" onClick={onClose} className="text-slate-400 hover:text-slate-700 transition-colors">
+                    <FaTimes size={16} />
+                </button>
+            </div>
+
+            {/* Form */}
+            <form onSubmit={onSubmit} className="px-5 py-4 space-y-4 overflow-y-auto flex-1">
+                {/* Title */}
+                <div>
+                    <label className="block text-[11px] font-bold text-slate-600 uppercase tracking-wider mb-1.5">
+                        Assignment Title <span className="text-rose-500">*</span>
+                    </label>
+                    <input
+                        required
+                        type="text"
+                        placeholder="e.g. Assignment 1 — Unit 3"
+                        value={newAssignment.title}
+                        onChange={e => setNewAssignment(p => ({ ...p, title: e.target.value }))}
+                        className="w-full h-9 px-3 bg-white border border-slate-300 rounded-lg text-xs font-medium text-slate-800 placeholder-slate-400 focus:outline-none focus:border-blue-600 focus:ring-1 focus:ring-blue-600 transition-colors"
+                    />
+                </div>
+
+                {/* Subject + Division */}
+                <div className="grid grid-cols-2 gap-3">
+                    <div>
+                        <label className="block text-[11px] font-bold text-slate-600 uppercase tracking-wider mb-1.5">
+                            Subject <span className="text-rose-500">*</span>
+                        </label>
+                        <select
+                            required
+                            value={newAssignment.subject}
+                            onChange={e => handleSubjectChange(e.target.value)}
+                            className="w-full h-9 px-2.5 bg-white border border-slate-300 rounded-lg text-xs font-medium text-slate-800 focus:outline-none focus:border-blue-600 focus:ring-1 focus:ring-blue-600 transition-colors"
+                        >
+                            <option value="">Select Subject</option>
+                            {uniqueNonLabSubjects.map(s => <option key={s} value={s}>{s}</option>)}
+                        </select>
+                    </div>
+                    <div>
+                        <label className="block text-[11px] font-bold text-slate-600 uppercase tracking-wider mb-1.5">
+                            Division <span className="text-rose-500">*</span>
+                        </label>
+                        <select
+                            required
+                            value={newAssignment.division}
+                            onChange={e => handleDivisionChange(e.target.value)}
+                            disabled={!newAssignment.subject}
+                            className="w-full h-9 px-2.5 bg-white border border-slate-300 rounded-lg text-xs font-medium text-slate-800 focus:outline-none focus:border-blue-600 focus:ring-1 focus:ring-blue-600 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                        >
+                            <option value="">Select Division</option>
+                            {divisionsForSubject(newAssignment.subject).map(d => <option key={d} value={d}>{d}</option>)}
+                        </select>
+                    </div>
+                </div>
+
+                {/* Auto-filled Semester + Dept info */}
+                {newAssignment.semester && (
+                    <div className="flex gap-4 py-2 px-3 bg-slate-50 border border-slate-200 rounded-lg text-xs">
+                        <div>
+                            <span className="text-slate-400 font-medium">Semester: </span>
+                            <span className="text-slate-800 font-semibold">{newAssignment.semester}</span>
+                        </div>
+                        <div>
+                            <span className="text-slate-400 font-medium">Department: </span>
+                            <span className="text-slate-800 font-semibold">{newAssignment.department}</span>
+                        </div>
+                    </div>
+                )}
+
+                {/* Description */}
+                <div>
+                    <label className="block text-[11px] font-bold text-slate-600 uppercase tracking-wider mb-1.5">
+                        Description
+                    </label>
+                    <textarea
+                        placeholder="Brief description of the assignment..."
+                        value={newAssignment.description}
+                        onChange={e => setNewAssignment(p => ({ ...p, description: e.target.value }))}
+                        rows={3}
+                        className="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs font-medium text-slate-800 placeholder-slate-400 focus:outline-none focus:border-blue-600 focus:ring-1 focus:ring-blue-600 transition-colors resize-none"
+                    />
+                </div>
+
+                {/* Max Marks + Deadline */}
+                <div className="grid grid-cols-2 gap-3">
+                    <div>
+                        <label className="block text-[11px] font-bold text-slate-600 uppercase tracking-wider mb-1.5">
+                            Max Marks <span className="text-rose-500">*</span>
+                        </label>
+                        <input
+                            required
+                            type="number"
+                            min={1}
+                            value={newAssignment.maxMarks}
+                            onChange={e => setNewAssignment(p => ({ ...p, maxMarks: e.target.value }))}
+                            className="w-full h-9 px-3 bg-white border border-slate-300 rounded-lg text-xs font-medium text-slate-800 focus:outline-none focus:border-blue-600 focus:ring-1 focus:ring-blue-600 transition-colors"
+                        />
+                    </div>
+                    <div>
+                        <label className="block text-[11px] font-bold text-slate-600 uppercase tracking-wider mb-1.5">
+                            Deadline <span className="text-rose-500">*</span>
+                        </label>
+                        <input
+                            required
+                            type="date"
+                            value={newAssignment.deadline}
+                            onChange={e => setNewAssignment(p => ({ ...p, deadline: e.target.value }))}
+                            className="w-full h-9 px-3 bg-white border border-slate-300 rounded-lg text-xs font-medium text-slate-800 focus:outline-none focus:border-blue-600 focus:ring-1 focus:ring-blue-600 transition-colors"
+                        />
+                    </div>
+                </div>
+
+                {/* File attachment */}
+                <div>
+                    <label className="block text-[11px] font-bold text-slate-600 uppercase tracking-wider mb-1.5">
+                        Attachment <span className="text-slate-400 font-normal normal-case">(PDF / DOC)</span>
+                    </label>
+                    <label className="flex items-center justify-between h-9 px-3 bg-white border border-slate-300 rounded-lg cursor-pointer hover:border-blue-400 hover:bg-blue-50/30 transition-colors">
+                        <span className={`text-xs ${selectedFile ? 'text-slate-800 font-medium' : 'text-slate-400'}`}>
+                            {selectedFile ? selectedFile.name : 'Click to select file...'}
+                        </span>
+                        <FaUpload className={selectedFile ? 'text-blue-600' : 'text-slate-400'} size={12} />
+                        <input
+                            type="file"
+                            accept=".pdf,.doc,.docx"
+                            className="hidden"
+                            onChange={e => setSelectedFile(e.target.files[0])}
+                        />
+                    </label>
+                </div>
+
+                {/* Actions */}
+                <div className="flex justify-end gap-2 pt-1">
+                    <button
+                        type="button"
+                        onClick={onClose}
+                        className="px-4 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition-colors"
+                    >
+                        Cancel
+                    </button>
+                    <button
+                        type="submit"
+                        disabled={creating}
+                        className="flex items-center gap-1.5 px-4 py-2 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-bold rounded-lg transition-colors"
+                    >
+                        {creating ? (
+                            <><FaSpinner className="animate-spin" size={11} /> Publishing...</>
+                        ) : (
+                            <><FaUpload size={11} /> Publish Assignment</>
+                        )}
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+);
+
+// ────────────────────────────────────────────────────────────────────────────
+// MAIN COMPONENT
+// ────────────────────────────────────────────────────────────────────────────
 const AssignmentManagement = () => {
     const token = localStorage.getItem('token');
     const config = { headers: { Authorization: `Bearer ${token}` } };
 
     const [activeTab, setActiveTab] = useState('upload');
-    const [mySubjects, setMySubjects] = useState([]); 
+    const [mySubjects, setMySubjects] = useState([]);
     const [loadingSubjects, setLoadingSubjects] = useState(true);
 
+    // Tab 1
     const [assignments, setAssignments] = useState([]);
     const [loadingAssignments, setLoadingAssignments] = useState(false);
     const [showCreateModal, setShowCreateModal] = useState(false);
@@ -28,17 +892,16 @@ const AssignmentManagement = () => {
     const [creating, setCreating] = useState(false);
     const [searchAssignment, setSearchAssignment] = useState('');
 
+    // Tab 2
     const [selectedAssignmentId, setSelectedAssignmentId] = useState('');
     const [submissionRoster, setSubmissionRoster] = useState([]);
     const [selectedAssignmentInfo, setSelectedAssignmentInfo] = useState(null);
     const [loadingRoster, setLoadingRoster] = useState(false);
     const [submissionSearch, setSubmissionSearch] = useState('');
-
-    // Filter assignments for the dropdown
     const [trackingSubjectFilter, setTrackingSubjectFilter] = useState('');
     const [trackingDivisionFilter, setTrackingDivisionFilter] = useState('');
 
-    // ── Tab 3: Mid-Sem ────────────────────────────────
+    // Tab 3
     const [midSubject, setMidSubject] = useState('');
     const [midDivision, setMidDivision] = useState('');
     const [midRoster, setMidRoster] = useState([]);
@@ -46,7 +909,7 @@ const AssignmentManagement = () => {
     const [midSearch, setMidSearch] = useState('');
     const [savingMid, setSavingMid] = useState({});
 
-    // ── Tab 4: Lab Manual ─────────────────────────────
+    // Tab 4
     const [labSubject, setLabSubject] = useState('');
     const [labDivision, setLabDivision] = useState('');
     const [labRoster, setLabRoster] = useState([]);
@@ -54,9 +917,7 @@ const AssignmentManagement = () => {
     const [labSearch, setLabSearch] = useState('');
     const [savingLab, setSavingLab] = useState({});
 
-    // ─────────────────────────────────────────────────
-    // Fetch faculty's assigned subjects from timetable
-    // ─────────────────────────────────────────────────
+    // ── Fetch subjects ──────────────────────────────────────────────────────
     useEffect(() => {
         const load = async () => {
             setLoadingSubjects(true);
@@ -72,9 +933,20 @@ const AssignmentManagement = () => {
         load();
     }, []);
 
-    // ─────────────────────────────────────────────────
-    // Load assignments when tab 1 is active
-    // ─────────────────────────────────────────────────
+    // ── Derived helpers ─────────────────────────────────────────────────────
+    const uniqueSubjects = [...new Set(mySubjects.map(c => c.subject))];
+    const nonLabSubjects = mySubjects.filter(c => !c.isLab);
+    const uniqueNonLabSubjects = [...new Set(nonLabSubjects.map(c => c.subject))];
+    const labSubjects = mySubjects.filter(c => c.isLab);
+    const uniqueLabSubjects = [...new Set(labSubjects.map(c => c.subject))];
+
+    const divisionsForSubject = (subj) =>
+        mySubjects.filter(c => c.subject === subj).map(c => c.division);
+
+    const comboFor = (subj, div) =>
+        mySubjects.find(c => c.subject === subj && c.division === div);
+
+    // ── Tab 1 logic ─────────────────────────────────────────────────────────
     const fetchAssignments = useCallback(async () => {
         setLoadingAssignments(true);
         try {
@@ -91,31 +963,11 @@ const AssignmentManagement = () => {
         if (activeTab === 'upload') fetchAssignments();
     }, [activeTab]);
 
-    // ─────────────────────────────────────────────────
-    // Derived helpers
-    // ─────────────────────────────────────────────────
-    const uniqueSubjects = [...new Set(mySubjects.map(c => c.subject))];
-    const nonLabSubjects = mySubjects.filter(c => !c.isLab);
-    const uniqueNonLabSubjects = [...new Set(nonLabSubjects.map(c => c.subject))];
-    const labSubjects = mySubjects.filter(c => c.isLab);
-    const uniqueLabSubjects = [...new Set(labSubjects.map(c => c.subject))];
-
-    const divisionsForSubject = (subj) =>
-        mySubjects.filter(c => c.subject === subj).map(c => c.division);
-
-    const comboFor = (subj, div) =>
-        mySubjects.find(c => c.subject === subj && c.division === div);
-
-    // ─────────────────────────────────────────────────
-    // TAB 1: Create Assignment
-    // ─────────────────────────────────────────────────
     const handleSubjectChange = (subj) => {
         const combo = mySubjects.find(c => c.subject === subj);
         const div = combo ? combo.division : '';
         setNewAssignment(prev => ({
-            ...prev,
-            subject: subj,
-            division: div,
+            ...prev, subject: subj, division: div,
             semester: combo ? String(combo.semester) : '',
             department: combo ? combo.department : ''
         }));
@@ -124,8 +976,7 @@ const AssignmentManagement = () => {
     const handleDivisionChange = (div) => {
         const combo = comboFor(newAssignment.subject, div);
         setNewAssignment(prev => ({
-            ...prev,
-            division: div,
+            ...prev, division: div,
             semester: combo ? String(combo.semester) : prev.semester,
             department: combo ? combo.department : prev.department
         }));
@@ -173,9 +1024,7 @@ const AssignmentManagement = () => {
         (a.subject || '').toLowerCase().includes(searchAssignment.toLowerCase())
     );
 
-    // ─────────────────────────────────────────────────
-    // TAB 2: Submission Tracking
-    // ─────────────────────────────────────────────────
+    // ── Tab 2 logic ─────────────────────────────────────────────────────────
     const filteredAssignmentsForTracking = assignments.filter(a =>
         (!trackingSubjectFilter || a.subject === trackingSubjectFilter) &&
         (!trackingDivisionFilter || a.division === trackingDivisionFilter)
@@ -195,13 +1044,8 @@ const AssignmentManagement = () => {
         }
     };
 
-    useEffect(() => {
-        fetchSubmissionRoster(selectedAssignmentId);
-    }, [selectedAssignmentId]);
-
-    useEffect(() => {
-        if (activeTab === 'tracking') fetchAssignments();
-    }, [activeTab]);
+    useEffect(() => { fetchSubmissionRoster(selectedAssignmentId); }, [selectedAssignmentId]);
+    useEffect(() => { if (activeTab === 'tracking') fetchAssignments(); }, [activeTab]);
 
     const handleSaveEvaluation = async (item) => {
         try {
@@ -232,9 +1076,7 @@ const AssignmentManagement = () => {
         (s.enrollmentNo || '').toLowerCase().includes(submissionSearch.toLowerCase())
     );
 
-    // ─────────────────────────────────────────────────
-    // TAB 3: Mid-Semester Marks
-    // ─────────────────────────────────────────────────
+    // ── Tab 3 logic ─────────────────────────────────────────────────────────
     const fetchMidRoster = async () => {
         if (!midSubject || !midDivision) return;
         setLoadingMid(true);
@@ -284,9 +1126,7 @@ const AssignmentManagement = () => {
         String(s.rollNumber || '').includes(midSearch)
     );
 
-    // ─────────────────────────────────────────────────
-    // TAB 4: Lab Manual
-    // ─────────────────────────────────────────────────
+    // ── Tab 4 logic ─────────────────────────────────────────────────────────
     const fetchLabRoster = async () => {
         if (!labSubject || !labDivision) return;
         setLoadingLab(true);
@@ -333,9 +1173,7 @@ const AssignmentManagement = () => {
         String(s.rollNumber || '').includes(labSearch)
     );
 
-    // ─────────────────────────────────────────────────
-    // TABS CONFIG
-    // ─────────────────────────────────────────────────
+    // ── Tabs config ─────────────────────────────────────────────────────────
     const tabs = [
         { id: 'upload', label: 'Upload Assignment', icon: FaUpload },
         { id: 'tracking', label: 'Submission Tracking', icon: FaClipboardList },
@@ -343,668 +1181,117 @@ const AssignmentManagement = () => {
         { id: 'lab-manual', label: 'Lab Manual', icon: FaFlask },
     ];
 
-    // ─────────────────────────────────────────────────
-    // RENDER HELPERS
-    // ─────────────────────────────────────────────────
-    const StatusBadge = ({ status }) => {
-        const map = {
-            Submitted: 'bg-blue-50 text-blue-600 border-blue-100',
-            Evaluated: 'bg-emerald-50 text-emerald-600 border-emerald-100',
-            Pending: 'bg-rose-50 text-rose-600 border-rose-100',
-            Checked: 'bg-emerald-50 text-emerald-600 border-emerald-100',
-            Unchecked: 'bg-amber-50 text-amber-600 border-amber-100',
-        };
+    // ── Loading state ────────────────────────────────────────────────────────
+    if (loadingSubjects) {
         return (
-            <span className={`px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-wider border ${map[status] || 'bg-gray-50 text-gray-400 border-gray-100'}`}>
-                {status}
-            </span>
+            <div className="flex flex-col items-center justify-center min-h-[50vh] gap-3">
+                <FaSpinner className="text-blue-600 animate-spin" size={24} />
+                <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Loading assigned subjects...</p>
+            </div>
         );
-    };
+    }
 
-    const EmptyState = ({ icon: Icon, title, subtitle }) => (
-        <div className="flex flex-col items-center justify-center py-20 text-center">
-            <Icon className="text-gray-200 mb-4" size={56} />
-            <h3 className="text-xl font-black text-gray-400 mb-1">{title}</h3>
-            <p className="text-sm text-gray-300">{subtitle}</p>
-        </div>
-    );
-
-    const SearchBar = ({ value, onChange, placeholder }) => (
-        <div className="relative">
-            <FaSearch className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-300" size={14} />
-            <input
-                type="text"
-                value={value}
-                onChange={e => onChange(e.target.value)}
-                placeholder={placeholder}
-                className="w-full pl-10 pr-4 py-3 bg-gray-50 rounded-2xl text-sm font-medium outline-none focus:ring-2 focus:ring-emerald-500 ring-1 ring-gray-100 transition-all"
-            />
-        </div>
-    );
-
-    // ─────────────────────────────────────────────────
-    // RENDER
-    // ─────────────────────────────────────────────────
-    if (loadingSubjects) return (
-        <div className="flex flex-col items-center justify-center min-h-[60vh] gap-4">
-            <div className="w-14 h-14 border-4 border-emerald-500 border-t-transparent rounded-full animate-spin" />
-            <p className="text-gray-400 font-bold animate-pulse text-sm uppercase tracking-wider">Loading assigned subjects...</p>
-        </div>
-    );
-
+    // ── Render ───────────────────────────────────────────────────────────────
     return (
-        <div className="p-6 md:p-8 max-w-7xl mx-auto min-h-screen">
-            {/* ── PAGE HEADER ── */}
-            <div className="mb-8">
-                <h1 className="text-3xl font-black text-gray-900 flex items-center gap-3">
-                    <span className="p-3 bg-emerald-600 rounded-2xl shadow-lg shadow-emerald-200">
-                        <FaTasks className="text-white" size={22} />
-                    </span>
-                    Assignment Management
-                </h1>
-                <p className="text-gray-400 mt-2 ml-1 font-medium text-sm">
-                    {mySubjects.length === 0
-                        ? 'No subjects assigned via timetable yet.'
-                        : `Managing ${uniqueSubjects.length} subject(s) across ${mySubjects.length} division(s)`}
-                </p>
-            </div>
+        <div className="max-w-7xl mx-auto py-5 px-4 pb-24 font-sans text-slate-800">
+            <AssignmentHeader uniqueSubjects={uniqueSubjects} mySubjects={mySubjects} />
+            <AssignmentTabs tabs={tabs} activeTab={activeTab} onSelect={setActiveTab} />
 
-            {/* ── TABS ── */}
-            <div className="flex flex-wrap gap-2 mb-8 bg-gray-100/60 p-1.5 rounded-2xl w-fit">
-                {tabs.map(tab => {
-                    const Icon = tab.icon;
-                    const active = activeTab === tab.id;
-                    return (
-                        <button
-                            key={tab.id}
-                            onClick={() => setActiveTab(tab.id)}
-                            className={`flex items-center gap-2 px-5 py-2.5 rounded-xl font-bold text-xs uppercase tracking-wide transition-all ${
-                                active
-                                    ? 'bg-emerald-600 text-white shadow-md shadow-emerald-200'
-                                    : 'text-gray-500 hover:text-gray-700'
-                            }`}
-                        >
-                            <Icon size={13} />
-                            {tab.label}
-                        </button>
-                    );
-                })}
-            </div>
-
-            {/* ═══════════════════════════════════════════════
-                TAB 1 — UPLOAD ASSIGNMENT
-            ═══════════════════════════════════════════════ */}
+            {/* Tab 1 */}
             {activeTab === 'upload' && (
-                <div className="space-y-6">
-                    {/* Toolbar */}
-                    <div className="flex flex-col sm:flex-row gap-4 justify-between items-start sm:items-center">
-                        <SearchBar value={searchAssignment} onChange={setSearchAssignment} placeholder="Search by title or subject..." />
-                        <button
-                            onClick={() => setShowCreateModal(true)}
-                            disabled={mySubjects.length === 0}
-                            className="shrink-0 flex items-center gap-2 bg-emerald-600 text-white px-5 py-3 rounded-2xl font-black text-sm hover:bg-emerald-700 transition-all shadow-md shadow-emerald-200 disabled:opacity-50 disabled:cursor-not-allowed"
-                        >
-                            <FaPlus /> Create Assignment
-                        </button>
-                    </div>
-
-                    {mySubjects.length === 0 && (
-                        <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 text-amber-700 text-sm font-medium">
-                            ⚠️ No subjects found from published timetable. Ask your HOD to publish the timetable with your assignments first.
-                        </div>
-                    )}
-
-                    {/* Assignment Cards */}
-                    {loadingAssignments ? (
-                        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                            {[...Array(3)].map((_, i) => <div key={i} className="bg-gray-100 animate-pulse rounded-[32px] h-52" />)}
-                        </div>
-                    ) : filteredAssignments.length === 0 ? (
-                        <div className="bg-white rounded-[32px] border border-gray-100 shadow-sm">
-                            <EmptyState icon={FaBookOpen} title="No assignments yet" subtitle="Click 'Create Assignment' to upload your first one." />
-                        </div>
-                    ) : (
-                        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                            {filteredAssignments.map(a => (
-                                <div key={a._id} className="bg-white rounded-[32px] p-6 shadow-sm border border-gray-100 hover:border-emerald-200 transition-all group flex flex-col gap-4">
-                                    {/* Header */}
-                                    <div className="flex justify-between items-start">
-                                        <span className="px-3 py-1 bg-emerald-50 text-emerald-700 rounded-xl text-[10px] font-black uppercase tracking-wide border border-emerald-100">
-                                            {a.subject}
-                                        </span>
-                                        <span className="text-[10px] font-black text-gray-400 uppercase">DIV: {a.division}</span>
-                                    </div>
-                                    {/* Title */}
-                                    <div>
-                                        <h3 className="font-black text-gray-900 text-lg leading-tight uppercase tracking-tight">{a.title}</h3>
-                                        {a.description && <p className="text-gray-400 text-xs mt-1 line-clamp-2">{a.description}</p>}
-                                    </div>
-                                    {/* Meta */}
-                                    <div className="flex justify-between text-xs text-gray-400 font-bold mt-auto">
-                                        <span>Max: {a.maxMarks} marks</span>
-                                        <span>Due: {a.deadline ? new Date(a.deadline).toLocaleDateString('en-IN') : '—'}</span>
-                                    </div>
-                                    {/* Actions */}
-                                    <div className="flex gap-2 pt-2 border-t border-gray-50">
-                                        {a.fileUrl && (
-                                            <a
-                                                href={`http://localhost:5001${a.fileUrl}`}
-                                                target="_blank"
-                                                rel="noopener noreferrer"
-                                                className="flex-1 flex items-center justify-center gap-2 py-2 bg-blue-50 text-blue-600 rounded-xl text-xs font-black hover:bg-blue-100 transition-all"
-                                            >
-                                                <FaEye /> View File
-                                            </a>
-                                        )}
-                                        <button
-                                            onClick={() => handleDeleteAssignment(a._id)}
-                                            className="p-2 bg-rose-50 text-rose-500 rounded-xl hover:bg-rose-600 hover:text-white transition-all"
-                                            title="Delete"
-                                        >
-                                            <FaTrash size={13} />
-                                        </button>
-                                    </div>
-                                </div>
-                            ))}
-                        </div>
-                    )}
-                </div>
+                <UploadAssignmentTab
+                    assignments={assignments}
+                    loadingAssignments={loadingAssignments}
+                    filteredAssignments={filteredAssignments}
+                    searchAssignment={searchAssignment}
+                    setSearchAssignment={setSearchAssignment}
+                    mySubjects={mySubjects}
+                    setShowCreateModal={setShowCreateModal}
+                    handleDeleteAssignment={handleDeleteAssignment}
+                    fetchAssignments={fetchAssignments}
+                />
             )}
 
-            {/* ═══════════════════════════════════════════════
-                TAB 2 — SUBMISSION TRACKING
-            ═══════════════════════════════════════════════ */}
+            {/* Tab 2 */}
             {activeTab === 'tracking' && (
-                <div className="space-y-6">
-                    {/* Selector row */}
-                    <div className="bg-white rounded-[28px] p-6 shadow-sm border border-gray-100 grid grid-cols-1 md:grid-cols-3 gap-4">
-                        <div>
-                            <label className="text-[10px] font-black text-gray-400 uppercase tracking-wider block mb-2">Filter by Subject</label>
-                            <select
-                                className="w-full p-3 bg-gray-50 rounded-2xl font-bold text-sm ring-1 ring-gray-100 outline-none focus:ring-emerald-500"
-                                value={trackingSubjectFilter}
-                                onChange={e => { setTrackingSubjectFilter(e.target.value); setTrackingDivisionFilter(''); setSelectedAssignmentId(''); }}
-                            >
-                                <option value="">All Subjects</option>
-                                {uniqueNonLabSubjects.map(s => <option key={s} value={s}>{s}</option>)}
-                            </select>
-                        </div>
-                        <div>
-                            <label className="text-[10px] font-black text-gray-400 uppercase tracking-wider block mb-2">Filter by Division</label>
-                            <select
-                                className="w-full p-3 bg-gray-50 rounded-2xl font-bold text-sm ring-1 ring-gray-100 outline-none focus:ring-emerald-500"
-                                value={trackingDivisionFilter}
-                                onChange={e => { setTrackingDivisionFilter(e.target.value); setSelectedAssignmentId(''); }}
-                            >
-                                <option value="">All Divisions</option>
-                                {(trackingSubjectFilter ? divisionsForSubject(trackingSubjectFilter) : [...new Set(mySubjects.map(c => c.division))]).map(d => (
-                                    <option key={d} value={d}>{d}</option>
-                                ))}
-                            </select>
-                        </div>
-                        <div>
-                            <label className="text-[10px] font-black text-gray-400 uppercase tracking-wider block mb-2">Select Assignment *</label>
-                            <select
-                                className="w-full p-3 bg-gray-50 rounded-2xl font-bold text-sm ring-1 ring-gray-100 outline-none focus:ring-emerald-500"
-                                value={selectedAssignmentId}
-                                onChange={e => setSelectedAssignmentId(e.target.value)}
-                            >
-                                <option value="">— Choose an assignment —</option>
-                                {filteredAssignmentsForTracking.map(a => (
-                                    <option key={a._id} value={a._id}>{a.title} ({a.subject} / {a.division})</option>
-                                ))}
-                            </select>
-                        </div>
-                    </div>
-
-                    {!selectedAssignmentId ? (
-                        <div className="bg-white rounded-[32px] border border-gray-100 shadow-sm">
-                            <EmptyState icon={FaClipboardList} title="Select an assignment" subtitle="Choose an assignment above to view and grade student submissions." />
-                        </div>
-                    ) : loadingRoster ? (
-                        <div className="flex justify-center py-16"><div className="w-10 h-10 border-4 border-emerald-500 border-t-transparent rounded-full animate-spin" /></div>
-                    ) : (
-                        <div className="bg-white rounded-[32px] shadow-sm border border-gray-100 overflow-hidden">
-                            {/* Roster header */}
-                            <div className="p-6 border-b border-gray-50 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-                                <div>
-                                    <h3 className="font-black text-gray-900 text-lg uppercase tracking-tight">{selectedAssignmentInfo?.title}</h3>
-                                    <p className="text-[10px] font-bold text-emerald-600 uppercase tracking-widest mt-0.5">
-                                        {selectedAssignmentInfo?.subject} · {selectedAssignmentInfo?.division} · Max: {selectedAssignmentInfo?.maxMarks}
-                                    </p>
-                                </div>
-                                <div className="w-full sm:w-64">
-                                    <SearchBar value={submissionSearch} onChange={setSubmissionSearch} placeholder="Search student..." />
-                                </div>
-                            </div>
-                            {/* Stats */}
-                            <div className="grid grid-cols-3 border-b border-gray-50">
-                                {[
-                                    { label: 'Total', value: submissionRoster.length, color: 'text-gray-700' },
-                                    { label: 'Submitted', value: submissionRoster.filter(s => s.status !== 'Pending').length, color: 'text-blue-600' },
-                                    { label: 'Pending', value: submissionRoster.filter(s => s.status === 'Pending').length, color: 'text-rose-600' },
-                                ].map(stat => (
-                                    <div key={stat.label} className="p-4 text-center border-r border-gray-50 last:border-0">
-                                        <p className={`text-2xl font-black ${stat.color}`}>{stat.value}</p>
-                                        <p className="text-[10px] font-bold text-gray-400 uppercase tracking-wider">{stat.label}</p>
-                                    </div>
-                                ))}
-                            </div>
-                            {/* Table */}
-                            <div className="overflow-x-auto">
-                                <table className="w-full">
-                                    <thead>
-                                        <tr className="bg-gray-50/50 border-b border-gray-100">
-                                            {['Roll No', 'Student', 'Status', 'Marks', 'Remarks', 'Action'].map(h => (
-                                                <th key={h} className="px-6 py-4 text-[10px] font-black text-gray-400 uppercase tracking-wider text-left">{h}</th>
-                                            ))}
-                                        </tr>
-                                    </thead>
-                                    <tbody className="divide-y divide-gray-50">
-                                        {filteredRoster.map((item, idx) => {
-                                            const realIdx = submissionRoster.findIndex(s => s.studentId === item.studentId);
-                                            return (
-                                                <tr key={item.studentId} className="hover:bg-gray-50/30 transition-colors">
-                                                    <td className="px-6 py-4 font-bold text-gray-500 text-sm">{item.rollNumber || '—'}</td>
-                                                    <td className="px-6 py-4">
-                                                        <div className="font-black text-gray-900 text-sm">{item.name}</div>
-                                                        <div className="text-[10px] text-gray-400 font-bold">{item.enrollmentNo}</div>
-                                                    </td>
-                                                    <td className="px-6 py-4"><StatusBadge status={item.status} /></td>
-
-                                                    <td className="px-6 py-4">
-                                                        <div className="flex items-center gap-1">
-                                                            <input
-                                                                type="number"
-                                                                min={0}
-                                                                max={selectedAssignmentInfo?.maxMarks}
-                                                                placeholder="—"
-                                                                value={item.marks ?? ''}
-                                                                onChange={e => updateRosterItem(realIdx, 'marks', e.target.value === '' ? null : Number(e.target.value))}
-                                                                className="w-16 p-2 bg-gray-50 ring-1 ring-gray-200 rounded-xl text-center font-black text-emerald-600 text-sm outline-none focus:ring-emerald-500"
-                                                            />
-                                                            <span className="text-[10px] text-gray-300">/{selectedAssignmentInfo?.maxMarks}</span>
-                                                        </div>
-                                                    </td>
-                                                    <td className="px-6 py-4">
-                                                        <input
-                                                            type="text"
-                                                            placeholder="Remarks..."
-                                                            value={item.remarks || ''}
-                                                            onChange={e => updateRosterItem(realIdx, 'remarks', e.target.value)}
-                                                            className="w-36 p-2 bg-gray-50 ring-1 ring-gray-200 rounded-xl text-xs font-medium outline-none focus:ring-emerald-500"
-                                                        />
-                                                    </td>
-                                                    <td className="px-6 py-4">
-                                                        <button
-                                                            onClick={() => handleSaveEvaluation(item)}
-                                                            className="px-4 py-2 bg-emerald-600 text-white rounded-xl hover:bg-emerald-700 transition-all shadow-sm text-xs font-black uppercase tracking-wide"
-                                                        >
-                                                            Save
-                                                        </button>
-                                                    </td>
-                                                </tr>
-                                            );
-                                        })}
-                                    </tbody>
-                                </table>
-                                {filteredRoster.length === 0 && (
-                                    <EmptyState icon={FaClipboardList} title="No students found" subtitle="No students match your search." />
-                                )}
-                            </div>
-                        </div>
-                    )}
-                </div>
+                <SubmissionTrackingTab
+                    uniqueNonLabSubjects={uniqueNonLabSubjects}
+                    mySubjects={mySubjects}
+                    divisionsForSubject={divisionsForSubject}
+                    trackingSubjectFilter={trackingSubjectFilter}
+                    setTrackingSubjectFilter={setTrackingSubjectFilter}
+                    trackingDivisionFilter={trackingDivisionFilter}
+                    setTrackingDivisionFilter={setTrackingDivisionFilter}
+                    filteredAssignmentsForTracking={filteredAssignmentsForTracking}
+                    selectedAssignmentId={selectedAssignmentId}
+                    setSelectedAssignmentId={setSelectedAssignmentId}
+                    selectedAssignmentInfo={selectedAssignmentInfo}
+                    submissionRoster={submissionRoster}
+                    filteredRoster={filteredRoster}
+                    loadingRoster={loadingRoster}
+                    submissionSearch={submissionSearch}
+                    setSubmissionSearch={setSubmissionSearch}
+                    updateRosterItem={updateRosterItem}
+                    handleSaveEvaluation={handleSaveEvaluation}
+                />
             )}
 
-            {/* ═══════════════════════════════════════════════
-                TAB 3 — MID-SEMESTER MARKS
-            ═══════════════════════════════════════════════ */}
+            {/* Tab 3 */}
             {activeTab === 'mid-sem' && (
-                <div className="space-y-6">
-                    {/* Selectors */}
-                    <div className="bg-white rounded-[28px] p-6 shadow-sm border border-gray-100 grid grid-cols-1 md:grid-cols-3 gap-4">
-                        <div>
-                            <label className="text-[10px] font-black text-gray-400 uppercase tracking-wider block mb-2">Subject *</label>
-                            <select
-                                className="w-full p-3 bg-gray-50 rounded-2xl font-bold text-sm ring-1 ring-gray-100 outline-none focus:ring-emerald-500"
-                                value={midSubject}
-                                onChange={e => { setMidSubject(e.target.value); setMidDivision(''); setMidRoster([]); }}
-                            >
-                                <option value="">Select Subject</option>
-                                {uniqueNonLabSubjects.map(s => <option key={s} value={s}>{s}</option>)}
-                            </select>
-                        </div>
-                        <div>
-                            <label className="text-[10px] font-black text-gray-400 uppercase tracking-wider block mb-2">Division *</label>
-                            <select
-                                className="w-full p-3 bg-gray-50 rounded-2xl font-bold text-sm ring-1 ring-gray-100 outline-none focus:ring-emerald-500"
-                                value={midDivision}
-                                onChange={e => setMidDivision(e.target.value)}
-                                disabled={!midSubject}
-                            >
-                                <option value="">Select Division</option>
-                                {divisionsForSubject(midSubject).map(d => <option key={d} value={d}>{d}</option>)}
-                            </select>
-                        </div>
-                        <div className="flex items-end">
-                            <SearchBar value={midSearch} onChange={setMidSearch} placeholder="Search student..." />
-                        </div>
-                    </div>
-
-                    {!midSubject || !midDivision ? (
-                        <div className="bg-white rounded-[32px] border border-gray-100 shadow-sm">
-                            <EmptyState icon={FaChalkboardTeacher} title="Select subject & division" subtitle="Choose a subject and division to load the student roster." />
-                        </div>
-                    ) : loadingMid ? (
-                        <div className="flex justify-center py-16"><div className="w-10 h-10 border-4 border-emerald-500 border-t-transparent rounded-full animate-spin" /></div>
-                    ) : (
-                        <div className="bg-white rounded-[32px] shadow-sm border border-gray-100 overflow-hidden">
-                            <div className="p-6 border-b border-gray-50 flex justify-between items-center">
-                                <div>
-                                    <h3 className="font-black text-gray-900 uppercase tracking-tight">Mid-Semester Marks</h3>
-                                    <p className="text-[10px] font-bold text-emerald-600 uppercase tracking-widest mt-0.5">{midSubject} · {midDivision}</p>
-                                </div>
-                                <span className="bg-emerald-600 text-white px-4 py-1.5 rounded-xl text-xs font-black">{midRoster.length} Students</span>
-                            </div>
-                            <div className="overflow-x-auto">
-                                <table className="w-full">
-                                    <thead>
-                                        <tr className="bg-gray-50/50 border-b border-gray-100">
-                                            {['Roll No', 'Student', 'Marks Obtained', 'Maximum Marks', 'Save'].map(h => (
-                                                <th key={h} className="px-6 py-4 text-[10px] font-black text-gray-400 uppercase tracking-wider text-left">{h}</th>
-                                            ))}
-                                        </tr>
-                                    </thead>
-                                    <tbody className="divide-y divide-gray-50">
-                                        {filteredMidRoster.map((item, idx) => {
-                                            const realIdx = midRoster.findIndex(s => s.studentId === item.studentId);
-                                            return (
-                                                <tr key={item.studentId} className="hover:bg-gray-50/30 transition-colors">
-                                                    <td className="px-6 py-4 font-bold text-gray-500 text-sm">{item.rollNumber || '—'}</td>
-                                                    <td className="px-6 py-4">
-                                                        <div className="font-black text-gray-900 text-sm">{item.name}</div>
-                                                        <div className="text-[10px] text-gray-400">{item.enrollmentNo}</div>
-                                                    </td>
-                                                    <td className="px-6 py-4">
-                                                        <input
-                                                            type="number"
-                                                            min={0}
-                                                            max={item.midSemMaxMarks}
-                                                            placeholder="—"
-                                                            value={item.midSemMarks ?? ''}
-                                                            onChange={e => updateMidItem(realIdx, 'midSemMarks', e.target.value === '' ? null : Number(e.target.value))}
-                                                            className="w-20 p-2 bg-gray-50 ring-1 ring-gray-200 rounded-xl text-center font-black text-emerald-600 text-sm outline-none focus:ring-emerald-500"
-                                                        />
-                                                    </td>
-                                                    <td className="px-6 py-4">
-                                                        <input
-                                                            type="number"
-                                                            min={1}
-                                                            value={item.midSemMaxMarks || 40}
-                                                            onChange={e => updateMidItem(realIdx, 'midSemMaxMarks', Number(e.target.value))}
-                                                            className="w-16 p-2 bg-gray-50 ring-1 ring-gray-200 rounded-xl text-center font-bold text-gray-600 text-sm outline-none focus:ring-emerald-500"
-                                                        />
-                                                    </td>
-                                                    <td className="px-6 py-4">
-                                                        <button
-                                                            onClick={() => handleSaveMidSem(item, realIdx)}
-                                                            disabled={!!savingMid[realIdx]}
-                                                            className="px-4 py-2 bg-emerald-600 text-white rounded-xl hover:bg-emerald-700 transition-all shadow-sm text-xs font-black uppercase tracking-wide disabled:opacity-60 flex items-center gap-1.5"
-                                                        >
-                                                            {savingMid[realIdx] ? <div className="w-3 h-3 border-2 border-white border-t-transparent rounded-full animate-spin" /> : 'Save'}
-                                                        </button>
-                                                    </td>
-                                                </tr>
-                                            );
-                                        })}
-                                    </tbody>
-                                </table>
-                                {filteredMidRoster.length === 0 && (
-                                    <EmptyState icon={FaChalkboardTeacher} title="No students found" subtitle="No students match your search, or none are enrolled in this division." />
-                                )}
-                            </div>
-                        </div>
-                    )}
-                </div>
+                <MidSemesterMarksTab
+                    uniqueNonLabSubjects={uniqueNonLabSubjects}
+                    divisionsForSubject={divisionsForSubject}
+                    midSubject={midSubject}
+                    setMidSubject={setMidSubject}
+                    midDivision={midDivision}
+                    setMidDivision={setMidDivision}
+                    setMidRoster={setMidRoster}
+                    midRoster={midRoster}
+                    filteredMidRoster={filteredMidRoster}
+                    loadingMid={loadingMid}
+                    midSearch={midSearch}
+                    setMidSearch={setMidSearch}
+                    updateMidItem={updateMidItem}
+                    handleSaveMidSem={handleSaveMidSem}
+                    savingMid={savingMid}
+                />
             )}
 
-            {/* ═══════════════════════════════════════════════
-                TAB 4 — LAB MANUAL
-            ═══════════════════════════════════════════════ */}
+            {/* Tab 4 */}
             {activeTab === 'lab-manual' && (
-                <div className="space-y-6">
-                    {uniqueLabSubjects.length === 0 && (
-                        <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 text-amber-700 text-sm font-medium">
-                            ⚠️ No lab subjects found in your timetable. Lab subjects are those marked as "Lab" in the published timetable.
-                        </div>
-                    )}
-                    {/* Selectors */}
-                    <div className="bg-white rounded-[28px] p-6 shadow-sm border border-gray-100 grid grid-cols-1 md:grid-cols-3 gap-4">
-                        <div>
-                            <label className="text-[10px] font-black text-gray-400 uppercase tracking-wider block mb-2">Lab Subject *</label>
-                            <select
-                                className="w-full p-3 bg-gray-50 rounded-2xl font-bold text-sm ring-1 ring-gray-100 outline-none focus:ring-emerald-500"
-                                value={labSubject}
-                                onChange={e => { setLabSubject(e.target.value); setLabDivision(''); setLabRoster([]); }}
-                            >
-                                <option value="">Select Lab Subject</option>
-                                {uniqueLabSubjects.map(s => <option key={s} value={s}>{s}</option>)}
-                            </select>
-                        </div>
-                        <div>
-                            <label className="text-[10px] font-black text-gray-400 uppercase tracking-wider block mb-2">Division *</label>
-                            <select
-                                className="w-full p-3 bg-gray-50 rounded-2xl font-bold text-sm ring-1 ring-gray-100 outline-none focus:ring-emerald-500"
-                                value={labDivision}
-                                onChange={e => setLabDivision(e.target.value)}
-                                disabled={!labSubject}
-                            >
-                                <option value="">Select Division</option>
-                                {labSubjects.filter(c => c.subject === labSubject).map(c => (
-                                    <option key={c.division} value={c.division}>{c.division}</option>
-                                ))}
-                            </select>
-                        </div>
-                        <div className="flex items-end">
-                            <SearchBar value={labSearch} onChange={setLabSearch} placeholder="Search student..." />
-                        </div>
-                    </div>
-
-                    {!labSubject || !labDivision ? (
-                        <div className="bg-white rounded-[32px] border border-gray-100 shadow-sm">
-                            <EmptyState icon={FaFlask} title="Select lab subject & division" subtitle="Choose a lab subject and division to track manual submissions." />
-                        </div>
-                    ) : loadingLab ? (
-                        <div className="flex justify-center py-16"><div className="w-10 h-10 border-4 border-emerald-500 border-t-transparent rounded-full animate-spin" /></div>
-                    ) : (
-                        <div className="bg-white rounded-[32px] shadow-sm border border-gray-100 overflow-hidden">
-                            <div className="p-6 border-b border-gray-50 flex justify-between items-center">
-                                <div>
-                                    <h3 className="font-black text-gray-900 uppercase tracking-tight">Lab Manual Tracking</h3>
-                                    <p className="text-[10px] font-bold text-emerald-600 uppercase tracking-widest mt-0.5">{labSubject} · {labDivision}</p>
-                                </div>
-                                <div className="flex gap-3 text-xs font-black">
-                                    <span className="px-3 py-1.5 bg-emerald-50 text-emerald-600 rounded-xl border border-emerald-100">
-                                        ✓ {labRoster.filter(s => s.labManualStatus === 'Checked').length} Checked
-                                    </span>
-                                    <span className="px-3 py-1.5 bg-rose-50 text-rose-600 rounded-xl border border-rose-100">
-                                        ✗ {labRoster.filter(s => s.labManualStatus !== 'Checked').length} Pending
-                                    </span>
-                                </div>
-                            </div>
-                            <div className="overflow-x-auto">
-                                <table className="w-full">
-                                    <thead>
-                                        <tr className="bg-gray-50/50 border-b border-gray-100">
-                                            {['Roll No', 'Student', 'Manual Status', 'Toggle'].map(h => (
-                                                <th key={h} className="px-6 py-4 text-[10px] font-black text-gray-400 uppercase tracking-wider text-left">{h}</th>
-                                            ))}
-                                        </tr>
-                                    </thead>
-                                    <tbody className="divide-y divide-gray-50">
-                                        {filteredLabRoster.map((item, idx) => {
-                                            const realIdx = labRoster.findIndex(s => s.studentId === item.studentId);
-                                            const isChecked = item.labManualStatus === 'Checked';
-                                            return (
-                                                <tr key={item.studentId} className="hover:bg-gray-50/30 transition-colors">
-                                                    <td className="px-6 py-4 font-bold text-gray-500 text-sm">{item.rollNumber || '—'}</td>
-                                                    <td className="px-6 py-4">
-                                                        <div className="font-black text-gray-900 text-sm">{item.name}</div>
-                                                        <div className="text-[10px] text-gray-400">{item.enrollmentNo}</div>
-                                                    </td>
-                                                    <td className="px-6 py-4">
-                                                        <StatusBadge status={isChecked ? 'Checked' : 'Unchecked'} />
-                                                    </td>
-                                                    <td className="px-6 py-4">
-                                                        <button
-                                                            onClick={() => handleToggleLabManual(item, realIdx)}
-                                                            disabled={!!savingLab[realIdx]}
-                                                            className={`relative w-14 h-7 rounded-full transition-colors duration-200 ${isChecked ? 'bg-emerald-500' : 'bg-gray-300'} disabled:opacity-60`}
-                                                        >
-                                                            <div className={`absolute top-0.5 w-6 h-6 bg-white rounded-full shadow transition-all duration-200 ${isChecked ? 'left-7' : 'left-0.5'}`} />
-                                                        </button>
-                                                    </td>
-                                                </tr>
-                                            );
-                                        })}
-                                    </tbody>
-                                </table>
-                                {filteredLabRoster.length === 0 && (
-                                    <EmptyState icon={FaFlask} title="No students found" subtitle="No students match your search." />
-                                )}
-                            </div>
-                        </div>
-                    )}
-                </div>
+                <LabManualTab
+                    uniqueLabSubjects={uniqueLabSubjects}
+                    labSubjects={labSubjects}
+                    labSubject={labSubject}
+                    setLabSubject={setLabSubject}
+                    labDivision={labDivision}
+                    setLabDivision={setLabDivision}
+                    setLabRoster={setLabRoster}
+                    labRoster={labRoster}
+                    filteredLabRoster={filteredLabRoster}
+                    loadingLab={loadingLab}
+                    labSearch={labSearch}
+                    setLabSearch={setLabSearch}
+                    handleToggleLabManual={handleToggleLabManual}
+                    savingLab={savingLab}
+                />
             )}
 
-            {/* ═══════════════════════════════════════════════
-                CREATE ASSIGNMENT MODAL
-            ═══════════════════════════════════════════════ */}
+            {/* Create Assignment Modal */}
             {showCreateModal && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
-                    <div className="bg-white rounded-[32px] w-full max-w-2xl shadow-2xl overflow-hidden max-h-[90vh] overflow-y-auto">
-                        <div className="bg-emerald-600 p-6 flex justify-between items-center text-white sticky top-0">
-                            <div>
-                                <h2 className="text-xl font-black">New Assignment</h2>
-                                <p className="text-emerald-100 text-xs font-bold uppercase tracking-wider opacity-80">Fill details to publish</p>
-                            </div>
-                            <button onClick={() => setShowCreateModal(false)} className="p-2 bg-white/10 rounded-xl hover:bg-white/20 transition-all">
-                                <FaTimes />
-                            </button>
-                        </div>
-                        <form onSubmit={handleCreateAssignment} className="p-6 space-y-5">
-                            {/* Title */}
-                            <div>
-                                <label className="text-[10px] font-black text-gray-400 uppercase mb-1.5 block">Assignment Title *</label>
-                                <input
-                                    required
-                                    placeholder="e.g. Assignment 1 — Unit 3"
-                                    value={newAssignment.title}
-                                    onChange={e => setNewAssignment(p => ({ ...p, title: e.target.value }))}
-                                    className="w-full p-3.5 bg-gray-50 rounded-2xl font-bold ring-1 ring-gray-100 focus:ring-emerald-500 outline-none text-sm"
-                                />
-                            </div>
-                            {/* Subject + Division */}
-                            <div className="grid grid-cols-2 gap-4">
-                                <div>
-                                    <label className="text-[10px] font-black text-gray-400 uppercase mb-1.5 block">Subject *</label>
-                                    <select
-                                        required
-                                        value={newAssignment.subject}
-                                        onChange={e => handleSubjectChange(e.target.value)}
-                                        className="w-full p-3.5 bg-gray-50 rounded-2xl font-bold ring-1 ring-gray-100 focus:ring-emerald-500 outline-none text-sm"
-                                    >
-                                        <option value="">Select Subject</option>
-                                        {uniqueNonLabSubjects.map(s => <option key={s} value={s}>{s}</option>)}
-                                    </select>
-                                </div>
-                                <div>
-                                    <label className="text-[10px] font-black text-gray-400 uppercase mb-1.5 block">Division *</label>
-                                    <select
-                                        required
-                                        value={newAssignment.division}
-                                        onChange={e => handleDivisionChange(e.target.value)}
-                                        disabled={!newAssignment.subject}
-                                        className="w-full p-3.5 bg-gray-50 rounded-2xl font-bold ring-1 ring-gray-100 focus:ring-emerald-500 outline-none text-sm disabled:opacity-60"
-                                    >
-                                        <option value="">Select Division</option>
-                                        {divisionsForSubject(newAssignment.subject).map(d => <option key={d} value={d}>{d}</option>)}
-                                    </select>
-                                </div>
-                            </div>
-                            {/* Auto-filled info */}
-                            {newAssignment.semester && (
-                                <div className="flex gap-3">
-                                    <div className="flex-1 p-3 bg-emerald-50 rounded-xl text-center">
-                                        <p className="text-[10px] text-emerald-500 font-black uppercase">Semester</p>
-                                        <p className="font-black text-emerald-700">{newAssignment.semester}</p>
-                                    </div>
-                                    <div className="flex-1 p-3 bg-emerald-50 rounded-xl text-center">
-                                        <p className="text-[10px] text-emerald-500 font-black uppercase">Department</p>
-                                        <p className="font-black text-emerald-700 text-xs">{newAssignment.department}</p>
-                                    </div>
-                                </div>
-                            )}
-                            {/* Description */}
-                            <div>
-                                <label className="text-[10px] font-black text-gray-400 uppercase mb-1.5 block">Description</label>
-                                <textarea
-                                    placeholder="Brief description of the assignment..."
-                                    value={newAssignment.description}
-                                    onChange={e => setNewAssignment(p => ({ ...p, description: e.target.value }))}
-                                    rows={3}
-                                    className="w-full p-3.5 bg-gray-50 rounded-2xl font-medium ring-1 ring-gray-100 focus:ring-emerald-500 outline-none text-sm resize-none"
-                                />
-                            </div>
-                            {/* Marks + Deadline */}
-                            <div className="grid grid-cols-2 gap-4">
-                                <div>
-                                    <label className="text-[10px] font-black text-gray-400 uppercase mb-1.5 block">Max Marks *</label>
-                                    <input
-                                        required
-                                        type="number"
-                                        min={1}
-                                        value={newAssignment.maxMarks}
-                                        onChange={e => setNewAssignment(p => ({ ...p, maxMarks: e.target.value }))}
-                                        className="w-full p-3.5 bg-gray-50 rounded-2xl font-bold ring-1 ring-gray-100 focus:ring-emerald-500 outline-none text-sm"
-                                    />
-                                </div>
-                                <div>
-                                    <label className="text-[10px] font-black text-gray-400 uppercase mb-1.5 block">Deadline *</label>
-                                    <input
-                                        required
-                                        type="date"
-                                        value={newAssignment.deadline}
-                                        onChange={e => setNewAssignment(p => ({ ...p, deadline: e.target.value }))}
-                                        className="w-full p-3.5 bg-gray-50 rounded-2xl font-bold ring-1 ring-gray-100 focus:ring-emerald-500 outline-none text-sm"
-                                    />
-                                </div>
-                            </div>
-                            {/* File upload */}
-                            <div>
-                                <label className="text-[10px] font-black text-gray-400 uppercase mb-1.5 block">Attachment (PDF / DOC)</label>
-                                <label className="flex items-center justify-between p-3.5 bg-gray-50 rounded-2xl ring-1 ring-gray-100 cursor-pointer hover:bg-emerald-50 transition-colors">
-                                    <span className="text-sm text-gray-400">{selectedFile ? selectedFile.name : 'Click to select file...'}</span>
-                                    <FaUpload className="text-emerald-500" />
-                                    <input type="file" accept=".pdf,.doc,.docx" className="hidden" onChange={e => setSelectedFile(e.target.files[0])} />
-                                </label>
-                            </div>
-                            {/* Buttons */}
-                            <div className="flex gap-3 pt-2">
-                                <button type="button" onClick={() => setShowCreateModal(false)}
-                                    className="flex-1 py-3.5 text-gray-400 font-black text-sm hover:text-gray-600 uppercase tracking-wider">
-                                    Cancel
-                                </button>
-                                <button type="submit" disabled={creating}
-                                    className="flex-[2] py-3.5 bg-emerald-600 text-white rounded-2xl font-black text-sm hover:bg-emerald-700 transition-all shadow-lg shadow-emerald-200 disabled:opacity-60 flex items-center justify-center gap-2">
-                                    {creating ? <><div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" /> Publishing...</> : <><FaUpload /> Publish Assignment</>}
-                                </button>
-                            </div>
-                        </form>
-                    </div>
-                </div>
+                <CreateAssignmentModal
+                    onClose={() => setShowCreateModal(false)}
+                    onSubmit={handleCreateAssignment}
+                    creating={creating}
+                    newAssignment={newAssignment}
+                    setNewAssignment={setNewAssignment}
+                    selectedFile={selectedFile}
+                    setSelectedFile={setSelectedFile}
+                    uniqueNonLabSubjects={uniqueNonLabSubjects}
+                    divisionsForSubject={divisionsForSubject}
+                    handleSubjectChange={handleSubjectChange}
+                    handleDivisionChange={handleDivisionChange}
+                />
             )}
         </div>
     );

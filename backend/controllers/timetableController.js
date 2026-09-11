@@ -1,7 +1,17 @@
 const Timetable = require('../models/Timetable');
 const User = require('../models/User');
 const Subject = require('../models/Subject');
+const Room = require('../models/Room');
+const Notification = require('../models/Notification');
+const { notifyUser } = require('../utils/notificationHelpers');
 const { normalizeDepartmentName } = require('../utils/departmentUtils');
+const { validateOptions } = require('../services/timetableValidator');
+const { scoreAndRankOptions } = require('../services/aiTimetableScorer');
+const {
+    deriveWeeklyRequirements,
+    buildAuthoritativeRequirementsMatrix,
+    planAndGenerateAllCandidates
+} = require('../services/aiTimetablePlannerService');
 
 // ── Shift Timing → Slot Pattern mapping ──────────────────────────────────────
 // Returns 'A', 'B', or null (if shift not set / unrecognized)
@@ -100,24 +110,47 @@ function buildEmptySchedule() {
  * @param {object[]} subjectList - [{ name, isLab }]
  * @param {Map<string,{_id,name}[]>} facultyMap - subject name → faculty array
  * @param {number} seed - random seed offset for variety
+ * @param {object[]} classrooms - available Classroom rooms [{ _id, roomNumber, buildingName, capacity }]
+ * @param {object[]} labs - available Laboratory rooms [{ _id, roomNumber, buildingName, capacity }]
  */
-function generateOneOption(divisions, subjectList, facultyMap, seed) {
-    // faculty conflict tracker: `facultyId-day-slotIdx` => true
-    const facultyConflicts = new Set();
+function generateOneOption(divisions, subjectList, facultyMap, seed, classrooms = [], labs = []) {
+    // Conflict trackers shared across all divisions in this option
+    const facultyConflicts = new Set(); // `facultyId|day|slotIdx`
+    const roomConflicts = new Set();    // `roomId|day|slotIdx`
+
+    // Round-robin room pools (so we spread rooms across slots/divisions)
+    let classroomIdx = 0;
+    let labIdx = 0;
+
+    const pickRoom = (isLab, day, slotIdx) => {
+        const pool = isLab ? labs : classrooms;
+        if (pool.length === 0) return null;
+        // Try up to pool.length times to find a non-conflicted room
+        for (let attempt = 0; attempt < pool.length; attempt++) {
+            const idx = isLab ? (labIdx + attempt) % pool.length : (classroomIdx + attempt) % pool.length;
+            const room = pool[idx];
+            const rKey = `${room._id}|${day}|${slotIdx}`;
+            if (!roomConflicts.has(rKey)) {
+                if (isLab) labIdx = (idx + 1) % pool.length;
+                else classroomIdx = (idx + 1) % pool.length;
+                return room;
+            }
+        }
+        return null; // All rooms conflicted for this slot — assign without room
+    };
 
     const divisionSchedules = divisions.map((division, divIdx) => {
         const schedule = buildEmptySchedule();
 
         // Track slots used in this division on each day
         const divisionUsed = {}; // day => Set of slot indices
-
         for (const s of schedule) {
             divisionUsed[s.day] = new Set();
         }
 
         // Build a week plan: decide beforehand how many times each subject appears
-        // Theory: 1-2x/week, Lab: 1x/week (occupies 2 consecutive slots)
-        const plan = []; // { subject, isLab, faculty }
+        // Theory: 2x/week, Lab: 1x/week (occupies 2 consecutive slots)
+        const plan = [];
         const shuffledSubjects = shuffleArray(subjectList);
 
         for (const subj of shuffledSubjects) {
@@ -126,7 +159,7 @@ function generateOneOption(divisions, subjectList, facultyMap, seed) {
             const facultyForDiv = facList[divIdx % facList.length] || facList[0];
             if (!facultyForDiv) continue;
 
-            const repetitions = subj.isLab ? 1 : 2; // labs once, theory twice
+            const repetitions = subj.isLab ? 1 : 2;
             for (let r = 0; r < repetitions; r++) {
                 plan.push({ subject: subj.name, isLab: subj.isLab, faculty: facultyForDiv });
             }
@@ -148,25 +181,43 @@ function generateOneOption(divisions, subjectList, facultyMap, seed) {
                     // Need two consecutive free slots
                     for (let si = 0; si < SLOT_COUNT - 1; si++) {
                         if (used.has(si) || used.has(si + 1)) continue;
-                        const fKey1 = `${entry.faculty._id}-${day}-${si}`;
-                        const fKey2 = `${entry.faculty._id}-${day}-${si + 1}`;
+                        const fKey1 = `${entry.faculty._id}|${day}|${si}`;
+                        const fKey2 = `${entry.faculty._id}|${day}|${si + 1}`;
                         if (facultyConflicts.has(fKey1) || facultyConflicts.has(fKey2)) continue;
 
-                        // Assign
+                        // Pick a lab room for this slot-pair
+                        const room = pickRoom(true, day, si);
+                        const rKey1 = room ? `${room._id}|${day}|${si}` : null;
+                        const rKey2 = room ? `${room._id}|${day}|${si + 1}` : null;
+
+                        // Assign primary slot
                         daySchedule.slots[si] = {
                             ...daySchedule.slots[si],
-                            subject: entry.subject, teachingStaff: entry.faculty._id,
-                            teachingStaffName: entry.faculty.name, isLab: true, labSlotLength: 2, isEmpty: false
+                            subject: entry.subject,
+                            teachingStaff: entry.faculty._id,
+                            teachingStaffName: entry.faculty.name,
+                            isLab: true, labSlotLength: 2, isEmpty: false,
+                            room: room ? room._id : null,
+                            roomName: room ? room.roomNumber : '',
+                            buildingName: room ? room.buildingName : '',
+                            roomAllocationStatus: room ? 'ASSIGNED' : 'UNAVAILABLE'
                         };
+                        // Assign continuation slot
                         daySchedule.slots[si + 1] = {
                             ...daySchedule.slots[si + 1],
-                            subject: entry.subject + ' (cont.)', teachingStaff: entry.faculty._id,
-                            teachingStaffName: entry.faculty.name, isLab: true, labSlotLength: 1, isEmpty: false
+                            subject: entry.subject + ' (cont.)',
+                            teachingStaff: entry.faculty._id,
+                            teachingStaffName: entry.faculty.name,
+                            isLab: true, labSlotLength: 1, isEmpty: false,
+                            room: room ? room._id : null,
+                            roomName: room ? room.roomNumber : '',
+                            buildingName: room ? room.buildingName : '',
+                            roomAllocationStatus: room ? 'ASSIGNED' : 'UNAVAILABLE'
                         };
-                        used.add(si);
-                        used.add(si + 1);
-                        facultyConflicts.add(fKey1);
-                        facultyConflicts.add(fKey2);
+                        used.add(si); used.add(si + 1);
+                        facultyConflicts.add(fKey1); facultyConflicts.add(fKey2);
+                        if (rKey1) roomConflicts.add(rKey1);
+                        if (rKey2) roomConflicts.add(rKey2);
                         assigned = true;
                         break;
                     }
@@ -174,21 +225,31 @@ function generateOneOption(divisions, subjectList, facultyMap, seed) {
                     // Find a free slot
                     const freeSlots = [];
                     for (let si = 0; si < SLOT_COUNT; si++) {
-                        if (!used.has(si) && !facultyConflicts.has(`${entry.faculty._id}-${day}-${si}`)) {
+                        if (!used.has(si) && !facultyConflicts.has(`${entry.faculty._id}|${day}|${si}`)) {
                             freeSlots.push(si);
                         }
                     }
                     if (freeSlots.length === 0) continue;
                     const si = freeSlots[Math.floor(Math.random() * freeSlots.length)];
-                    const fKey = `${entry.faculty._id}-${day}-${si}`;
+
+                    // Pick a classroom for this slot
+                    const room = pickRoom(false, day, si);
+                    const rKey = room ? `${room._id}|${day}|${si}` : null;
 
                     daySchedule.slots[si] = {
                         ...daySchedule.slots[si],
-                        subject: entry.subject, teachingStaff: entry.faculty._id,
-                        teachingStaffName: entry.faculty.name, isLab: false, labSlotLength: 1, isEmpty: false
+                        subject: entry.subject,
+                        teachingStaff: entry.faculty._id,
+                        teachingStaffName: entry.faculty.name,
+                        isLab: false, labSlotLength: 1, isEmpty: false,
+                        room: room ? room._id : null,
+                        roomName: room ? room.roomNumber : '',
+                        buildingName: room ? room.buildingName : '',
+                        roomAllocationStatus: room ? 'ASSIGNED' : 'UNAVAILABLE'
                     };
                     used.add(si);
-                    facultyConflicts.add(fKey);
+                    facultyConflicts.add(`${entry.faculty._id}|${day}|${si}`);
+                    if (rKey) roomConflicts.add(rKey);
                     assigned = true;
                 }
             }
@@ -209,47 +270,56 @@ function generateOneOption(divisions, subjectList, facultyMap, seed) {
 // @access HOD
 const getDeptData = async (req, res) => {
     try {
-        const { program, course, department, semester } = req.query;
+        const { program, course, semester } = req.query;
+        // Authenticated HOD department restriction:
+        const department = req.user?.department ? normalizeDepartmentName(req.user.department) : normalizeDepartmentName(req.query.department);
         if (!department || !semester || !program || !course) {
             return res.status(400).json({ message: 'program, course, department and semester are required' });
         }
 
         const sem = parseInt(semester);
 
-        // Divisions: from students
+        // Load authoritative requirements matrix and deduplicated subjects
+        const reqData = await buildAuthoritativeRequirementsMatrix({ program, course, department, semester: sem });
+
+        // Also fetch students for division list
         const students = await User.find({ role: 'student', programs: program, course, department, semester: sem }).select('division');
-        const divisions = [...new Set(students.map(s => s.division).filter(Boolean))].sort();
+        let divisions = [...new Set(students.map(s => s.division).filter(Boolean))].sort();
+        if (divisions.length === 0) divisions = ['1'];
 
-        // Subjects from Master Collection
-        const deptSubjects = await Subject.find({ program, course, department, semester: sem });
-        
-        if (deptSubjects.length === 0) {
-            console.log(`[Timetable] No subjects found in master for ${department} Sem ${sem}`);
-        }
-
-        // Faculty per subject (Flexible matching)
+        // Convert Map to plain object for JSON response
         const facultyBySubject = {};
-        for (const subj of deptSubjects) {
-            // Match if faculty has subject name in their list (even with codes like "Math (CS101)")
-            // We escape special characters in subject name just in case
-            const escapedName = subj.subjectName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-            const facList = await User.find({
-                role: 'faculty', 
-                department, 
-                subjects: { $regex: new RegExp(`^${escapedName}`, 'i') }
-            }).select('name subjects facultyPosition');
-            
-            facultyBySubject[subj.subjectName] = facList.map(f => ({ 
-                _id: f._id, 
-                name: f.name, 
-                position: f.facultyPosition 
-            }));
+        for (const [subjName, facs] of reqData.subjectFacultyMap.entries()) {
+            facultyBySubject[subjName] = facs;
         }
+
+        // Available rooms summary
+        const allRooms = await Room.find({ status: 'Active' }).select('roomType');
+        const classroomsCount = allRooms.filter(r => r.roomType === 'Classroom').length;
+        const labsCount = allRooms.filter(r => r.roomType === 'Laboratory').length;
 
         res.json({ 
             divisions, 
-            subjects: deptSubjects.map(s => ({ name: s.subjectName, isLab: s.isLab })), 
-            facultyBySubject 
+            subjects: reqData.uniqueSubjects.map(s => {
+                const req = deriveWeeklyRequirements(s.credits, s.isLab);
+                return {
+                    name: s.subjectName,
+                    code: s.subjectCode,
+                    isLab: s.isLab,
+                    credits: s.credits,
+                    requiredPeriods: req.totalPeriodsRequired,
+                    requiredSessions: s.isLab ? req.labSessionsRequired : req.theoryPeriodsRequired,
+                    periodsPerSession: req.labPeriodsPerSession
+                };
+            }), 
+            facultyBySubject,
+            unscheduledSubjects: reqData.unscheduledSubjects,
+            requirementsSummary: reqData.summary,
+            roomsAvailable: {
+                classrooms: classroomsCount,
+                labs: labsCount,
+                total: classroomsCount + labsCount
+            }
         });
     } catch (err) {
         console.error('[Timetable Dept Data]', err);
@@ -257,100 +327,115 @@ const getDeptData = async (req, res) => {
     }
 };
 
-// @desc   Auto-generate 3-5 timetable options
+// @desc   Auto-generate 5 AI-scored, room-allocated timetable options (Safe Versioned Draft)
 // @route  POST /api/timetable/generate
 // @access HOD
 const generateTimetable = async (req, res) => {
     try {
-        const { program, course, semester, slotPattern } = req.body;
-        // Normalize department to canonical form at entry point
-        const department = normalizeDepartmentName(req.body.department);
+        const { program, course, semester, slotPattern, batchIndex = 1 } = req.body;
+        // Authenticated HOD department restriction:
+        const department = req.user?.department ? normalizeDepartmentName(req.user.department) : normalizeDepartmentName(req.body.department);
         if (!program || !course || !department || !semester || !slotPattern) {
             return res.status(400).json({ message: 'program, course, department, semester and slotPattern are required' });
         }
         const sem = parseInt(semester);
 
-        // Load divisions
-        const students = await User.find({ role: 'student', programs: program, course, department, semester: sem }).select('division');
-        const divisions = [...new Set(students.map(s => s.division).filter(Boolean))].sort();
+        // 1. Locate the current ACTIVE published timetable — MUST NEVER BE MODIFIED DURING GENERATION
+        const activeTimetable = await Timetable.findOne({
+            program,
+            course,
+            department,
+            semester: sem,
+            status: 'published',
+            isActive: true
+        });
 
-        if (divisions.length === 0) {
-            return res.status(400).json({ message: `No students/divisions found for ${program} ${course} ${department} semester ${sem}. Please register students first.` });
-        }
+        // 2. Check if an editable working draft already exists for this HOD/pattern
+        let draftTT = await Timetable.findOne({
+            program,
+            course,
+            department,
+            semester: sem,
+            slotPattern,
+            status: { $in: ['draft', 'rejected'] }
+        });
 
-        // Load subjects from master
-        const dbSubjects = await Subject.find({ program, course, department, semester: sem });
-        const subjectsForGen = dbSubjects.map(s => ({ name: s.subjectName, isLab: s.isLab }));
+        // Fingerprints to avoid duplicate candidates when requesting Next 5 Options
+        const excludeFingerprints = draftTT?.candidateFingerprints || [];
 
-        if (subjectsForGen.length === 0) {
-            return res.status(400).json({ message: `No subjects found in Master for ${department} semester ${sem}.` });
-        }
+        // 3. Call authoritative AI Timetable Planner with global search space
+        const { scoredOptions, aiMeta } = await planAndGenerateAllCandidates({
+            program,
+            course,
+            department,
+            semester: sem,
+            slotPattern,
+            numOptions: 5,
+            batchIndex: parseInt(batchIndex) || 1,
+            excludeFingerprints: parseInt(batchIndex) > 1 ? excludeFingerprints : []
+        });
 
-        // Build facultyMap: subjectName -> array of {_id, name}
-        const facultyMap = new Map();
-        for (const subj of subjectsForGen) {
-            const escapedName = subj.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-            const facList = await User.find({ 
-                role: 'faculty', 
-                department, 
-                subjects: { $regex: new RegExp(`^${escapedName}`, 'i') } 
-            }).select('name');
-            
-            if (facList.length > 0) {
-                facultyMap.set(subj.name, facList);
-            }
-        }
+        const newFingerprints = scoredOptions.map(o => o.fingerprint).filter(Boolean);
+        const mergedFingerprints = [...new Set([...excludeFingerprints, ...newFingerprints])];
 
-        // Only keep subjects that have at least one faculty assigned
-        const assignableSubjects = subjectsForGen.filter(s => facultyMap.has(s.name) && facultyMap.get(s.name).length > 0);
+        // 4. Save or update ONLY the draft version document
+        if (draftTT) {
+            draftTT.batchIndex = parseInt(batchIndex) || 1;
+            draftTT.candidateFingerprints = mergedFingerprints;
+            draftTT.generatedOptions = scoredOptions;
+            draftTT.selectedOptionIndex = null;
+            draftTT.status = 'draft';
+            draftTT.rejectionReason = '';
+            draftTT.submittedAt = null;
+            draftTT.deanApprovedBy = null;
+            draftTT.approvedBy = null;
+            await draftTT.save();
+        } else {
+            // Find highest version across all versions for this curriculum
+            const highestVersionTT = await Timetable.findOne({
+                program,
+                course,
+                department,
+                semester: sem
+            }).sort({ versionNumber: -1 });
 
-        if (assignableSubjects.length === 0) {
-            return res.status(400).json({ message: `No faculty assigned to subjects for ${department} semester ${sem}. Please assign subjects to faculty first.` });
-        }
+            const nextVersion = highestVersionTT ? (highestVersionTT.versionNumber + 1) : (activeTimetable ? 2 : 1);
+            const deptCode = department.split(' ').map(w => w[0]).join('').toUpperCase();
 
-        // Generate exactly 5 options
-        const NUM_OPTIONS = 5;
-        const generatedOptions = [];
-        for (let i = 0; i < NUM_OPTIONS; i++) {
-            const divisionSchedules = generateOneOption(divisions, assignableSubjects, facultyMap, i * 7);
-            generatedOptions.push({ optionIndex: i, divisions: divisionSchedules });
-        }
-
-        // ── Snapshot the current published schedule so students/faculty
-        //    continue to see the old timetable during the approval cycle ──
-        const existing = await Timetable.findOne({ program, course, department, semester: sem, slotPattern });
-        const snapshotSchedule = (existing && existing.status === 'published' && existing.publishedSchedule?.length > 0)
-            ? existing.publishedSchedule
-            : (existing?.previousPublishedSchedule?.length > 0 ? existing.previousPublishedSchedule : []);
-        const snapshotPattern = (existing && existing.status === 'published' && existing.publishedSchedule?.length > 0)
-            ? existing.slotPattern
-            : (existing?.previousSlotPattern || '');
-
-        // Upsert timetable document
-        const timetable = await Timetable.findOneAndUpdate(
-            { program, course, department, semester: sem, slotPattern },
-            {
+            draftTT = new Timetable({
+                timetableVersionId: `TV-${deptCode}-S${sem}-V${nextVersion}`,
+                versionNumber: nextVersion,
+                academicYear: activeTimetable?.academicYear || '2025-2026',
                 program,
                 course,
                 department,
                 semester: sem,
                 slotPattern,
+                isActive: false,
                 createdBy: req.user._id,
                 status: 'draft',
-                generatedOptions,
+                batchIndex: parseInt(batchIndex) || 1,
+                candidateFingerprints: mergedFingerprints,
+                generatedOptions: scoredOptions,
                 selectedOptionIndex: null,
-                publishedSchedule: [],
-                previousPublishedSchedule: snapshotSchedule,
-                previousSlotPattern: snapshotPattern,
-                deanApprovedBy: null,
-                rejectionReason: '',
-                submittedAt: null,
-                publishedAt: null
-            },
-            { returnDocument: 'after', upsert: true }
-        );
+                publishedSchedule: []
+            });
+            await draftTT.save();
+        }
 
-        res.status(200).json(timetable);
+        // Return working draft + AI metadata + reference to active timetable
+        res.status(200).json({
+            ...draftTT.toObject(),
+            aiMeta,
+            activeTimetable: activeTimetable ? {
+                _id: activeTimetable._id,
+                versionNumber: activeTimetable.versionNumber,
+                timetableVersionId: activeTimetable.timetableVersionId,
+                slotPattern: activeTimetable.slotPattern,
+                publishedAt: activeTimetable.publishedAt,
+                status: activeTimetable.status
+            } : null
+        });
     } catch (err) {
         console.error('[Timetable Generator]', err);
         res.status(500).json({ message: err.message });
@@ -362,9 +447,23 @@ const generateTimetable = async (req, res) => {
 // @access HOD
 const selectOption = async (req, res) => {
     try {
-        const { program, course, department, semester, optionIndex, slotPattern } = req.body;
-        const tt = await Timetable.findOne({ program, course, department, semester: parseInt(semester), slotPattern });
-        if (!tt) return res.status(404).json({ message: 'Timetable not found. Generate one first.' });
+        const { program, course, department, semester, optionIndex, slotPattern, timetableId } = req.body;
+        const sem = parseInt(semester);
+        let tt = null;
+        if (timetableId) {
+            tt = await Timetable.findById(timetableId);
+        } else {
+            tt = await Timetable.findOne({
+                program,
+                course,
+                department,
+                semester: sem,
+                slotPattern,
+                status: { $in: ['draft', 'rejected'] }
+            }).sort({ versionNumber: -1 });
+        }
+
+        if (!tt) return res.status(404).json({ message: 'No editable draft timetable found. Generate one first.' });
         if (optionIndex < 0 || optionIndex >= tt.generatedOptions.length) {
             return res.status(400).json({ message: 'Invalid option index' });
         }
@@ -382,21 +481,49 @@ const selectOption = async (req, res) => {
 // @access HOD
 const sendForApproval = async (req, res) => {
     try {
-        const { program, course, department, semester, slotPattern } = req.body;
+        const { program, course, department, semester, slotPattern, timetableId } = req.body;
         const sem = parseInt(semester);
-        let tt = await Timetable.findOne({ program, course, department, semester: sem, slotPattern });
-        if (!tt) {
-            const allTTs = await Timetable.find({ program, course, semester: sem, slotPattern });
-            tt = allTTs.find(t => deptsMatch(t.department, department));
+        let tt = null;
+        if (timetableId) {
+            tt = await Timetable.findById(timetableId);
+        } else {
+            tt = await Timetable.findOne({
+                program,
+                course,
+                department,
+                semester: sem,
+                slotPattern,
+                status: { $in: ['draft', 'rejected'] }
+            }).sort({ versionNumber: -1 });
         }
-        if (!tt) return res.status(404).json({ message: 'No timetable found' });
+
+        if (!tt) return res.status(404).json({ message: 'No draft timetable found ready for approval' });
         if (tt.selectedOptionIndex === null || tt.selectedOptionIndex === undefined) {
             return res.status(400).json({ message: 'Please select an option before sending for approval' });
         }
+
         tt.status = 'pending_approval';
         tt.rejectionReason = '';
         tt.submittedAt = new Date();
+        tt.submittedBy = req.user._id;
         await tt.save();
+
+        // ── Notify all Dean users ──────────────────────────────────────────────
+        try {
+            const deans = await User.find({ role: 'faculty', facultyPosition: 'Dean' }).select('_id');
+            const submitter = await User.findById(req.user._id).select('name');
+            for (const dean of deans) {
+                await notifyUser(dean._id, {
+                    title: 'Timetable Pending Approval',
+                    message: `${submitter?.name || 'An HOD'} has submitted the ${department} Sem ${sem} (${program} ${course}) Version ${tt.versionNumber} for your review.`,
+                    source: 'academic',
+                    createdBy: req.user._id
+                });
+            }
+        } catch (notifErr) {
+            console.warn('[Timetable] Dean notification failed:', notifErr.message);
+        }
+
         res.json({ message: 'Sent for Dean approval', timetable: tt });
     } catch (err) {
         res.status(500).json({ message: err.message });
@@ -423,59 +550,169 @@ const getPendingApprovals = async (req, res) => {
 // @access Dean
 const deanAction = async (req, res) => {
     try {
-        const { program, course, department, semester, action, rejectionReason, slotPattern } = req.body;
-        if (!slotPattern) {
-            return res.status(400).json({ message: 'slotPattern is required' });
+        const { program, course, department, semester, action, rejectionReason, slotPattern, timetableId } = req.body;
+        const sem = parseInt(semester);
+        
+        let tt = null;
+        if (timetableId) {
+            tt = await Timetable.findById(timetableId);
+        } else {
+            tt = await Timetable.findOne({
+                program,
+                course,
+                department,
+                semester: sem,
+                slotPattern,
+                status: 'pending_approval'
+            }).sort({ versionNumber: -1 });
         }
-        let tt = await Timetable.findOne({ program, course, department, semester: parseInt(semester), slotPattern });
-        if (!tt) {
-            const allTTs = await Timetable.find({ program, course, semester: parseInt(semester), slotPattern });
-            tt = allTTs.find(t => deptsMatch(t.department, department));
-        }
-        if (!tt) return res.status(404).json({ message: 'No timetable found' });
+
+        if (!tt) return res.status(404).json({ message: 'Pending timetable not found' });
         if (tt.status !== 'pending_approval') {
             return res.status(400).json({ message: 'Timetable is not pending approval' });
         }
+
         if (action === 'approve') {
             tt.status = 'approved';
             tt.deanApprovedBy = req.user._id;
+            tt.approvedBy = req.user._id;
+            tt.approvedAt = new Date();
             tt.rejectionReason = '';
         } else if (action === 'reject') {
+            if (!rejectionReason || !rejectionReason.trim()) {
+                return res.status(400).json({ message: 'Rejection reason is mandatory when rejecting a timetable' });
+            }
             tt.status = 'rejected';
-            tt.rejectionReason = rejectionReason || 'Rejected by Dean';
+            tt.rejectionReason = rejectionReason.trim();
         } else {
             return res.status(400).json({ message: 'action must be approve or reject' });
         }
         await tt.save();
-        res.json({ message: `Timetable ${action}d`, timetable: tt });
+
+        // ── Notify the HOD (createdBy) of the decision ────────────────────────
+        if (tt.createdBy) {
+            try {
+                const deanUser = await User.findById(req.user._id).select('name');
+                const isApproved = action === 'approve';
+                await notifyUser(tt.createdBy, {
+                    title: isApproved ? 'Timetable Approved ✓' : 'Timetable Rejected',
+                    message: isApproved
+                        ? `Your ${department} Sem ${sem} timetable Version ${tt.versionNumber} has been approved by ${deanUser?.name || 'the Dean'}. You may now publish it.`
+                        : `Your ${department} Sem ${sem} timetable Version ${tt.versionNumber} was rejected by ${deanUser?.name || 'the Dean'}. Reason: ${rejectionReason}`,
+                    source: 'academic',
+                    createdBy: req.user._id
+                });
+            } catch (notifErr) {
+                console.warn('[Timetable] HOD notification failed:', notifErr.message);
+            }
+        }
+
+        res.json({ message: `Timetable ${action}d successfully`, timetable: tt });
     } catch (err) {
         res.status(500).json({ message: err.message });
     }
 };
 
-// @desc   HOD publishes the approved timetable
+// @desc   HOD publishes the approved timetable (Atomic Active Version Swap)
 // @route  PATCH /api/timetable/publish
 // @access HOD
 const publishTimetable = async (req, res) => {
     try {
-        const { program, course, department, semester, slotPattern } = req.body;
-        const tt = await Timetable.findOne({ program, course, department, semester: parseInt(semester), slotPattern });
-        if (!tt) return res.status(404).json({ message: 'No timetable found' });
-        if (tt.status !== 'approved') {
-            return res.status(400).json({ message: 'Timetable must be approved by the Dean first' });
+        const { program, course, department, semester, slotPattern, timetableId } = req.body;
+        const sem = parseInt(semester);
+
+        let tt = null;
+        if (timetableId) {
+            tt = await Timetable.findById(timetableId);
+        } else {
+            tt = await Timetable.findOne({
+                program,
+                course,
+                department,
+                semester: sem,
+                slotPattern,
+                status: 'approved'
+            }).sort({ versionNumber: -1 });
         }
-        // Copy selected option into publishedSchedule
+
+        if (!tt) return res.status(404).json({ message: 'No approved timetable found to publish' });
+        
+        // SERVER-SIDE STRICT ENFORCEMENT: ONLY APPROVED TIMETABLES CAN BE PUBLISHED
+        if (tt.status !== 'approved') {
+            return res.status(400).json({ message: 'Timetable must be approved by the Dean before publishing' });
+        }
+
         const selected = tt.generatedOptions[tt.selectedOptionIndex];
-        if (!selected) return res.status(400).json({ message: 'Selected option not found' });
+        if (!selected || !selected.divisions || selected.divisions.length === 0) {
+            return res.status(400).json({ message: 'Selected option schedule is missing or invalid' });
+        }
+
+        // ── ATOMIC ACTIVE SWAP (ARCHIVE PREVIOUS, ACTIVATE APPROVED) ──────────
+        // 1. Archive previous active published version
+        await Timetable.updateMany(
+            {
+                program,
+                course,
+                department,
+                semester: sem,
+                isActive: true,
+                _id: { $ne: tt._id }
+            },
+            {
+                $set: {
+                    status: 'archived',
+                    isActive: false,
+                    archivedAt: new Date()
+                }
+            }
+        );
+
+        // 2. Set new timetable to PUBLISHED and ACTIVE
         tt.publishedSchedule = selected.divisions;
         tt.status = 'published';
+        tt.isActive = true;
         tt.publishedAt = new Date();
-        // ── Clear the old snapshot — the new schedule is now live ──
-        tt.previousPublishedSchedule = [];
-        tt.previousSlotPattern = '';
+        tt.publishedBy = req.user._id;
         await tt.save();
-        res.json({ message: 'Timetable published successfully', timetable: tt });
+
+        // ── 3. Notify all faculty in the department that the timetable is live ──
+        try {
+            const deptFaculty = await User.find({
+                role: 'faculty',
+                department: { $regex: new RegExp(`^${department.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i') }
+            }).select('_id');
+
+            for (const member of deptFaculty) {
+                if (String(member._id) === String(req.user._id)) continue;
+                await notifyUser(member._id, {
+                    title: 'Timetable Published 📅',
+                    message: `The ${department} Sem ${sem} timetable (${program} ${course}) Version ${tt.versionNumber} has been published. Your teaching schedule is now live.`,
+                    source: 'academic',
+                    createdBy: req.user._id
+                });
+            }
+
+            const deptStudents = await User.find({
+                role: 'student',
+                department: { $regex: new RegExp(`^${department.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i') },
+                semester: sem
+            }).select('_id');
+
+            for (const st of deptStudents) {
+                await notifyUser(st._id, {
+                    title: 'New Timetable Published 📅',
+                    message: `Your class timetable Version ${tt.versionNumber} has been published and is now active.`,
+                    source: 'academic',
+                    createdBy: req.user._id
+                });
+            }
+        } catch (notifErr) {
+            console.warn('[Timetable] Publish notification warning:', notifErr.message);
+        }
+
+        res.json({ message: 'Timetable published successfully. Version is now active.', timetable: tt });
     } catch (err) {
+        console.error('[Publish Timetable Error]', err);
         res.status(500).json({ message: err.message });
     }
 };
@@ -619,7 +856,8 @@ const getFacultyTimetable = async (req, res) => {
                                 subject: slot.subject,
                                 isLab: slot.isLab,
                                 room: slot.room || null,
-                                roomName: slot.roomName || ''
+                                roomName: slot.roomName || '',
+                                buildingName: slot.buildingName || ''
                             });
                         }
                     }
@@ -646,12 +884,36 @@ const getTimetable = async (req, res) => {
             return res.status(400).json({ message: 'program, course, department, semester and division are required' });
         }
 
-        // Try exact match first (include slotPattern if provided), then normalized fallback
-        let tt = await Timetable.findOne({ program, course, department, semester: parseInt(semester), ...(slotPattern ? { slotPattern } : {}) });
+        // Try exact match first (prefer active published), then fallback
+        let tt = await Timetable.findOne({
+            program,
+            course,
+            department,
+            semester: parseInt(semester),
+            ...(slotPattern ? { slotPattern } : {}),
+            isActive: true,
+            status: 'published'
+        });
+
+        if (!tt) {
+            tt = await Timetable.findOne({
+                program,
+                course,
+                department,
+                semester: parseInt(semester),
+                ...(slotPattern ? { slotPattern } : {})
+            }).sort({ versionNumber: -1 });
+        }
         
         if (!tt) {
-            const allTTs = await Timetable.find({ program, course, semester: parseInt(semester), ...(slotPattern ? { slotPattern } : {}) });
-            tt = allTTs.find(t => deptsMatch(t.department, department));
+            const allTTs = await Timetable.find({
+                program,
+                course,
+                semester: parseInt(semester),
+                ...(slotPattern ? { slotPattern } : {})
+            }).sort({ versionNumber: -1 });
+            tt = allTTs.find(t => deptsMatch(t.department, department) && (t.isActive || t.status === 'published'))
+                 || allTTs.find(t => deptsMatch(t.department, department));
         }
 
         if (!tt) return res.status(404).json({ message: 'Timetable not found' });
@@ -661,11 +923,11 @@ const getTimetable = async (req, res) => {
         // Based on DeptTimetable.jsx logic, it expects { schedule, status, slotPattern }
         
         let divisionSchedule = null;
-        if (tt.status === 'published') {
+        if (tt.status === 'published' && tt.publishedSchedule && tt.publishedSchedule.length > 0) {
             divisionSchedule = tt.publishedSchedule.find(d => d.division === division);
-        } else if (tt.selectedOptionIndex !== null) {
+        } else if (tt.selectedOptionIndex !== null && tt.selectedOptionIndex !== undefined && tt.generatedOptions?.[tt.selectedOptionIndex]) {
             divisionSchedule = tt.generatedOptions[tt.selectedOptionIndex].divisions.find(d => d.division === division);
-        } else if (tt.generatedOptions.length > 0) {
+        } else if (tt.generatedOptions && tt.generatedOptions.length > 0) {
             // Default to first option if nothing selected and still draft
             divisionSchedule = tt.generatedOptions[0].divisions.find(d => d.division === division);
         }
@@ -673,17 +935,141 @@ const getTimetable = async (req, res) => {
         res.json({
             schedule: divisionSchedule ? divisionSchedule.schedule : buildEmptySchedule(),
             status: tt.status,
-            slotPattern: tt.slotPattern
+            slotPattern: tt.slotPattern,
+            versionNumber: tt.versionNumber,
+            timetableVersionId: tt.timetableVersionId,
+            isActive: tt.isActive
         });
     } catch (err) {
         res.status(500).json({ message: err.message });
     }
 };
 
-// @desc   Get HOD's own timetable status
+// @desc   Get HOD's own timetable status with active timetable summary & versions
 // @route  GET /api/timetable/my
 // @access HOD
 const getMyTimetable = async (req, res) => {
+    try {
+        const { program, course, department, semester, slotPattern, versionNumber } = req.query;
+        const targetProgram = program || req.user.programs;
+        const targetCourse = course || req.user.course;
+        const targetDept = department || req.user.department;
+        const sem = semester ? parseInt(semester) : null;
+
+        // 1. Fetch active published timetable summary for this curriculum
+        const activeFilter = {
+            program: targetProgram,
+            course: targetCourse,
+            department: targetDept,
+            isActive: true,
+            status: 'published'
+        };
+        if (sem) activeFilter.semester = sem;
+        if (slotPattern) activeFilter.slotPattern = slotPattern;
+
+        let activeTT = await Timetable.findOne(activeFilter)
+            .populate('publishedBy', 'name')
+            .populate('createdBy', 'name');
+
+        if (!activeTT) {
+            const allActive = await Timetable.find({
+                program: targetProgram,
+                course: targetCourse,
+                isActive: true,
+                status: 'published',
+                ...(sem ? { semester: sem } : {}),
+                ...(slotPattern ? { slotPattern } : {})
+            }).populate('publishedBy', 'name').populate('createdBy', 'name');
+            activeTT = allActive.find(t => deptsMatch(t.department, targetDept));
+        }
+
+        // 2. Resolve working or requested timetable
+        let query = { program: targetProgram, course: targetCourse, department: targetDept };
+        if (sem) query.semester = sem;
+        if (slotPattern) query.slotPattern = slotPattern;
+
+        let tt = null;
+        if (versionNumber) {
+            query.versionNumber = parseInt(versionNumber);
+            tt = await Timetable.findOne(query)
+                .populate('createdBy', 'name')
+                .populate('deanApprovedBy', 'name')
+                .populate('publishedBy', 'name');
+        } else {
+            // First look for any in-progress working draft / pending / approved / rejected version
+            const workingQuery = {
+                ...query,
+                status: { $in: ['draft', 'pending_approval', 'approved', 'rejected'] }
+            };
+            tt = await Timetable.findOne(workingQuery)
+                .sort({ versionNumber: -1 })
+                .populate('createdBy', 'name')
+                .populate('deanApprovedBy', 'name')
+                .populate('publishedBy', 'name');
+
+            // If no in-progress draft, fall back to active published, or highest version
+            if (!tt) {
+                if (activeTT) {
+                    tt = activeTT;
+                } else {
+                    tt = await Timetable.findOne(query)
+                        .sort({ versionNumber: -1 })
+                        .populate('createdBy', 'name')
+                        .populate('deanApprovedBy', 'name')
+                        .populate('publishedBy', 'name');
+                }
+            }
+        }
+
+        // Normalized fallback if still not found
+        if (!tt) {
+            const searchQ = { program: targetProgram, course: targetCourse };
+            if (sem) searchQ.semester = sem;
+            if (slotPattern) searchQ.slotPattern = slotPattern;
+            const allTTs = await Timetable.find(searchQ)
+                .sort({ versionNumber: -1 })
+                .populate('createdBy', 'name')
+                .populate('deanApprovedBy', 'name')
+                .populate('publishedBy', 'name');
+            tt = allTTs.find(t => deptsMatch(t.department, targetDept));
+        }
+
+        if (!tt) return res.status(404).json({ message: 'No timetable found' });
+
+        // Get list of all available versions
+        const versionList = await Timetable.find({
+            program: targetProgram,
+            course: targetCourse,
+            department: targetDept,
+            ...(sem ? { semester: sem } : {}),
+            ...(slotPattern ? { slotPattern } : {})
+        })
+        .select('versionNumber timetableVersionId status isActive slotPattern createdAt publishedAt')
+        .sort({ versionNumber: -1 });
+
+        const respObj = tt.toObject();
+        respObj.activeTimetable = activeTT ? {
+            _id: activeTT._id,
+            versionNumber: activeTT.versionNumber,
+            timetableVersionId: activeTT.timetableVersionId,
+            slotPattern: activeTT.slotPattern,
+            status: activeTT.status,
+            isActive: activeTT.isActive,
+            publishedAt: activeTT.publishedAt,
+            publishedByName: activeTT.publishedBy?.name || 'Authorized HOD'
+        } : null;
+        respObj.availableVersions = versionList;
+
+        res.json(respObj);
+    } catch (err) {
+        res.status(500).json({ message: err.message });
+    }
+};
+
+// @desc   Get all versions of timetables for a curriculum
+// @route  GET /api/timetable/versions
+// @access HOD, Dean, Admin
+const getTimetableVersions = async (req, res) => {
     try {
         const { program, course, department, semester, slotPattern } = req.query;
         const targetProgram = program || req.user.programs;
@@ -691,28 +1077,22 @@ const getMyTimetable = async (req, res) => {
         const targetDept = department || req.user.department;
         const sem = semester ? parseInt(semester) : null;
 
-        // slotPattern is required to disambiguate when both patterns exist
-        let query = { program: targetProgram, course: targetCourse, department: targetDept };
-        if (sem) query.semester = sem;
-        if (slotPattern) query.slotPattern = slotPattern;
+        const query = {
+            program: targetProgram,
+            course: targetCourse,
+            department: targetDept,
+            ...(sem ? { semester: sem } : {}),
+            ...(slotPattern ? { slotPattern } : {})
+        };
 
-        let tt = await Timetable.findOne(query)
+        const versions = await Timetable.find(query)
+            .select('versionNumber timetableVersionId status isActive slotPattern createdAt publishedAt submittedAt approvedAt batchIndex rejectionReason')
             .populate('createdBy', 'name')
-            .populate('deanApprovedBy', 'name');
+            .populate('approvedBy', 'name')
+            .populate('publishedBy', 'name')
+            .sort({ versionNumber: -1 });
 
-        if (!tt) {
-            // Try normalized dept fallback
-            const searchQ = { program: targetProgram, course: targetCourse };
-            if (sem) searchQ.semester = sem;
-            if (slotPattern) searchQ.slotPattern = slotPattern;
-            const allTTs = await Timetable.find(searchQ)
-                .populate('createdBy', 'name')
-                .populate('deanApprovedBy', 'name');
-            tt = allTTs.find(t => deptsMatch(t.department, targetDept));
-        }
-
-        if (!tt) return res.status(404).json({ message: 'No timetable found' });
-        res.json(tt);
+        res.json(versions);
     } catch (err) {
         res.status(500).json({ message: err.message });
     }
@@ -723,15 +1103,47 @@ const getMyTimetable = async (req, res) => {
 // @access Dean
 const getDeanView = async (req, res) => {
     try {
-        const { program, course, department, semester, slotPattern } = req.query;
+        const { program, course, department, semester, slotPattern, timetableId, versionNumber } = req.query;
         if (!slotPattern) {
             return res.status(400).json({ message: 'slotPattern is required' });
         }
-        const filter = { program, course, department, semester: parseInt(semester), slotPattern };
-        let tt = await Timetable.findOne(filter)
-            .populate('createdBy', 'name department');
+        let tt = null;
+        if (timetableId) {
+            tt = await Timetable.findById(timetableId).populate('createdBy', 'name department');
+        } else if (versionNumber) {
+            tt = await Timetable.findOne({
+                program,
+                course,
+                department,
+                semester: parseInt(semester),
+                slotPattern,
+                versionNumber: parseInt(versionNumber)
+            }).populate('createdBy', 'name department');
+        } else {
+            // Find pending_approval first, or latest version
+            tt = await Timetable.findOne({
+                program,
+                course,
+                department,
+                semester: parseInt(semester),
+                slotPattern,
+                status: 'pending_approval'
+            }).sort({ versionNumber: -1 }).populate('createdBy', 'name department');
+
+            if (!tt) {
+                tt = await Timetable.findOne({
+                    program,
+                    course,
+                    department,
+                    semester: parseInt(semester),
+                    slotPattern
+                }).sort({ versionNumber: -1 }).populate('createdBy', 'name department');
+            }
+        }
+
         if (!tt) {
             const allTTs = await Timetable.find({ program, course, semester: parseInt(semester), slotPattern })
+                .sort({ versionNumber: -1 })
                 .populate('createdBy', 'name department');
             tt = allTTs.find(t => deptsMatch(t.department, department));
         }
@@ -786,7 +1198,128 @@ const getHodTimetableHistory = async (req, res) => {
     }
 };
 
-// @desc    Get all timetables for Academic Admin (read-only overview)
+// ── Timetable Conflict Validation Engine ──────────────────────────────────────
+const validateTimetableScheduleInternal = async (schedule, tt) => {
+    const conflicts = [];
+    let totalSlots = 0;
+    let occupiedSlots = 0;
+    let facultyAssignedCount = 0;
+    let roomAssignedCount = 0;
+
+    if (!schedule || !Array.isArray(schedule) || schedule.length === 0) {
+        return {
+            isValid: false,
+            conflicts: ['Timetable does not contain any division schedules.'],
+            stats: { facultyCoverage: 0, roomCoverage: 0, totalSlots: 0, occupiedSlots: 0 }
+        };
+    }
+
+    const facultySlotMap = new Map(); // key: facultyId_day_slotIdx -> divName
+    const roomSlotMap = new Map();    // key: roomId_day_slotIdx -> divName
+    const inactiveRoomIds = new Set();
+
+    // Collect all room IDs to verify active status in Room collection
+    const allRoomIds = [];
+    for (const div of schedule) {
+        for (const daySchedule of (div.schedule || [])) {
+            for (const slot of (daySchedule.slots || [])) {
+                if (slot && !slot.isEmpty && slot.room) {
+                    allRoomIds.push(slot.room);
+                }
+            }
+        }
+    }
+
+    if (allRoomIds.length > 0) {
+        try {
+            const roomsInDb = await Room.find({ _id: { $in: allRoomIds } }).select('_id status name number');
+            const roomStatusMap = new Map(roomsInDb.map(r => [r._id.toString(), r.status]));
+            for (const rId of allRoomIds) {
+                const status = roomStatusMap.get(rId.toString());
+                if (!status || status !== 'Active') {
+                    inactiveRoomIds.add(rId.toString());
+                }
+            }
+        } catch {
+            // Non-blocking fallback
+        }
+    }
+
+    // Check internal conflicts across divisions
+    for (const div of schedule) {
+        const divName = div.division || 'Unknown Division';
+        for (const daySchedule of (div.schedule || [])) {
+            const day = daySchedule.day;
+            const slots = daySchedule.slots || [];
+
+            for (let slotIdx = 0; slotIdx < slots.length; slotIdx++) {
+                const slot = slots[slotIdx];
+                totalSlots++;
+                if (!slot || slot.isEmpty) continue;
+
+                occupiedSlots++;
+                const slotNum = slot.slotNumber || (slotIdx + 1);
+
+                // Missing subject check
+                if (!slot.subject || !slot.subject.trim()) {
+                    conflicts.push(`Division ${divName}: Slot ${slotNum} on ${day} is occupied but missing subject name`);
+                }
+
+                // Faculty check
+                const fId = slot.teachingStaff ? slot.teachingStaff.toString() : null;
+                const fName = slot.teachingStaffName || 'Faculty';
+                if (fId || slot.teachingStaffName) {
+                    facultyAssignedCount++;
+                    if (fId) {
+                        const fKey = `${fId}_${day}_${slotIdx}`;
+                        if (facultySlotMap.has(fKey)) {
+                            conflicts.push(`Faculty conflict: ${fName} is scheduled in multiple classes on ${day} Slot ${slotNum} (Divisions ${facultySlotMap.get(fKey)} and ${divName})`);
+                        } else {
+                            facultySlotMap.set(fKey, divName);
+                        }
+                    }
+                } else {
+                    conflicts.push(`Division ${divName}: "${slot.subject || `Slot ${slotNum}`}" on ${day} has no assigned faculty`);
+                }
+
+                // Room check
+                const rId = slot.room ? slot.room.toString() : null;
+                const rName = slot.roomName || 'Room';
+                if (rId || slot.roomName) {
+                    roomAssignedCount++;
+                    if (rId) {
+                        if (inactiveRoomIds.has(rId)) {
+                            conflicts.push(`Inactive Room: Room ${rName} assigned to Division ${divName} on ${day} Slot ${slotNum} is currently inactive or in maintenance`);
+                        }
+                        const rKey = `${rId}_${day}_${slotIdx}`;
+                        if (roomSlotMap.has(rKey)) {
+                            conflicts.push(`Room conflict: Room ${rName} is double-booked on ${day} Slot ${slotNum} (Divisions ${roomSlotMap.get(rKey)} and ${divName})`);
+                        } else {
+                            roomSlotMap.set(rKey, divName);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    const facultyCoverage = occupiedSlots > 0 ? Math.round((facultyAssignedCount / occupiedSlots) * 100) : 0;
+    const roomCoverage = occupiedSlots > 0 ? Math.round((roomAssignedCount / occupiedSlots) * 100) : 0;
+
+    return {
+        isValid: conflicts.length === 0,
+        conflicts,
+        stats: {
+            facultyCoverage,
+            roomCoverage,
+            totalSlots,
+            occupiedSlots,
+            divisionsCount: schedule.length
+        }
+    };
+};
+
+// @desc    Get all timetables for Academic Admin (with true database status, metrics & schedule)
 // @route   GET /api/timetable/admin-view
 // @access  Private/Admin (requires 'Timetable Management' permission)
 const getAdminTimetableView = async (req, res) => {
@@ -798,27 +1331,151 @@ const getAdminTimetableView = async (req, res) => {
         if (semester) filter.semester = Number(semester);
 
         const timetables = await Timetable.find(filter)
-            .select('department semester status slotPattern createdBy updatedAt publishedSchedule draftSchedules')
+            .select('program course department semester status slotPattern createdBy updatedAt publishedAt publishedSchedule generatedOptions selectedOptionIndex')
             .populate('createdBy', 'name email facultyPosition')
             .sort({ department: 1, semester: 1, updatedAt: -1 });
 
-        // Return summary info plus full data
-        const summary = timetables.map(tt => ({
-            _id: tt._id,
-            department: tt.department,
-            semester: tt.semester,
-            status: tt.status,
-            slotPattern: tt.slotPattern,
-            createdBy: tt.createdBy,
-            updatedAt: tt.updatedAt,
-            divisionsCount: tt.publishedSchedule ? tt.publishedSchedule.length : 0,
-            publishedSchedule: tt.publishedSchedule || []
+        const summary = await Promise.all(timetables.map(async tt => {
+            const activeSchedule = (tt.publishedSchedule && tt.publishedSchedule.length > 0)
+                ? tt.publishedSchedule
+                : (tt.generatedOptions?.[tt.selectedOptionIndex]?.divisions || tt.generatedOptions?.[0]?.divisions || []);
+
+            const validation = await validateTimetableScheduleInternal(activeSchedule, tt);
+
+            return {
+                _id: tt._id,
+                program: tt.program,
+                course: tt.course,
+                department: tt.department,
+                semester: tt.semester,
+                status: tt.status,
+                slotPattern: tt.slotPattern,
+                createdBy: tt.createdBy,
+                updatedAt: tt.updatedAt,
+                publishedAt: tt.publishedAt || null,
+                divisionsCount: activeSchedule.length,
+                publishedSchedule: activeSchedule,
+                isDraft: tt.status !== 'published',
+                stats: validation.stats,
+                conflictCount: validation.conflicts.length,
+                conflicts: validation.conflicts
+            };
         }));
 
         res.json(summary);
     } catch (error) {
         console.error('Admin timetable view error:', error);
         res.status(500).json({ message: error.message });
+    }
+};
+
+// @desc    Validate a timetable for conflicts
+// @route   POST /api/timetable/:id/validate
+// @access  Private (Admin with Timetable Management or Faculty HOD)
+const validateTimetableForAdmin = async (req, res) => {
+    try {
+        const tt = await Timetable.findById(req.params.id);
+        if (!tt) return res.status(404).json({ message: 'Timetable not found' });
+
+        const activeSchedule = (tt.publishedSchedule && tt.publishedSchedule.length > 0)
+            ? tt.publishedSchedule
+            : (tt.generatedOptions?.[tt.selectedOptionIndex]?.divisions || tt.generatedOptions?.[0]?.divisions || []);
+
+        const result = await validateTimetableScheduleInternal(activeSchedule, tt);
+        res.json(result);
+    } catch (error) {
+        console.error('Validate timetable error:', error);
+        res.status(500).json({ message: error.message });
+    }
+};
+
+// @desc    Publish a timetable after strict conflict validation
+// @route   PATCH /api/timetable/:id/publish
+// @access  Private (Admin with Timetable Management or Faculty HOD)
+const publishTimetableAdmin = async (req, res) => {
+    try {
+        const tt = await Timetable.findById(req.params.id);
+        if (!tt) return res.status(404).json({ message: 'Timetable not found' });
+
+        const activeSchedule = (tt.publishedSchedule && tt.publishedSchedule.length > 0)
+            ? tt.publishedSchedule
+            : (tt.generatedOptions?.[tt.selectedOptionIndex]?.divisions || tt.generatedOptions?.[0]?.divisions || []);
+
+        const validation = await validateTimetableScheduleInternal(activeSchedule, tt);
+        if (!validation.isValid) {
+            return res.status(400).json({
+                message: `Cannot publish timetable. ${validation.conflicts.length} conflict(s) detected:`,
+                conflicts: validation.conflicts
+            });
+        }
+
+        tt.publishedSchedule = activeSchedule;
+        tt.status = 'published';
+        tt.publishedAt = new Date();
+        tt.previousPublishedSchedule = [];
+        await tt.save();
+
+        // Targeted notifications to students and faculty in this department + semester
+        try {
+            const recipients = await User.find({
+                role: { $in: ['student', 'faculty'] },
+                department: tt.department,
+                ...(tt.semester ? { semester: tt.semester } : {})
+            }).select('_id');
+
+            for (const r of recipients) {
+                await notifyUser(r._id, {
+                    title: 'Authoritative Timetable Published',
+                    message: `The official timetable for ${tt.department} (Semester ${tt.semester}) has been published.`,
+                    createdBy: req.user._id,
+                    source: 'academic'
+                });
+            }
+        } catch (notifErr) {
+            console.error('Notification dispatch error on timetable publish:', notifErr.message);
+        }
+
+        res.json({ message: 'Timetable validated and published successfully', timetable: tt });
+    } catch (error) {
+        console.error('Publish timetable admin error:', error);
+        res.status(500).json({ message: error.message });
+    }
+};
+
+// @desc   HOD notifies facilities authority about room shortages
+// @route  POST /api/timetable/notify-room-shortage
+// @access HOD
+const notifyRoomShortage = async (req, res) => {
+    try {
+        const { department, semester, program, course, slotPattern, unallocatedSessions } = req.body;
+        const count = unallocatedSessions?.length || 0;
+        const dept = department || req.user.department;
+
+        const title = `Room Shortage Alert: ${dept} Sem ${semester}`;
+        const message = `HOD ${req.user.name} reported that ${count} session(s) in ${dept} Semester ${semester} (Pattern ${slotPattern || 'A'}) could not be allocated rooms due to facility constraints. Please review and provision rooms.`;
+
+        // Create alert notifications targeted to Facilities Manager and Admin
+        await Notification.create({
+            title,
+            message,
+            targetRole: 'staff',
+            targetPosition: 'Facilities Manager',
+            source: 'facilities',
+            createdBy: req.user._id
+        });
+
+        await Notification.create({
+            title,
+            message,
+            targetRole: 'admin',
+            source: 'facilities',
+            createdBy: req.user._id
+        });
+
+        res.json({ message: 'Facilities authority notified successfully', count });
+    } catch (err) {
+        console.error('Notify room shortage error:', err);
+        res.status(500).json({ message: err.message });
     }
 };
 
@@ -833,9 +1490,15 @@ module.exports = {
     getStudentTimetable,
     getFacultyTimetable,
     getMyTimetable,
+    getTimetableVersions,
     getDeanView,
     getApprovalHistory,
     getHodTimetableHistory,
     getTimetable,
-    getAdminTimetableView
+    getAdminTimetableView,
+    validateTimetableForAdmin,
+    publishTimetableAdmin,
+    validateTimetableScheduleInternal,
+    notifyRoomShortage
 };
+

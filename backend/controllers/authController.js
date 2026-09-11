@@ -4,6 +4,7 @@ const User = require('../models/User');
 const Department = require('../models/Department');
 const DocumentRequirement = require('../models/DocumentRequirement');
 const DocumentVerification = require('../models/DocumentVerification');
+const SystemConfig = require('../models/SystemConfig');
 const { notifyUser } = require('../utils/notificationHelpers');
 const { normalizeDepartmentName } = require('../utils/departmentUtils');
 const { getPermissionsForAdminRole } = require('../config/adminPermissions');
@@ -15,9 +16,28 @@ const registerUser = async (req, res) => {
     console.log('>>> [registerUser] Called with payload:', JSON.stringify(req.body, null, 2));
     const { email, password, role, enrollmentNo, idType, idNumber, nationalId } = req.body;
 
-    if (!email || !password) {
+    let finalPassword = password;
+    if (!finalPassword && req.body.dob) {
+        const d = new Date(req.body.dob);
+        if (!isNaN(d.getTime())) {
+            const day = String(d.getUTCDate()).padStart(2, '0');
+            const month = String(d.getUTCMonth() + 1).padStart(2, '0');
+            const year = d.getUTCFullYear();
+            finalPassword = `${day}${month}${year}`;
+        }
+    }
+
+    if (!email || !finalPassword) {
         res.status(400);
         throw new Error('Please add email and password');
+    }
+
+    // Enforce system minimum password length
+    const sysConfig = await SystemConfig.findOne({ singleton: 'global' });
+    const minLength = sysConfig?.passwordMinLength || 8;
+    if (finalPassword.length < minLength) {
+        res.status(400);
+        throw new Error(`Password must be at least ${minLength} characters long as per university security policy`);
     }
 
     const cleanEmail = email.trim().toLowerCase();
@@ -203,6 +223,8 @@ const registerUser = async (req, res) => {
     // Create user with all fields from request body
     const user = await User.create({
         ...bodyData,
+        email: cleanEmail,
+        password: finalPassword,
         role: role || 'student'
     });
 
@@ -274,12 +296,15 @@ const registerUser = async (req, res) => {
             console.error('[DocumentVerification Init Warning]:', initErr.message);
         }
 
+        const token = generateToken(user._id, sysConfig?.sessionTimeoutMinutes || 60);
+
         res.status(201).json({
             _id: user.id,
             name: user.name,
             email: user.email,
             role: user.role,
-            token: generateToken(user._id),
+            token,
+            sessionTimeoutMinutes: sysConfig?.sessionTimeoutMinutes || 60,
             ...user._doc
         });
     } else {
@@ -288,43 +313,110 @@ const registerUser = async (req, res) => {
     }
 };
 
+// Helper: Normalize role from UI or API
+const normalizeLoginRole = (r) => {
+    if (!r) return '';
+    const clean = String(r).trim().toLowerCase();
+    if (clean === 'faculty' || clean === 'teaching staff' || clean === 'teaching') return 'faculty';
+    if (clean === 'staff' || clean === 'non-teaching staff' || clean === 'non-teaching') return 'staff';
+    if (clean === 'student' || clean === 'students') return 'student';
+    if (clean === 'admin' || clean === 'administrator') return 'admin';
+    return clean;
+};
+
 // @desc    Authenticate a user
 // @route   POST /api/auth/login
 // @access  Public
 const loginUser = async (req, res) => {
     const { email, password, role } = req.body;
-    console.log(`[Login Attempt] Email: ${email}, Role: ${role}`); // Debug
+    const cleanEmail = String(email || '').trim().toLowerCase();
+    const normalizedReqRole = normalizeLoginRole(role);
 
-    const user = await User.findOne({ email });
+    const sysConfig = await SystemConfig.findOne({ singleton: 'global' });
+    const maxAttempts = sysConfig?.maxLoginAttempts || 5;
+    const sessionTimeout = sysConfig?.sessionTimeoutMinutes || 60;
+
+    // Domain-aware email lookup with case-insensitivity fallback
+    let user = await User.findOne({ email: cleanEmail });
+    if (!user && cleanEmail) {
+        user = await User.findOne({ email: new RegExp(`^${cleanEmail.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i') });
+    }
+
+    // Safe server-side diagnostic logging (no passwords, no hashes)
+    console.log(`[AUTH LOGIN ATTEMPT] emailNormalized: ${cleanEmail}, userFound: ${Boolean(user)}, requestedRole: ${role}, normalizedReqRole: ${normalizedReqRole}, userRole: ${user?.role || 'none'}`);
 
     if (!user) {
         console.log('[Login Failed] User not found');
-        res.status(400);
+        res.status(401);
         throw new Error('Invalid credentials');
     }
 
-    // Check if role matches
-    if (user.role !== role) {
+    // Check account active status
+    if (user.workStatus === 'Inactive' || user.studentStatus === 'Inactive') {
+        res.status(403);
+        throw new Error('Account is inactive. Please contact administration.');
+    }
+
+    // Check temporary account lockout
+    if (user.lockUntil && user.lockUntil > Date.now()) {
+        const remainingMinutes = Math.max(1, Math.ceil((user.lockUntil.getTime() - Date.now()) / (60 * 1000)));
+        res.status(423); // HTTP 423 Locked
+        throw new Error(`Account temporarily locked due to excessive failed attempts. Please try again in ${remainingMinutes} minute(s) or contact administrator.`);
+    }
+
+    // Authoritative role validation
+    const normalizedUserRole = normalizeLoginRole(user.role);
+    if (normalizedReqRole && normalizedUserRole !== normalizedReqRole) {
         console.log(`[Login Failed] Role mismatch. User role: ${user.role}, Attempted role: ${role}`);
         res.status(400);
         throw new Error(`Invalid credentials. Please select the correct role.`);
     }
 
-    // Check password
-    if (await user.matchPassword(password)) {
+    // Password verification via bcrypt
+    const passwordMatch = await user.matchPassword(password);
+    console.log(`[AUTH VERIFICATION] userFound: true, roleMatched: true, passwordMatch: ${Boolean(passwordMatch)}`);
+
+    if (passwordMatch) {
         console.log('[Login Success] User authenticated');
+
+        // Reset failed login attempts on successful login
+        if ((user.failedLoginAttempts && user.failedLoginAttempts > 0) || user.lockUntil) {
+            user.failedLoginAttempts = 0;
+            user.lockUntil = null;
+            await user.save();
+        }
+
         const userObj = user.toObject();
         delete userObj.password;
 
         res.json({
             ...userObj,
             _id: user.id,
-            token: generateToken(user._id),
+            token: generateToken(user, sessionTimeout),
+            sessionTimeoutMinutes: sessionTimeout
         });
     } else {
         console.log('[Login Failed] Invalid password');
-        res.status(400);
-        throw new Error('Invalid credentials');
+        const attempts = (user.failedLoginAttempts || 0) + 1;
+        let isLocked = false;
+
+        if (attempts >= maxAttempts) {
+            user.lockUntil = new Date(Date.now() + 15 * 60 * 1000); // 15 minute lock
+            user.failedLoginAttempts = attempts;
+            isLocked = true;
+        } else {
+            user.failedLoginAttempts = attempts;
+        }
+        await user.save();
+
+        if (isLocked) {
+            res.status(423);
+            throw new Error(`Account temporarily locked for 15 minutes due to ${attempts} failed login attempts.`);
+        } else {
+            const remaining = maxAttempts - attempts;
+            res.status(401);
+            throw new Error(`Invalid credentials. ${remaining} attempt(s) remaining before temporary lockout.`);
+        }
     }
 };
 
@@ -335,10 +427,20 @@ const getMe = async (req, res) => {
     res.status(200).json(req.user);
 };
 
-// Generate JWT
-const generateToken = (id) => {
-    return jwt.sign({ id }, process.env.JWT_SECRET, {
-        expiresIn: '30d',
+// Generate JWT with authoritative claims & configurable session expiration
+const generateToken = (userOrId, expiresInMinutes = 60) => {
+    const payload = typeof userOrId === 'object' && userOrId !== null
+        ? {
+            id: userOrId._id || userOrId.id,
+            role: userOrId.role,
+            facultyPosition: userOrId.facultyPosition || null,
+            staffPosition: userOrId.staffPosition || null,
+            department: userOrId.department || userOrId.staffDepartment || userOrId.adminDepartment || null
+        }
+        : { id: userOrId };
+
+    return jwt.sign(payload, process.env.JWT_SECRET, {
+        expiresIn: `${expiresInMinutes}m`,
     });
 };
 

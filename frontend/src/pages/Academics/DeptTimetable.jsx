@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { FaCalendarAlt, FaFlask, FaSave, FaUpload, FaCheckCircle, FaEdit, FaSync } from 'react-icons/fa';
+import { FaCalendarAlt, FaFlask, FaSave, FaUpload, FaCheckCircle, FaEdit, FaSync, FaDoorOpen, FaBuilding } from 'react-icons/fa';
 import axios from 'axios';
 import { toast } from 'react-toastify';
 import useAuth from '../../hooks/useAuth';
@@ -463,10 +463,26 @@ const DeptTimetable = () => {
                                                                                     <FaFlask size={7} /> Lab
                                                                                 </span>
                                                                             )}
+                                                                            {/* Subject */}
                                                                             <p className={`text-xs font-black ${SLOT_TEXT_COLORS[slotIdx % 6]}`}>{slot.subject}</p>
+                                                                            {/* Faculty */}
                                                                             <p className="text-[10px] text-gray-500 font-bold">{slot.teachingStaffName}</p>
+                                                                            {/* Room badge */}
+                                                                            {slot.roomName && (
+                                                                                <span className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[9px] font-black mt-1 ${
+                                                                                    slot.isLab ? 'bg-orange-100 text-orange-700' : 'bg-indigo-100 text-indigo-700'
+                                                                                }`}>
+                                                                                    <FaDoorOpen size={7} />{slot.roomName}
+                                                                                </span>
+                                                                            )}
+                                                                            {/* Building */}
+                                                                            {slot.buildingName && (
+                                                                                <p className="text-[8px] text-gray-400 font-bold mt-0.5 flex items-center gap-0.5">
+                                                                                    <FaBuilding size={6} /> {slot.buildingName}
+                                                                                </p>
+                                                                            )}
                                                                             {slot.isLab && (
-                                                                                <p className="text-[9px] text-orange-500 font-black">
+                                                                                <p className="text-[9px] text-orange-500 font-black mt-0.5">
                                                                                     {slots[slotIdx]?.time} – {slots[slotIdx + 1]?.time?.split('–')[1]}
                                                                                 </p>
                                                                             )}

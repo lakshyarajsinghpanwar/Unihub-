@@ -1,19 +1,250 @@
+import { useState, useEffect } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import {
-    FaHome, FaUserGraduate, FaChalkboardTeacher, FaUserTie,
+    FaHome, FaUserGraduate,
     FaCalendarAlt, FaExclamationCircle, FaBullhorn, FaUsers, FaClock, FaBookOpen,
     FaDatabase, FaCog, FaBuilding, FaUserPlus, FaBed, FaUtensils, FaFileAlt, FaChartBar,
     FaTasks, FaGraduationCap, FaClipboardCheck, FaCreditCard, FaReceipt, FaHistory, FaBus,
-    FaMapMarkedAlt, FaIdCard, FaTools, FaHandshake, FaChartLine, FaMoneyBillWave, FaRobot
+    FaMapMarkedAlt, FaIdCard, FaTools, FaHandshake, FaChartLine, FaMoneyBillWave, FaRobot,
+    FaChevronRight, FaUserCheck, FaClipboardList, FaCommentDots
 } from 'react-icons/fa';
 import useAuth from '../hooks/useAuth';
 import { STAFF_FEATURES } from '../constants/staffPositionFeatures';
+import { getFacultyFeatures } from '../constants/facultyPositionFeatures';
+
+// ── Static path → group mapping for student & admin auto-expansion ─────────
+// Defined outside the component so it never changes reference.
+const NAV_GROUP_PATHS = {
+    // Student groups
+    academics: [
+        '/student/academics',
+        '/student/attendance',
+        '/student/timetable',
+        '/student/calendar',
+        '/student/exams',
+        '/student/results',
+        '/student/coursework',
+    ],
+    campus: [
+        '/student/map',
+        '/student/campus-map',  // alias
+        '/student/transport',
+        '/student/hostel',
+        '/student/library',
+    ],
+    finance: [
+        '/student/fees',
+    ],
+    services: [
+        '/student/placement',
+        '/student/complaints',
+        '/student/feedback',
+    ],
+    // Admin groups
+    admin_administration: [
+        '/admin/users',
+        '/admin/users/new',
+        '/admin/register',
+        '/admin/register-user',
+        '/admin/staff-verification',
+        '/admin/document-requirements',
+    ],
+    admin_academics: [
+        '/admin/timetable',
+        '/admin/academic-calendar',
+        '/admin/subject-master',
+    ],
+    admin_campus: [
+        '/admin/map',
+        '/admin/facilities',
+    ],
+    admin_system: [
+        '/admin/system-configuration',
+        '/admin/system-config',
+        '/admin/ai-management',
+        '/admin/database-management',
+        '/admin/database',
+    ],
+    admin_operations: [
+        '/admin/complaints',
+        '/admin/notifications',
+    ],
+    // Faculty groups
+    faculty_academics: [
+        '/faculty/faculty-list',
+        '/faculty/workload',
+        '/faculty/allocation',
+        '/faculty/timetable-management',
+        '/faculty/dept-timetable',
+        '/faculty/dean-approvals',
+        '/faculty/reports',
+        '/faculty/feedback-analytics',
+        '/faculty/feedback',
+        '/faculty/complaints',
+        '/faculty/exam-schedule',
+        '/faculty/exams',
+        '/faculty/progress',
+        '/faculty/my-timetable',
+        '/faculty/classes',
+        '/faculty/attendance',
+        '/faculty/announcements',
+        '/faculty/students',
+        '/faculty/assignments',
+        '/faculty/calendar',
+    ],
+    faculty_campus: [
+        '/faculty/map',
+        '/faculty/transport-request',
+        '/faculty/library',
+    ],
+};
+
+/** Returns the group ID that owns `pathname`, or null if none. */
+const getGroupForPath = (pathname) => {
+    for (const [groupId, paths] of Object.entries(NAV_GROUP_PATHS)) {
+        if (paths.includes(pathname)) return groupId;
+    }
+    return null;
+};
 
 const Sidebar = ({ role }) => {
     const location = useLocation();
     const { user } = useAuth();
 
-    const isActive = (path) => location.pathname === path ? 'bg-primary text-white' : 'text-gray-600 hover:bg-gray-100';
+    // ── Active-state helper (used for non-grouped flat menus: faculty, staff) ─────────────
+    const isActive = (path) => {
+        if (location.pathname === path) return 'bg-primary text-white';
+        if (path === '/student/map' && (location.pathname === '/student/campus-map' || location.pathname === '/campus-map')) {
+            return 'bg-primary text-white';
+        }
+        if (path === '/student/documents' && (location.pathname === '/student/document-verification' || location.pathname === '/student/doc-verification' || location.pathname === '/student/submit-documents')) {
+            return 'bg-primary text-white';
+        }
+        return 'text-gray-600 hover:bg-gray-100';
+    };
+
+    // ── Grouped item active-state helper (student, admin & faculty) ─────────────────
+    /** True if the given child path matches the current route (handles aliases). */
+    const isChildActive = (path) => {
+        if (location.pathname === path) return true;
+        // Student Campus Map alias
+        if (path === '/student/map' && location.pathname === '/student/campus-map') return true;
+        // Student Document Verification aliases
+        if (path === '/student/documents' && [
+            '/student/document-verification',
+            '/student/doc-verification',
+            '/student/submit-documents',
+        ].includes(location.pathname)) return true;
+        // Faculty aliases
+        if (path === '/faculty/exam-schedule' && location.pathname === '/faculty/exams') return true;
+        if (path === '/faculty/my-timetable' && location.pathname === '/faculty/timetable') return true;
+        // Admin aliases
+        if (path === '/admin/users' && ['/admin/users/new', '/admin/register', '/admin/register-user'].includes(location.pathname)) return true;
+        if (path === '/admin/system-configuration' && location.pathname === '/admin/system-config') return true;
+        if (path === '/admin/database-management' && location.pathname === '/admin/database') return true;
+        return false;
+    };
+
+    // ── Student grouped navigation structure ──────────────────────────────
+    // Defined inside the component so it can access `user` for isHostelite check.
+    const studentGroups = [
+        // ── Standalone: Dashboard ──
+        { type: 'link', name: 'Dashboard', path: '/student', icon: <FaHome /> },
+
+        // ── Group 1: Academics ──
+        {
+            type: 'group',
+            id: 'academics',
+            name: 'Academics',
+            icon: <FaBookOpen />,
+            children: [
+                { name: 'Academics',        path: '/student/academics',  icon: <FaBookOpen /> },
+                { name: 'Attendance',       path: '/student/attendance', icon: <FaUserCheck /> },
+                { name: 'Timetable',        path: '/student/timetable',  icon: <FaClock /> },
+                { name: 'Academic Calendar',path: '/student/calendar',   icon: <FaCalendarAlt /> },
+                { name: 'Exams',            path: '/student/exams',      icon: <FaClipboardList /> },
+                { name: 'Results',          path: '/student/results',    icon: <FaChartBar /> },
+                { name: 'Assignments',      path: '/student/coursework', icon: <FaTasks /> },
+            ],
+        },
+
+        // ── Group 2: Campus & Services ──
+        {
+            type: 'group',
+            id: 'campus',
+            name: 'Campus & Services',
+            icon: <FaBuilding />,
+            children: [
+                { name: 'Campus Map', path: '/student/map',       icon: <FaMapMarkedAlt /> },
+                { name: 'Transport',  path: '/student/transport', icon: <FaBus /> },
+                ...(user?.isHostelite
+                    ? [{ name: 'Hostel', path: '/student/hostel', icon: <FaBed /> }]
+                    : []),
+                { name: 'Library',    path: '/student/library',   icon: <FaBookOpen /> },
+            ],
+        },
+
+        // ── Group 3: Finance ──
+        {
+            type: 'group',
+            id: 'finance',
+            name: 'Finance',
+            icon: <FaCreditCard />,
+            children: [
+                { name: 'My Fees', path: '/student/fees', icon: <FaCreditCard /> },
+            ],
+        },
+
+        // ── Group 4: Student Services ──
+        {
+            type: 'group',
+            id: 'services',
+            name: 'Student Services',
+            icon: <FaGraduationCap />,
+            children: [
+                { name: 'Placement',  path: '/student/placement',  icon: <FaGraduationCap /> },
+                { name: 'Complaints', path: '/student/complaints',  icon: <FaExclamationCircle /> },
+                { name: 'Feedback',   path: '/student/feedback',    icon: <FaCommentDots /> },
+            ],
+        },
+
+        // ── Standalone: Document Verification ──
+        { type: 'link', name: 'Document Verification', path: '/student/documents', icon: <FaFileAlt /> },
+    ];
+
+    // Expanded-groups state — lazily initialised with the active group on first render.
+    const [expandedGroups, setExpandedGroups] = useState(() => {
+        const activeId = getGroupForPath(location.pathname);
+        return activeId ? new Set([activeId]) : new Set();
+    });
+
+    // Auto-expand the group that owns the current route whenever the path changes.
+    useEffect(() => {
+        const activeId = getGroupForPath(location.pathname);
+        if (activeId) {
+            setExpandedGroups(prev => {
+                if (prev.has(activeId)) return prev; // already open — no re-render
+                const next = new Set(prev);
+                next.add(activeId);
+                return next;
+            });
+        }
+    }, [location.pathname]);
+
+    /** Toggle open / closed for a student nav group. */
+    const toggleGroup = (id) => {
+        setExpandedGroups(prev => {
+            const next = new Set(prev);
+            if (next.has(id)) {
+                next.delete(id);
+            } else {
+                next.add(id);
+            }
+            return next;
+        });
+    };
+
+    // ── Non-student menus (completely unchanged) ──────────────────────────
 
     const getStaffMenu = () => {
         const isPlacementOfficer = user?.staffPosition === 'Placement Officer';
@@ -123,14 +354,53 @@ const Sidebar = ({ role }) => {
         return menu;
     };
 
-    const getFacultyMenu = () => {
-        return [
-            { name: 'Dashboard', path: '/faculty', icon: <FaHome /> },
-            { name: 'Campus Map', path: '/faculty/map', icon: <FaMapMarkedAlt /> },
-            { name: 'Academic Calendar', path: '/faculty/calendar', icon: <FaCalendarAlt /> },
-            { name: 'Request Transport', path: '/faculty/transport-request', icon: <FaBus /> },
-            { name: 'Library', path: '/faculty/library', icon: <FaBookOpen /> }
+    const getFacultyGroups = () => {
+        const position = user?.facultyPosition || 'Faculty Member';
+        const isLeadership = position === 'HOD' || position === 'Dean';
+        const features = getFacultyFeatures(position);
+
+        const groups = [
+            // ── Standalone: Dashboard ──
+            { type: 'link', name: 'Dashboard', path: '/faculty', icon: <FaHome /> }
         ];
+
+        // ── Group 1: Academics / Department Management ──
+        const academicChildren = features.map(f => ({
+            name: f.name,
+            path: f.path,
+            icon: f.icon
+        }));
+
+        // Retain Academic Calendar (if not already included in features)
+        if (!academicChildren.some(c => c.path === '/faculty/calendar')) {
+            academicChildren.push({ name: 'Academic Calendar', path: '/faculty/calendar', icon: <FaCalendarAlt /> });
+        }
+
+        if (academicChildren.length > 0) {
+            groups.push({
+                type: 'group',
+                id: 'faculty_academics',
+                name: isLeadership ? 'Department Management' : 'Academics',
+                icon: <FaBookOpen />,
+                children: academicChildren
+            });
+        }
+
+        // ── Group 2: Campus & Services ──
+        // (Retaining all authorized campus/services items: Campus Map, Request Transport, Library)
+        groups.push({
+            type: 'group',
+            id: 'faculty_campus',
+            name: 'Campus & Services',
+            icon: <FaBuilding />,
+            children: [
+                { name: 'Campus Map', path: '/faculty/map', icon: <FaMapMarkedAlt /> },
+                { name: 'Request Transport', path: '/faculty/transport-request', icon: <FaBus /> },
+                { name: 'Library', path: '/faculty/library', icon: <FaBookOpen /> }
+            ]
+        });
+
+        return groups;
     };
 
     // Build Academic Admin menu based on their permissions
@@ -139,7 +409,7 @@ const Sidebar = ({ role }) => {
         const menu = [{ name: 'Dashboard', path: '/admin', icon: <FaHome /> }];
 
         if (perms.includes('Student Records Management')) {
-            menu.push({ name: 'Student Records', path: '/admin/student-records', icon: <FaUsers /> });
+            menu.push({ name: 'User Management', path: '/admin/users', icon: <FaUsers /> });
         }
         if (perms.includes('Timetable Management')) {
             menu.push({ name: 'Timetable Management', path: '/admin/timetable', icon: <FaClock /> });
@@ -154,90 +424,242 @@ const Sidebar = ({ role }) => {
         return menu;
     };
 
-    const getAdminMenu = () => {
-        // Academic Admin gets a restricted, permission-based menu
-        if (user?.adminRole === 'Academic Admin') {
-            return getAcademicAdminMenu();
-        }
+    const getAdminGroups = () => {
+        const adminRole = user?.adminRole;
+        const perms = user?.permissions || [];
+        const isSuperAdmin = !adminRole || adminRole === 'Super Admin';
 
-        if (user?.adminRole === 'Department Admin') {
-            return [
-                { name: 'Dashboard', path: '/admin', icon: <FaHome /> },
-                { name: 'Campus Map', path: '/admin/map', icon: <FaMapMarkedAlt /> },
-                { name: 'Student Records', path: '/admin/student-records', icon: <FaUsers /> },
-                { name: 'Teaching Staff', path: '/admin/teaching-staff', icon: <FaChalkboardTeacher /> },
-                { name: 'Non-Teaching Staff', path: '/admin/non-teaching-staff', icon: <FaUserTie /> }
-            ];
-        }
-
-        if (user?.adminRole === 'System Admin') {
-            return [
-                { name: 'Dashboard', path: '/admin', icon: <FaHome /> },
-                { name: 'Campus Map', path: '/admin/map', icon: <FaMapMarkedAlt /> },
-                { name: 'User Management', path: '/admin/users', icon: <FaUsers /> },
-                { name: 'System Configuration', path: '/admin/system-configuration', icon: <FaCog /> },
-                { name: 'Database Management', path: '/admin/database-management', icon: <FaDatabase /> }
-            ];
-        }
-
-        // Super Admin / Standard Admin gets the full institutional admin menu
-        return [
-            { name: 'Dashboard', path: '/admin', icon: <FaHome /> },
-            { name: 'Campus Map', path: '/admin/map', icon: <FaMapMarkedAlt /> },
-            { name: 'User Management', path: '/admin/users', icon: <FaUsers /> },
-            { name: 'Student Records', path: '/admin/student-records', icon: <FaUserGraduate /> },
-            { name: 'Staff Verification', path: '/admin/staff-verification', icon: <FaClipboardCheck /> },
-            { name: 'Doc Requirements', path: '/admin/document-requirements', icon: <FaFileAlt /> },
-            { name: 'Teaching Staff', path: '/admin/teaching-staff', icon: <FaChalkboardTeacher /> },
-            { name: 'Non-Teaching Staff', path: '/admin/non-teaching-staff', icon: <FaUserTie /> },
-            { name: 'Timetable', path: '/admin/timetable', icon: <FaClock /> },
-            { name: 'Academic Calendar', path: '/admin/academic-calendar', icon: <FaCalendarAlt /> },
-            { name: 'Subject Master', path: '/admin/subject-master', icon: <FaBookOpen /> },
-            { name: 'Campus Facilities', path: '/admin/facilities', icon: <FaBuilding /> },
-            { name: 'System Config', path: '/admin/system-configuration', icon: <FaCog /> },
-            { name: 'AI Management', path: '/admin/ai-management', icon: <FaRobot /> },
-            { name: 'Database Mgmt', path: '/admin/database-management', icon: <FaDatabase /> },
-            { name: 'Student Complaints', path: '/admin/complaints', icon: <FaExclamationCircle /> },
-            { name: 'Notifications', path: '/admin/notifications', icon: <FaBullhorn /> },
+        const groups = [
+            // ── Standalone: Dashboard ──
+            { type: 'link', name: 'Dashboard', path: '/admin', icon: <FaHome /> }
         ];
+
+        // ── Group 1: Administration ──
+        const adminChildren = [];
+        if (isSuperAdmin || adminRole === 'Department Admin' || adminRole === 'System Admin' || perms.includes('User Management Access') || perms.includes('Student Records Management')) {
+            adminChildren.push({ name: 'User Management', path: '/admin/users', icon: <FaUsers /> });
+        }
+        if (isSuperAdmin) {
+            adminChildren.push({ name: 'Staff Verification', path: '/admin/staff-verification', icon: <FaClipboardCheck /> });
+            adminChildren.push({ name: 'Document Requirements', path: '/admin/document-requirements', icon: <FaFileAlt /> });
+        }
+        if (adminChildren.length > 0) {
+            groups.push({
+                type: 'group',
+                id: 'admin_administration',
+                name: 'Administration',
+                icon: <FaUsers />,
+                children: adminChildren
+            });
+        }
+
+        // ── Group 2: Academics ──
+        const academicChildren = [];
+        if (isSuperAdmin || perms.includes('Timetable Management')) {
+            academicChildren.push({ name: 'Timetable', path: '/admin/timetable', icon: <FaClock /> });
+        }
+        if (isSuperAdmin || perms.includes('Academic Calendar Management')) {
+            academicChildren.push({ name: 'Academic Calendar', path: '/admin/academic-calendar', icon: <FaCalendarAlt /> });
+        }
+        if (isSuperAdmin || perms.includes('Subject Master Management')) {
+            academicChildren.push({ name: 'Subject Master', path: '/admin/subject-master', icon: <FaBookOpen /> });
+        }
+        if (academicChildren.length > 0) {
+            groups.push({
+                type: 'group',
+                id: 'admin_academics',
+                name: 'Academics',
+                icon: <FaBookOpen />,
+                children: academicChildren
+            });
+        }
+
+        // ── Group 3: Campus & Facilities ──
+        const campusChildren = [];
+        if (isSuperAdmin || adminRole === 'Department Admin' || adminRole === 'System Admin') {
+            campusChildren.push({ name: 'Campus Map', path: '/admin/map', icon: <FaMapMarkedAlt /> });
+        }
+        if (isSuperAdmin) {
+            campusChildren.push({ name: 'Campus Facilities', path: '/admin/facilities', icon: <FaBuilding /> });
+        }
+        if (campusChildren.length > 0) {
+            groups.push({
+                type: 'group',
+                id: 'admin_campus',
+                name: 'Campus & Facilities',
+                icon: <FaBuilding />,
+                children: campusChildren
+            });
+        }
+
+        // ── Group 4: System ──
+        const systemChildren = [];
+        if (isSuperAdmin || adminRole === 'System Admin' || perms.includes('System Configuration Access')) {
+            systemChildren.push({ name: 'System Configuration', path: '/admin/system-configuration', icon: <FaCog /> });
+        }
+        if (isSuperAdmin || perms.includes('System Configuration Access')) {
+            systemChildren.push({ name: 'AI Management', path: '/admin/ai-management', icon: <FaRobot /> });
+        }
+        if (isSuperAdmin || adminRole === 'System Admin' || perms.includes('Database Management Access')) {
+            systemChildren.push({ name: 'Database Management', path: '/admin/database-management', icon: <FaDatabase /> });
+        }
+        if (systemChildren.length > 0) {
+            groups.push({
+                type: 'group',
+                id: 'admin_system',
+                name: 'System',
+                icon: <FaCog />,
+                children: systemChildren
+            });
+        }
+
+        // ── Group 5: Operations ──
+        const opsChildren = [];
+        if (isSuperAdmin) {
+            opsChildren.push({ name: 'Student Complaints', path: '/admin/complaints', icon: <FaExclamationCircle /> });
+            opsChildren.push({ name: 'Notifications', path: '/admin/notifications', icon: <FaBullhorn /> });
+        }
+        if (opsChildren.length > 0) {
+            groups.push({
+                type: 'group',
+                id: 'admin_operations',
+                name: 'Operations',
+                icon: <FaTasks />,
+                children: opsChildren
+            });
+        }
+
+        return groups;
     };
 
+    const isGroupedRole = role === 'student' || role === 'admin' || role === 'faculty';
+    const groupedItems = role === 'admin' 
+        ? getAdminGroups() 
+        : role === 'faculty' 
+            ? getFacultyGroups() 
+            : studentGroups;
+
     const menus = {
-        student: [
-            { name: 'Dashboard', path: '/student', icon: <FaHome /> },
-            { name: 'Doc Verification', path: '/student/documents', icon: <FaFileAlt /> },
-            { name: 'Campus Map', path: '/student/map', icon: <FaMapMarkedAlt /> },
-            { name: 'Academic Calendar', path: '/student/calendar', icon: <FaCalendarAlt /> },
-            { name: 'My Fees', path: '/student/fees', icon: <FaCreditCard /> },
-            { name: 'Transport', path: '/student/transport', icon: <FaBus /> },
-            { name: 'Placement', path: '/student/placement', icon: <FaGraduationCap /> },
-            { name: 'Library', path: '/student/library', icon: <FaBookOpen /> },
-            ...(user?.isHostelite ? [{ name: 'Hostel', path: '/student/hostel', icon: <FaBed /> }] : [])
-        ],
-        faculty: getFacultyMenu(),
         staff: getStaffMenu(),
-        admin: getAdminMenu()
     };
 
     const currentMenu = menus[role] || [];
 
+    // ── Render ────────────────────────────────────────────────────────────
     return (
         <div className="w-64 h-screen bg-white shadow-lg fixed left-0 top-0 flex flex-col z-30">
+            {/* Logo */}
             <div className="p-6 border-b flex items-center justify-center shrink-0">
                 <h1 className="text-2xl font-bold text-primary">UniHub</h1>
             </div>
 
-            <nav className="flex-1 p-4 space-y-1.5 overflow-y-auto">
-                {currentMenu.map((item) => (
-                    <Link
-                        key={item.path}
-                        to={item.path}
-                        className={`flex items-center space-x-3 px-3.5 py-2.5 rounded-xl transition-colors text-sm font-medium ${isActive(item.path)}`}
-                    >
-                        <span className="text-lg shrink-0">{item.icon}</span>
-                        <span className="truncate">{item.name}</span>
-                    </Link>
-                ))}
+            <nav className="flex-1 p-3 overflow-y-auto">
+                {isGroupedRole ? (
+                    // ── Grouped Navigation (Student & Admin) ───────────────────
+                    <div className="space-y-0.5">
+                        {groupedItems.map((item) => {
+                            // ── Standalone link (Dashboard, Document Verification) ──
+                            if (item.type === 'link') {
+                                const active = isChildActive(item.path);
+                                return (
+                                    <Link
+                                        key={item.path}
+                                        to={item.path}
+                                        className={`flex items-center gap-3 px-3.5 py-2.5 rounded-xl transition-colors text-sm font-medium ${
+                                            active
+                                                ? 'bg-primary text-white font-semibold shadow-xs'
+                                                : 'text-gray-600 hover:bg-gray-100 hover:text-gray-900'
+                                        }`}
+                                    >
+                                        <span className="text-base shrink-0">{item.icon}</span>
+                                        <span className="truncate">{item.name}</span>
+                                    </Link>
+                                );
+                            }
+
+                            // ── Collapsible group ───────────────────────────
+                            if (item.type === 'group') {
+                                const isExpanded = expandedGroups.has(item.id);
+                                const groupHasActive = item.children.some(c => isChildActive(c.path));
+
+                                return (
+                                    <div key={item.id} className="pt-1">
+                                        {/* Group header — accessible toggle */}
+                                        <button
+                                            type="button"
+                                            aria-expanded={isExpanded}
+                                            aria-controls={`nav-group-${item.id}`}
+                                            onClick={() => toggleGroup(item.id)}
+                                            className={`flex items-center justify-between w-full px-3.5 py-2 rounded-xl text-xs font-black uppercase tracking-wider transition-colors cursor-pointer ${
+                                                groupHasActive
+                                                    ? 'text-blue-700 bg-blue-50/80 hover:bg-blue-100'
+                                                    : 'text-gray-700 hover:bg-gray-100 hover:text-gray-900'
+                                            }`}
+                                        >
+                                            <span className="flex items-center gap-2.5 min-w-0">
+                                                <span className={`text-sm shrink-0 ${groupHasActive ? 'text-blue-600' : 'text-gray-400'}`}>
+                                                    {item.icon}
+                                                </span>
+                                                <span className="truncate">{item.name}</span>
+                                            </span>
+                                            <span
+                                                className={`shrink-0 ml-1 transition-transform duration-200 text-gray-400 ${
+                                                    isExpanded ? 'rotate-90 text-gray-600' : ''
+                                                }`}
+                                            >
+                                                <FaChevronRight size={9} />
+                                            </span>
+                                        </button>
+
+                                        {/* Children — shown when expanded */}
+                                        {isExpanded && (
+                                            <div
+                                                id={`nav-group-${item.id}`}
+                                                className="mt-0.5 mb-1 space-y-0.5"
+                                            >
+                                                {item.children.map((child) => {
+                                                    const childActive = isChildActive(child.path);
+                                                    return (
+                                                        <Link
+                                                            key={child.path}
+                                                            to={child.path}
+                                                            className={`flex items-center gap-2.5 pl-8 pr-3 py-2 rounded-xl text-sm font-medium transition-colors ${
+                                                                childActive
+                                                                    ? 'bg-primary text-white font-semibold shadow-xs'
+                                                                    : 'text-gray-600 hover:bg-gray-100 hover:text-gray-900'
+                                                            }`}
+                                                        >
+                                                            <span className={`text-base shrink-0 ${childActive ? 'text-white' : 'text-gray-400'}`}>
+                                                                {child.icon}
+                                                            </span>
+                                                            <span className="truncate">{child.name}</span>
+                                                        </Link>
+                                                    );
+                                                })}
+                                            </div>
+                                        )}
+                                    </div>
+                                );
+                            }
+
+                            return null;
+                        })}
+                    </div>
+                ) : (
+                    // ── Flat navigation for faculty / staff (unchanged) ──
+                    <div className="space-y-1.5">
+                        {currentMenu.map((item) => (
+                            <Link
+                                key={item.path}
+                                to={item.path}
+                                className={`flex items-center space-x-3 px-3.5 py-2.5 rounded-xl transition-colors text-sm font-medium ${isActive(item.path)}`}
+                            >
+                                <span className="text-lg shrink-0">{item.icon}</span>
+                                <span className="truncate">{item.name}</span>
+                            </Link>
+                        ))}
+                    </div>
+                )}
             </nav>
         </div>
     );

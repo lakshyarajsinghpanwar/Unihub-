@@ -1,6 +1,7 @@
 import { Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider } from './context/AuthContext';
 import { SocketProvider } from './context/SocketContext';
+import { NavigationProvider } from './context/NavigationContext';
 import Login from './pages/Login';
 import Layout from './layouts/Layout';
 import Sidebar from './components/Sidebar';
@@ -87,14 +88,9 @@ import GlobalNotifications from './pages/Admin/GlobalNotifications';
 import ComplaintManagement from './pages/Admin/ComplaintManagement';
 
 // Academic Admin Modules
-import StudentRecords from './pages/Admin/AcademicAdmin/StudentRecords';
 import TimetableView from './pages/Admin/AcademicAdmin/TimetableView';
 import AcademicCalendarAdmin from './pages/Admin/AcademicAdmin/AcademicCalendarAdmin';
 import AcademicStructure from './pages/Admin/AcademicAdmin/AcademicStructure';
-
-// Department Admin Modules
-import TeachingStaff from './pages/Admin/DepartmentAdmin/TeachingStaff';
-import NonTeachingStaff from './pages/Admin/DepartmentAdmin/NonTeachingStaff';
 
 // System Admin Modules
 import SystemConfiguration from './pages/Admin/SystemAdmin/SystemConfiguration';
@@ -179,8 +175,9 @@ function App() {
   return (
     <AuthProvider>
       <SocketProvider>
-        <ToastContainer position="top-right" autoClose={3000} hideProgressBar={false} className="!z-[9999]" />
-        <Routes>
+        <NavigationProvider>
+          <ToastContainer position="top-right" autoClose={3000} hideProgressBar={false} className="!z-[9999]" />
+          <Routes>
           <Route path="/login" element={<Login />} />
 
           <Route path="/" element={<Navigate to="/login" replace />} />
@@ -200,7 +197,10 @@ function App() {
             <Route path="/student/results" element={<Layout role="student"><StudentResults /></Layout>} />
             <Route path="/student/registration" element={<Layout role="student"><StudentRegistration /></Layout>} />
             <Route path="/student/documents" element={<Layout role="student"><StudentDocumentVerification /></Layout>} />
+            <Route path="/student/document-verification" element={<Layout role="student"><StudentDocumentVerification /></Layout>} />
+            <Route path="/student/doc-verification" element={<Layout role="student"><StudentDocumentVerification /></Layout>} />
             <Route path="/student/submit-documents" element={<Layout role="student"><StudentDocumentVerification /></Layout>} />
+            <Route path="/student/campus-map" element={<Layout role="student"><CampusMap /></Layout>} />
             <Route path="/student/fees" element={<Layout role="student"><StudentFeesView /></Layout>} />
             <Route path="/student/transport" element={<Layout role="student"><TransportRequest /></Layout>} />
             <Route path="/student/placement" element={<Layout role="student"><PlacementStudent /></Layout>} />
@@ -213,7 +213,7 @@ function App() {
             <Route path="/faculty" element={<Layout role="faculty"><FacultyDashboard /></Layout>} />
             
             {/* Upload Materials */}
-            <Route element={<ProtectedRoute allowedPositions={['Professor', 'Associate Professor', 'Assistant Professor', 'Lecturer', 'Teaching Assistant', 'Lab Instructor']} />}>
+            <Route element={<ProtectedRoute allowedPositions={['Professor', 'Associate Professor', 'Assistant Professor', 'Lecturer', 'HOD', 'Dean', 'Teaching Assistant', 'Lab Instructor']} />}>
               <Route path="/faculty/classes" element={<Layout role="faculty"><FacultyClasses /></Layout>} />
             </Route>
 
@@ -426,7 +426,8 @@ function App() {
 
             {/* Academic Admin Dedicated Modules */}
             <Route element={<ProtectedRoute allowedRoles={['admin']} allowedPermissions={['Student Records Management']} />}>
-              <Route path="/admin/student-records" element={<Layout role="admin"><StudentRecords /></Layout>} />
+              {/* Legacy people-directory route consolidated into User Management */}
+              <Route path="/admin/student-records" element={<Navigate to="/admin/users?role=student" replace />} />
             </Route>
 
             <Route element={<ProtectedRoute allowedRoles={['admin']} allowedPermissions={['Timetable Management']} />}>
@@ -441,21 +442,21 @@ function App() {
               <Route path="/admin/subject-master" element={<Layout role="admin"><AcademicStructure /></Layout>} />
             </Route>
 
-            {/* Department Admin Dedicated Modules */}
+            {/* Legacy Department Admin people-directory routes consolidated into User Management */}
             <Route element={<ProtectedRoute allowedRoles={['admin']} allowedPermissions={['Teaching Staff Management']} />}>
-              <Route path="/admin/teaching-staff" element={<Layout role="admin"><TeachingStaff /></Layout>} />
+              <Route path="/admin/teaching-staff" element={<Navigate to="/admin/users?role=faculty" replace />} />
             </Route>
 
             <Route element={<ProtectedRoute allowedRoles={['admin']} allowedPermissions={['Non-Teaching Staff Management']} />}>
-              <Route path="/admin/non-teaching-staff" element={<Layout role="admin"><NonTeachingStaff /></Layout>} />
+              <Route path="/admin/non-teaching-staff" element={<Navigate to="/admin/users?role=staff" replace />} />
             </Route>
 
             {/* System / User Management Modules */}
-            <Route element={<ProtectedRoute allowedRoles={['admin']} allowedPermissions={['User Management Access']} />}>
+            <Route element={<ProtectedRoute allowedRoles={['admin']} allowedPermissions={['User Management Access', 'Student Records Management', 'Teaching Staff Management', 'Non-Teaching Staff Management']} />}>
               <Route path="/admin/users" element={<Layout role="admin"><UserManagement /></Layout>} />
             </Route>
 
-            <Route element={<ProtectedRoute allowedRoles={['admin']} allowedPermissions={['User Management Access', 'Teaching Staff Management', 'Non-Teaching Staff Management']} />}>
+            <Route element={<ProtectedRoute allowedRoles={['admin']} allowedPermissions={['User Management Access', 'Student Records Management', 'Teaching Staff Management', 'Non-Teaching Staff Management']} />}>
               <Route path="/admin/register" element={<Layout role="admin"><UserRegistration /></Layout>} />
               <Route path="/admin/register-user" element={<Layout role="admin"><UserRegistration /></Layout>} />
             </Route>
@@ -473,6 +474,7 @@ function App() {
 
           <Route path="*" element={<Navigate to="/login" replace />} />
         </Routes>
+        </NavigationProvider>
       </SocketProvider>
     </AuthProvider>
   );

@@ -15,6 +15,12 @@ class ErrorBoundary extends Component {
         console.error('[ErrorBoundary]', error, info?.componentStack);
     }
 
+    componentDidUpdate(prevProps) {
+        if (this.state.hasError && (this.props.children !== prevProps.children || this.props.resetKey !== prevProps.resetKey)) {
+            this.setState({ hasError: false, message: '' });
+        }
+    }
+
     handleReload = () => {
         window.location.reload();
     };

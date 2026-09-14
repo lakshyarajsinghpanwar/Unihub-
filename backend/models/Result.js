@@ -28,7 +28,7 @@ const resultSchema = mongoose.Schema({
     entries: [resultEntrySchema],
     status: {
         type: String,
-        enum: ['prepared', 'under_review', 'finalized', 'published', 'archived'],
+        enum: ['prepared', 'under_review', 'finalized', 'published', 'archived', 'reopened'],
         default: 'prepared'
     },
     gradingScale: {

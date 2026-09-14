@@ -3,13 +3,18 @@ import axios from 'axios';
 import { toast } from 'react-toastify';
 import {
     FaCalendarAlt, FaPlus, FaSave, FaPaperPlane, FaCopy, FaMagic, FaDownload,
-    FaArchive, FaTrash, FaEdit, FaChartBar, FaCheck, FaTimes, FaUniversity,
-    FaSpinner, FaClock, FaBookOpen, FaClipboardList, FaChevronDown, FaChevronUp,
-    FaArrowLeft, FaEye, FaCalendarPlus
+    FaArchive, FaTrash, FaEdit, FaCheck, FaTimes, FaUniversity,
+    FaSpinner, FaClock, FaChevronDown, FaChevronUp,
+    FaArrowLeft, FaEye
 } from 'react-icons/fa';
 import useAuth from '../../hooks/useAuth';
 
 const API = 'http://localhost:5001/api/calendar';
+
+const getAuthHeaders = () => {
+    const token = localStorage.getItem('token');
+    return token ? { headers: { Authorization: `Bearer ${token}` } } : {};
+};
 
 const UNIVERSITY_EVENT_TYPES = [
     'Semester Start', 'Semester End', 'Registration', 'Course Registration', 'Orientation',
@@ -84,7 +89,7 @@ export default function RegistrarCalendar() {
     const [duplicating, setDuplicating] = useState(false);
 
     // Edit Academic Year modal
-    const [editYearModal, setEditYearModal] = useState(null); // holds the year object being edited
+    const [editYearModal, setEditYearModal] = useState(null);
     const [editYearForm, setEditYearForm] = useState({ label: '', startDate: '', endDate: '', description: '' });
     const [savingYear, setSavingYear] = useState(false);
     const [deletingYearId, setDeletingYearId] = useState(null);
@@ -93,16 +98,16 @@ export default function RegistrarCalendar() {
     const fetchDashboardData = useCallback(async () => {
         setLoading(true);
         try {
-            const res = await axios.get(`${API}/events/registrar`);
+            const res = await axios.get(`${API}/events/registrar`, getAuthHeaders());
             setDashboardData(res.data.data || { stats: {}, academicYears: [] });
             
-            // Auto expand first academic year
             const years = res.data.data?.academicYears || [];
             if (years.length > 0) {
-                setExpandedYears(prev => ({ [years[0]._id]: true, ...prev }));
+                // Auto-expand the first year
+                setExpandedYears({ [years[0]._id]: true });
             }
         } catch (err) {
-            toast.error('Failed to load dashboard statistics');
+            toast.error('Failed to load academic calendar overview');
         } finally {
             setLoading(false);
         }
@@ -112,43 +117,37 @@ export default function RegistrarCalendar() {
         fetchDashboardData();
     }, [fetchDashboardData]);
 
-    // Expand / collapse academic year row
     const toggleExpandYear = (id) => {
         setExpandedYears(prev => ({ ...prev, [id]: !prev[id] }));
     };
 
-    // Load events for a semester
-    const loadSemesterEvents = async (yearLabel, semName, nextMode) => {
-        setLoading(true);
+    const loadSemesterEvents = async (academicYear, semesterName, targetView = 'edit-calendar') => {
         try {
-            const res = await axios.get(`${API}/events/preview?academicYear=${yearLabel}&semester=${semName}`);
+            const res = await axios.get(`${API}/events/calendar-view`, {
+                params: { academicYear, semester: semesterName },
+                ...getAuthHeaders()
+            });
             setActiveEvents(res.data.data || []);
-            setSelectedPeriod({ academicYear: yearLabel, semesterName: semName });
-            setViewMode(nextMode);
+            setSelectedPeriod({ academicYear, semesterName });
+            setViewMode(targetView);
         } catch (err) {
             toast.error('Failed to load semester events');
-        } finally {
-            setLoading(false);
         }
     };
 
-    // Handle create Academic Year
     const handleCreateYear = async () => {
         if (!yearForm.label || !yearForm.startDate || !yearForm.endDate) {
-            toast.error('Academic Year label, start date, and end date are required');
+            toast.error('Label, Start Date and End Date are mandatory');
             return;
         }
-
-        // Validate format (YYYY-YYYY)
-        if (!/^\d{4}-\d{4}$/.test(yearForm.label)) {
-            toast.error('Academic Year format must be YYYY-YYYY (e.g., 2026-2027)');
+        if (new Date(yearForm.startDate) >= new Date(yearForm.endDate)) {
+            toast.error('Start Date must be before End Date');
             return;
         }
-
         setCreatingYear(true);
         try {
-            await axios.post(`${API}/years`, yearForm);
-            toast.success(`Academic Year ${yearForm.label} created successfully with Semester I and II initialized!`);
+            await axios.post(`${API}/years`, yearForm, getAuthHeaders());
+            toast.success(`Academic Year ${yearForm.label} created!`);
             setShowYearForm(false);
             setYearForm({ label: '', startDate: '', endDate: '', description: '' });
             fetchDashboardData();
@@ -159,32 +158,30 @@ export default function RegistrarCalendar() {
         }
     };
 
-    // Open Edit Academic Year modal
-    const openEditYearModal = (e, y) => {
+    const openEditYearModal = (e, yearObj) => {
         e.stopPropagation();
+        setEditYearModal(yearObj);
         setEditYearForm({
-            label: y.label || '',
-            startDate: y.startDate ? new Date(y.startDate).toISOString().split('T')[0] : '',
-            endDate: y.endDate ? new Date(y.endDate).toISOString().split('T')[0] : '',
-            description: y.description || ''
+            label: yearObj.label || '',
+            startDate: yearObj.startDate ? new Date(yearObj.startDate).toISOString().split('T')[0] : '',
+            endDate: yearObj.endDate ? new Date(yearObj.endDate).toISOString().split('T')[0] : '',
+            description: yearObj.description || '',
         });
-        setEditYearModal(y);
     };
 
-    // Save edited Academic Year
     const handleEditYear = async () => {
         if (!editYearForm.label || !editYearForm.startDate || !editYearForm.endDate) {
-            toast.error('Label, start date, and end date are required');
+            toast.error('Label, Start Date and End Date are required');
             return;
         }
-        if (!/^\d{4}-\d{4}$/.test(editYearForm.label)) {
-            toast.error('Academic Year format must be YYYY-YYYY (e.g., 2026-2027)');
+        if (new Date(editYearForm.startDate) >= new Date(editYearForm.endDate)) {
+            toast.error('Start Date must be before End Date');
             return;
         }
         setSavingYear(true);
         try {
-            await axios.put(`${API}/years/${editYearModal._id}`, editYearForm);
-            toast.success(`Academic Year updated to ${editYearForm.label}`);
+            await axios.put(`${API}/years/${editYearModal._id}`, editYearForm, getAuthHeaders());
+            toast.success(`Academic Year ${editYearForm.label} updated!`);
             setEditYearModal(null);
             fetchDashboardData();
         } catch (err) {
@@ -194,14 +191,15 @@ export default function RegistrarCalendar() {
         }
     };
 
-    // Delete Academic Year
-    const handleDeleteYear = async (e, y) => {
+    const handleDeleteYear = async (e, yearObj) => {
         e.stopPropagation();
-        if (!window.confirm(`Delete Academic Year "${y.label}"? This will also remove all associated events.`)) return;
-        setDeletingYearId(y._id);
+        if (!window.confirm(`Are you sure you want to delete Academic Year ${yearObj.label}? This will remove all associated draft semesters and events.`)) {
+            return;
+        }
+        setDeletingYearId(yearObj._id);
         try {
-            await axios.delete(`${API}/years/${y._id}`);
-            toast.success(`Academic Year ${y.label} deleted`);
+            await axios.delete(`${API}/years/${yearObj._id}`, getAuthHeaders());
+            toast.success(`Academic Year ${yearObj.label} deleted`);
             fetchDashboardData();
         } catch (err) {
             toast.error(err.response?.data?.message || 'Failed to delete academic year');
@@ -210,13 +208,11 @@ export default function RegistrarCalendar() {
         }
     };
 
-    // Trigger template modal
     const triggerTemplate = (yearLabel, semName) => {
         setTemplateForm({ academicYear: yearLabel, semester: semName, startDate: '', type: 'University Standard' });
         setShowTemplateModal(true);
     };
 
-    // Confirm template generation
     const handleGenerateTemplate = async () => {
         if (!templateForm.startDate) {
             toast.error('Please choose a start date');
@@ -224,8 +220,8 @@ export default function RegistrarCalendar() {
         }
         setGeneratingTemplate(true);
         try {
-            await axios.post(`${API}/template`, templateForm);
-            toast.success(`Semester template generated with ${getEventTemplateList(templateForm.startDate).length} standard drafts!`);
+            await axios.post(`${API}/template`, templateForm, getAuthHeaders());
+            toast.success(`Semester template generated!`);
             setShowTemplateModal(false);
             fetchDashboardData();
         } catch (err) {
@@ -235,11 +231,10 @@ export default function RegistrarCalendar() {
         }
     };
 
-    // Submit complete semester plan for approval
     const handleSubmitSemester = async (yearLabel, semName) => {
-        if (!window.confirm(`Are you sure you want to submit the complete calendar for ${yearLabel} - ${semName} to the Dean for approval?`)) return;
+        if (!window.confirm(`Are you sure you want to submit the calendar for ${yearLabel} - ${semName} to the Dean for approval?`)) return;
         try {
-            const res = await axios.post(`${API}/semesters/submit`, { academicYear: yearLabel, semesterName: semName });
+            const res = await axios.post(`${API}/semesters/submit`, { academicYear: yearLabel, semesterName: semName }, getAuthHeaders());
             toast.success(res.data.message || 'Semester plan submitted successfully');
             fetchDashboardData();
         } catch (err) {
@@ -247,11 +242,10 @@ export default function RegistrarCalendar() {
         }
     };
 
-    // Archive semester
     const handleArchiveSemester = async (yearLabel, semName) => {
-        if (!window.confirm(`Are you sure you want to ARCHIVE the ${semName} calendar for ${yearLabel}? This will hide all events from calendars.`)) return;
+        if (!window.confirm(`Are you sure you want to ARCHIVE the ${semName} calendar for ${yearLabel}?`)) return;
         try {
-            await axios.post(`${API}/semesters/archive`, { academicYear: yearLabel, semesterName: semName });
+            await axios.post(`${API}/semesters/archive`, { academicYear: yearLabel, semesterName: semName }, getAuthHeaders());
             toast.success('Semester archived successfully');
             fetchDashboardData();
         } catch (err) {
@@ -259,13 +253,11 @@ export default function RegistrarCalendar() {
         }
     };
 
-    // Trigger duplicate semester
     const triggerDuplicate = (yearLabel, semName) => {
         setDupForm({ sourceAcademicYear: '', sourceSemester: '', targetAcademicYear: yearLabel, targetSemester: semName });
         setShowDuplicateModal(true);
     };
 
-    // Duplicate logic
     const handleDuplicate = async () => {
         if (!dupForm.sourceAcademicYear || !dupForm.sourceSemester) {
             toast.error('Please specify the source calendar');
@@ -273,7 +265,7 @@ export default function RegistrarCalendar() {
         }
         setDuplicating(true);
         try {
-            const res = await axios.post(`${API}/duplicate`, dupForm);
+            const res = await axios.post(`${API}/duplicate`, dupForm, getAuthHeaders());
             toast.success(`Successfully duplicated ${res.data.count} calendar events!`);
             setShowDuplicateModal(false);
             fetchDashboardData();
@@ -284,7 +276,6 @@ export default function RegistrarCalendar() {
         }
     };
 
-    // CRUD Event
     const handleSaveEvent = async () => {
         if (!eventForm.title || !eventForm.startDate) {
             toast.error('Title and Start Date are required');
@@ -298,10 +289,10 @@ export default function RegistrarCalendar() {
                 semester: selectedPeriod.semesterName
             };
             if (editingEventId) {
-                await axios.put(`${API}/events/${editingEventId}`, payload);
+                await axios.put(`${API}/events/${editingEventId}`, payload, getAuthHeaders());
                 toast.success('Event updated');
             } else {
-                await axios.post(`${API}/events`, payload);
+                await axios.post(`${API}/events`, payload, getAuthHeaders());
                 toast.success('Event added to drafts');
             }
             setShowEventForm(false);
@@ -318,7 +309,7 @@ export default function RegistrarCalendar() {
     const handleDeleteEvent = async (id) => {
         if (!window.confirm('Delete this event?')) return;
         try {
-            await axios.delete(`${API}/events/${id}`);
+            await axios.delete(`${API}/events/${id}`, getAuthHeaders());
             toast.success('Event removed');
             loadSemesterEvents(selectedPeriod.academicYear, selectedPeriod.semesterName, viewMode);
         } catch (err) {
@@ -346,20 +337,18 @@ export default function RegistrarCalendar() {
         setShowEventForm(true);
     };
 
-    // PDF Export
     const handlePrint = () => window.print();
 
-    // Badges mapping
     const getStatusColor = (status) => {
         const colors = {
-            'Draft': { bg: '#f3f4f6', text: '#374151' },
-            'Under Review': { bg: '#fef3c7', text: '#d97706' },
-            'Approved': { bg: '#ecfdf5', text: '#047857' },
-            'Published': { bg: '#d1fae5', text: '#065f46' },
-            'Archived': { bg: '#fee2e2', text: '#991b1b' },
-            'Changes-Requested': { bg: '#fff1f2', text: '#be123c' }
+            'Draft': 'bg-gray-100 text-gray-700 border-gray-200',
+            'Under Review': 'bg-amber-50 text-amber-700 border-amber-200',
+            'Approved': 'bg-emerald-50 text-emerald-700 border-emerald-200',
+            'Published': 'bg-teal-50 text-teal-700 border-teal-200',
+            'Archived': 'bg-red-50 text-red-700 border-red-200',
+            'Changes-Requested': 'bg-rose-50 text-rose-700 border-rose-200'
         };
-        return colors[status] || { bg: '#e5e7eb', text: '#374151' };
+        return colors[status] || 'bg-gray-100 text-gray-700 border-gray-200';
     };
 
     const stats = dashboardData.stats || {};
@@ -367,282 +356,300 @@ export default function RegistrarCalendar() {
 
     if (loading && viewMode === 'dashboard') {
         return (
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '60vh', flexDirection: 'column', gap: 16 }}>
-                <FaSpinner style={{ fontSize: 32, color: '#2563eb', animation: 'spin 1s linear infinite' }} />
-                <span style={{ color: '#64748b', fontSize: 14 }}>Loading semester planning dashboard...</span>
+            <div className="flex flex-col items-center justify-center h-64 text-gray-400">
+                <FaSpinner className="animate-spin text-blue-600 mb-2" size={24} />
+                <span className="text-xs font-medium">Loading semester planning overview...</span>
             </div>
         );
     }
 
     return (
-        <div style={{ fontFamily: 'Inter, sans-serif', color: '#1e293b' }}>
-            <style>{`
-                @keyframes spin { to { transform: rotate(360deg); } }
-                .action-btn { transition: all 0.2s; border-radius: 8px; cursor: pointer; border: none; font-weight: 600; font-size: 13px; display: inline-flex; align-items: center; gap: 6px; }
-                .action-btn:hover { transform: translateY(-1px); box-shadow: 0 4px 6px rgba(0,0,0,0.08); }
-                .accordion-header:hover { background-color: #f8fafc !important; }
-                .sem-card { background: white; border-radius: 12px; border: 1px solid #f1f5f9; padding: 18px; box-shadow: 0 2px 8px rgba(0,0,0,0.04); display: flex; flex-direction: column; justify-content: space-between; }
-                .sem-card-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 16px; }
-            `}</style>
-
+        <div className="space-y-4">
             {viewMode === 'dashboard' && (
                 <>
-                    {/* Header */}
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 24 }}>
+                    {/* Compact Header */}
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-gray-200">
                         <div>
-                            <h1 style={{ fontSize: 26, fontWeight: 800, margin: 0, color: '#1e293b', display: 'flex', alignItems: 'center', gap: 10 }}>
-                                <FaUniversity style={{ color: '#2563eb' }} /> University Semester Planner
-                            </h1>
-                            <p style={{ margin: '4px 0 0', color: '#64748b', fontSize: 14 }}>Registrar Office · {user?.name}</p>
+                            <div className="text-[10px] font-bold uppercase tracking-wider text-gray-400">Registrar Office</div>
+                            <h1 className="text-xl font-bold text-gray-900 tracking-tight mt-0.5">University Semester Planner</h1>
+                            <p className="text-gray-500 text-xs mt-0.5">Registrar Office · {user?.name}</p>
                         </div>
                         <button
                             onClick={() => setShowYearForm(true)}
-                            className="action-btn"
-                            style={{ background: '#2563eb', color: 'white', padding: '10px 18px', boxShadow: '0 4px 12px rgba(37,99,235,0.2)' }}
+                            className="flex items-center gap-1.5 px-3.5 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-md text-xs font-semibold shadow-xs transition-colors self-start sm:self-auto"
                         >
-                            <FaPlus /> Create Academic Year
+                            <FaPlus size={11} /> Create Academic Year
                         </button>
                     </div>
 
-                    {/* Stats */}
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 16, marginBottom: 28 }}>
-                        {[
-                            { label: 'Total Academic Years', value: stats.totalAcademicYears || 0, color: '#2563eb', bg: '#eff6ff' },
-                            { label: 'Under Review Semesters', value: stats.pendingApproval || 0, color: '#d97706', bg: '#fffbeb' },
-                            { label: 'Published Semesters', value: stats.publishedSemesters || 0, color: '#059669', bg: '#ecfdf5' },
-                            { label: 'Archived Semesters', value: stats.archivedSemesters || 0, color: '#dc2626', bg: '#fef2f2' }
-                        ].map((s, idx) => (
-                            <div key={idx} style={{ background: 'white', borderRadius: 16, padding: '20px', boxShadow: '0 4px 12px rgba(0,0,0,0.05)', display: 'flex', flexDirection: 'column', gap: 6 }}>
-                                <span style={{ fontSize: 13, color: '#64748b', fontWeight: 600 }}>{s.label}</span>
-                                <div style={{ fontSize: 26, fontWeight: 800, color: s.color }}>{s.value}</div>
-                                {s.label.includes('Published') && (
-                                    <span style={{ fontSize: 11, color: '#94a3b8' }}>Current Year: {stats.currentAcademicYear || 'None'}</span>
-                                )}
-                            </div>
-                        ))}
+                    {/* Compact Status Metric Strip */}
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                        <div className="bg-white p-3 rounded-lg border border-gray-200 shadow-xs">
+                            <span className="text-[10px] font-bold text-gray-400 uppercase tracking-wider">Total Academic Years</span>
+                            <div className="text-xl font-bold text-blue-900 mt-0.5">{stats.totalAcademicYears || 0}</div>
+                        </div>
+                        <div className="bg-white p-3 rounded-lg border border-gray-200 shadow-xs">
+                            <span className="text-[10px] font-bold text-gray-400 uppercase tracking-wider">Under Review Semesters</span>
+                            <div className="text-xl font-bold text-amber-700 mt-0.5">{stats.pendingApproval || 0}</div>
+                        </div>
+                        <div className="bg-white p-3 rounded-lg border border-gray-200 shadow-xs">
+                            <span className="text-[10px] font-bold text-gray-400 uppercase tracking-wider">Published Semesters</span>
+                            <div className="text-xl font-bold text-emerald-700 mt-0.5">{stats.publishedSemesters || 0}</div>
+                        </div>
+                        <div className="bg-white p-3 rounded-lg border border-gray-200 shadow-xs">
+                            <span className="text-[10px] font-bold text-gray-400 uppercase tracking-wider">Archived Semesters</span>
+                            <div className="text-xl font-bold text-red-700 mt-0.5">{stats.archivedSemesters || 0}</div>
+                        </div>
                     </div>
 
-                    {/* Expandable Academic Years */}
-                    <h2 style={{ fontSize: 18, fontWeight: 700, marginBottom: 16, color: '#1e293b' }}>Academic Years & Semesters</h2>
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+                    {/* Expandable Academic Years Section */}
+                    <div className="space-y-2">
+                        <div className="flex items-center justify-between pt-1">
+                            <h2 className="text-xs font-bold text-gray-800 uppercase tracking-wide">
+                                Academic Years & Semesters ({academicYears.length})
+                            </h2>
+                        </div>
+
                         {academicYears.length === 0 ? (
-                            <div style={{ textAlign: 'center', padding: '60px 0', background: 'white', borderRadius: 16, border: '1.5px dashed #cbd5e1', color: '#64748b' }}>
-                                <FaCalendarAlt style={{ fontSize: 40, marginBottom: 12, color: '#cbd5e1' }} />
-                                <div style={{ fontSize: 15, fontWeight: 600 }}>No academic years registered.</div>
-                                <button onClick={() => setShowYearForm(true)} className="action-btn" style={{ background: '#2563eb', color: 'white', padding: '8px 16px', marginTop: 14 }}>Set Up Academic Year</button>
+                            <div className="text-center py-12 bg-white rounded-lg border border-dashed border-gray-300 text-gray-400">
+                                <FaCalendarAlt className="mx-auto text-3xl mb-2 text-gray-300" />
+                                <p className="text-xs font-semibold text-gray-700">No academic years registered.</p>
+                                <button
+                                    onClick={() => setShowYearForm(true)}
+                                    className="mt-2 px-3 py-1 bg-blue-600 text-white text-xs font-semibold rounded-md hover:bg-blue-700 transition"
+                                >
+                                    Set Up Academic Year
+                                </button>
                             </div>
-                        ) : academicYears.map(y => {
-                            const isExpanded = expandedYears[y._id];
-                            return (
-                                <div key={y._id} style={{ background: 'white', borderRadius: 16, boxShadow: '0 4px 12px rgba(0,0,0,0.04)', border: '1px solid #f1f5f9', overflow: 'hidden' }}>
-                                    {/* Accordion Header */}
-                                    <div
-                                        className="accordion-header"
-                                        onClick={() => toggleExpandYear(y._id)}
-                                        style={{ padding: '18px 24px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', cursor: 'pointer', background: '#ffffff', borderBottom: isExpanded ? '1px solid #f1f5f9' : 'none', transition: 'background-color 0.2s' }}
-                                    >
-                                        <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
-                                            <span style={{ fontWeight: 800, fontSize: 17, color: '#1e293b' }}>Academic Year {y.label}</span>
-                                            <span style={{ background: getStatusColor(y.status).bg, color: getStatusColor(y.status).text, fontSize: 11, fontWeight: 700, padding: '2px 8px', borderRadius: 20 }}>
-                                                {y.status}
-                                            </span>
-                                            <span style={{ fontSize: 13, color: '#94a3b8' }}>({y.totalEvents || 0} events total)</span>
+                        ) : (
+                            academicYears.map((y) => {
+                                const isExpanded = expandedYears[y._id];
+                                return (
+                                    <div key={y._id} className="bg-white rounded-lg border border-gray-200 overflow-hidden shadow-xs">
+                                        {/* Academic Year Row Header */}
+                                        <div
+                                            onClick={() => toggleExpandYear(y._id)}
+                                            className="px-4 py-2.5 flex items-center justify-between cursor-pointer hover:bg-gray-50 transition-colors border-b border-transparent data-[expanded=true]:border-gray-200"
+                                            data-expanded={isExpanded}
+                                        >
+                                            <div className="flex items-center gap-2.5">
+                                                <span className="font-bold text-xs text-gray-900">Academic Year {y.label}</span>
+                                                <span className={`px-2 py-0.2 rounded text-[10px] font-semibold border ${getStatusColor(y.status)}`}>
+                                                    {y.status}
+                                                </span>
+                                                <span className="text-[11px] text-gray-400">({y.totalEvents || 0} events)</span>
+                                            </div>
+
+                                            <div className="flex items-center gap-2 text-xs">
+                                                <span className="text-gray-500 text-[11px] hidden sm:inline">
+                                                    {new Date(y.startDate).toLocaleDateString()} – {new Date(y.endDate).toLocaleDateString()}
+                                                </span>
+                                                <button
+                                                    onClick={(e) => openEditYearModal(e, y)}
+                                                    className="p-1 text-gray-500 hover:text-blue-600 hover:bg-blue-50 rounded border border-gray-200 transition"
+                                                    title="Edit academic year"
+                                                    aria-label="Edit academic year"
+                                                >
+                                                    <FaEdit size={11} />
+                                                </button>
+                                                {y.status === 'Draft' && (
+                                                    <button
+                                                        onClick={(e) => handleDeleteYear(e, y)}
+                                                        disabled={deletingYearId === y._id}
+                                                        className="p-1 text-gray-500 hover:text-red-600 hover:bg-red-50 rounded border border-gray-200 transition disabled:opacity-50"
+                                                        title="Delete academic year"
+                                                        aria-label="Delete academic year"
+                                                    >
+                                                        {deletingYearId === y._id ? <FaSpinner className="animate-spin text-red-600" size={11} /> : <FaTrash size={11} />}
+                                                    </button>
+                                                )}
+                                                <span className="text-gray-400 ml-1">
+                                                    {isExpanded ? <FaChevronUp size={11} /> : <FaChevronDown size={11} />}
+                                                </span>
+                                            </div>
                                         </div>
-                                        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                                            <span style={{ fontSize: 13, color: '#64748b' }}>{new Date(y.startDate).toLocaleDateString()} – {new Date(y.endDate).toLocaleDateString()}</span>
-                                            <button
-                                                onClick={(e) => openEditYearModal(e, y)}
-                                                title="Edit Academic Year"
-                                                style={{ background: '#eff6ff', border: 'none', borderRadius: 7, padding: '5px 9px', cursor: 'pointer', color: '#2563eb', display: 'flex', alignItems: 'center', gap: 4, fontSize: 12, fontWeight: 600, transition: 'all 0.18s' }}
-                                                onMouseEnter={e => e.currentTarget.style.background = '#dbeafe'}
-                                                onMouseLeave={e => e.currentTarget.style.background = '#eff6ff'}
-                                            >
-                                                <FaEdit style={{ fontSize: 11 }} /> Edit
-                                            </button>
-                                            <button
-                                                onClick={(e) => handleDeleteYear(e, y)}
-                                                disabled={deletingYearId === y._id}
-                                                title="Delete Academic Year"
-                                                style={{ background: '#fff1f2', border: 'none', borderRadius: 7, padding: '5px 9px', cursor: 'pointer', color: '#dc2626', display: 'flex', alignItems: 'center', gap: 4, fontSize: 12, fontWeight: 600, transition: 'all 0.18s', opacity: deletingYearId === y._id ? 0.5 : 1 }}
-                                                onMouseEnter={e => e.currentTarget.style.background = '#fee2e2'}
-                                                onMouseLeave={e => e.currentTarget.style.background = '#fff1f2'}
-                                            >
-                                                {deletingYearId === y._id ? <FaSpinner style={{ animation: 'spin 1s linear infinite', fontSize: 11 }} /> : <FaTrash style={{ fontSize: 11 }} />} Delete
-                                            </button>
-                                            {isExpanded ? <FaChevronUp style={{ color: '#64748b' }} /> : <FaChevronDown style={{ color: '#64748b' }} />}
-                                        </div>
+
+                                        {/* Semesters Table inside Expandable Container */}
+                                        {isExpanded && (
+                                            <div className="p-3 bg-gray-50/60 border-t border-gray-200">
+                                                <table className="w-full text-left text-xs border-collapse bg-white rounded border border-gray-200 overflow-hidden">
+                                                    <thead>
+                                                        <tr className="bg-gray-50 text-gray-600 font-bold uppercase tracking-wider text-[10px] border-b border-gray-200">
+                                                            <th className="py-2 px-3">Semester</th>
+                                                            <th className="py-2 px-3">Date Range</th>
+                                                            <th className="py-2 px-3">Events</th>
+                                                            <th className="py-2 px-3">Status</th>
+                                                            <th className="py-2 px-3 text-right">Actions</th>
+                                                        </tr>
+                                                    </thead>
+                                                    <tbody className="divide-y divide-gray-100 text-gray-700">
+                                                        {y.semesters.map((sem) => (
+                                                            <tr key={sem._id} className="hover:bg-blue-50/30 transition-colors">
+                                                                <td className="py-2 px-3 font-semibold text-gray-900">{sem.name}</td>
+                                                                <td className="py-2 px-3 text-gray-500 text-[11px]">
+                                                                    {new Date(sem.startDate).toLocaleDateString()} – {new Date(sem.endDate).toLocaleDateString()}
+                                                                </td>
+                                                                <td className="py-2 px-3 font-medium text-blue-700">
+                                                                    {sem.totalEvents || 0} scheduled
+                                                                </td>
+                                                                <td className="py-2 px-3">
+                                                                    <span className={`inline-block px-2 py-0.2 rounded text-[10px] font-semibold border ${getStatusColor(sem.status)}`}>
+                                                                        {sem.status}
+                                                                    </span>
+                                                                </td>
+                                                                <td className="py-2 px-3 text-right whitespace-nowrap">
+                                                                    <div className="inline-flex items-center gap-1 justify-end">
+                                                                        {/* View Details Eye Icon */}
+                                                                        <button
+                                                                            onClick={() => loadSemesterEvents(y.label, sem.name, 'preview-calendar')}
+                                                                            className="p-1.5 bg-white border border-gray-200 hover:border-blue-400 hover:bg-blue-50 text-blue-600 rounded transition shadow-xs"
+                                                                            title="View details"
+                                                                            aria-label="View details"
+                                                                        >
+                                                                            <FaEye size={12} />
+                                                                        </button>
+
+                                                                        {/* Edit Events */}
+                                                                        <button
+                                                                            onClick={() => loadSemesterEvents(y.label, sem.name, 'edit-calendar')}
+                                                                            className="p-1.5 bg-white border border-gray-200 hover:border-blue-400 hover:bg-blue-50 text-gray-700 rounded transition shadow-xs"
+                                                                            title="Edit calendar events"
+                                                                            aria-label="Edit calendar events"
+                                                                        >
+                                                                            <FaEdit size={12} />
+                                                                        </button>
+
+                                                                        {/* Template generation if empty draft */}
+                                                                        {sem.status === 'Draft' && sem.totalEvents === 0 && (
+                                                                            <button
+                                                                                onClick={() => triggerTemplate(y.label, sem.name)}
+                                                                                className="px-2 py-1 bg-purple-50 text-purple-700 border border-purple-200 hover:bg-purple-100 rounded text-[10px] font-semibold flex items-center gap-1 transition"
+                                                                                title="Generate template"
+                                                                            >
+                                                                                <FaMagic size={10} /> Template
+                                                                            </button>
+                                                                        )}
+
+                                                                        {/* Submit to Dean */}
+                                                                        {['Draft', 'Rejected', 'Changes-Requested'].includes(sem.status) && sem.totalEvents > 0 && (
+                                                                            <button
+                                                                                onClick={() => handleSubmitSemester(y.label, sem.name)}
+                                                                                className="px-2 py-1 bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100 rounded text-[10px] font-semibold flex items-center gap-1 transition"
+                                                                                title="Submit for Dean approval"
+                                                                            >
+                                                                                <FaPaperPlane size={10} /> Submit
+                                                                            </button>
+                                                                        )}
+
+                                                                        {/* Archive semester */}
+                                                                        {sem.status === 'Published' && (
+                                                                            <button
+                                                                                onClick={() => handleArchiveSemester(y.label, sem.name)}
+                                                                                className="px-2 py-1 bg-red-50 text-red-700 border border-red-200 hover:bg-red-100 rounded text-[10px] font-semibold flex items-center gap-1 transition"
+                                                                                title="Archive semester"
+                                                                            >
+                                                                                <FaArchive size={10} /> Archive
+                                                                            </button>
+                                                                        )}
+
+                                                                        {/* Duplicate previous */}
+                                                                        {sem.totalEvents === 0 && (
+                                                                            <button
+                                                                                onClick={() => triggerDuplicate(y.label, sem.name)}
+                                                                                className="px-2 py-1 bg-gray-50 text-gray-700 border border-gray-200 hover:bg-gray-100 rounded text-[10px] font-semibold flex items-center gap-1 transition"
+                                                                                title="Duplicate previous calendar"
+                                                                            >
+                                                                                <FaCopy size={10} /> Duplicate
+                                                                            </button>
+                                                                        )}
+                                                                    </div>
+                                                                </td>
+                                                            </tr>
+                                                        ))}
+                                                    </tbody>
+                                                </table>
+                                            </div>
+                                        )}
                                     </div>
-
-                                    {/* Semesters Expand Panel */}
-                                    {isExpanded && (
-                                        <div style={{ padding: '20px 24px', background: '#f8fafc', display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 20 }}>
-                                            {y.semesters.map(sem => {
-                                                const badge = getStatusColor(sem.status);
-                                                return (
-                                                    <div key={sem._id} className="sem-card">
-                                                        <div>
-                                                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-                                                                <h3 style={{ margin: 0, fontSize: 16, fontWeight: 800, color: '#1e293b' }}>{sem.name}</h3>
-                                                                <span style={{ background: badge.bg, color: badge.text, fontSize: 11, fontWeight: 700, padding: '2px 8px', borderRadius: 20 }}>
-                                                                    {sem.status}
-                                                                </span>
-                                                            </div>
-                                                            <div style={{ fontSize: 12, color: '#64748b', marginBottom: 12 }}>
-                                                                📅 {new Date(sem.startDate).toLocaleDateString('en-IN', { month: 'short', year: 'numeric' })} – {new Date(sem.endDate).toLocaleDateString('en-IN', { month: 'short', year: 'numeric' })}
-                                                                <div style={{ fontWeight: 600, color: '#2563eb', marginTop: 4 }}>{sem.totalEvents || 0} events scheduled</div>
-                                                            </div>
-
-                                                            {sem.rejectionReason && (
-                                                                <div style={{ margin: '8px 0', fontSize: 12, color: '#dc2626', background: '#fee2e2', padding: '6px 12px', borderRadius: 8 }}>
-                                                                    ❌ Dean: {sem.rejectionReason}
-                                                                </div>
-                                                            )}
-                                                            {sem.changesRequested && (
-                                                                <div style={{ margin: '8px 0', fontSize: 12, color: '#b45309', background: '#fffbeb', padding: '6px 12px', borderRadius: 8 }}>
-                                                                    🔄 Changes Needed: {sem.changesRequested}
-                                                                </div>
-                                                            )}
-                                                        </div>
-
-                                                        {/* Actions */}
-                                                        <div className="sem-card-actions">
-                                                            {sem.status === 'Draft' && sem.totalEvents === 0 ? (
-                                                                <button
-                                                                    onClick={() => triggerTemplate(y.label, sem.name)}
-                                                                    className="action-btn"
-                                                                    style={{ background: '#7c3aed', color: 'white', padding: '8px 12px', gridColumn: 'span 2', justifyContent: 'center' }}
-                                                                >
-                                                                    <FaMagic /> Generate Template
-                                                                </button>
-                                                            ) : (
-                                                                <>
-                                                                    <button
-                                                                        onClick={() => loadSemesterEvents(y.label, sem.name, 'edit-calendar')}
-                                                                        className="action-btn"
-                                                                        style={{ background: '#f1f5f9', color: '#334155', padding: '8px 12px', justifyContent: 'center' }}
-                                                                    >
-                                                                        <FaEdit /> Edit Events
-                                                                    </button>
-                                                                    <button
-                                                                        onClick={() => loadSemesterEvents(y.label, sem.name, 'preview-calendar')}
-                                                                        className="action-btn"
-                                                                        style={{ background: '#f1f5f9', color: '#334155', padding: '8px 12px', justifyContent: 'center' }}
-                                                                    >
-                                                                        <FaEye /> Preview
-                                                                    </button>
-                                                                </>
-                                                            )}
-
-                                                            {['Draft', 'Rejected', 'Changes-Requested'].includes(sem.status) && sem.totalEvents > 0 && (
-                                                                <button
-                                                                    onClick={() => handleSubmitSemester(y.label, sem.name)}
-                                                                    className="action-btn"
-                                                                    style={{ background: '#059669', color: 'white', padding: '8px 12px', gridColumn: 'span 2', justifyContent: 'center', marginTop: 8 }}
-                                                                >
-                                                                    <FaPaperPlane /> Submit for Dean Approval
-                                                                </button>
-                                                            )}
-
-                                                            {sem.status === 'Published' && (
-                                                                <button
-                                                                    onClick={() => handleArchiveSemester(y.label, sem.name)}
-                                                                    className="action-btn"
-                                                                    style={{ background: '#fee2e2', color: '#dc2626', padding: '8px 12px', gridColumn: 'span 2', justifyContent: 'center', marginTop: 8 }}
-                                                                >
-                                                                    <FaArchive /> Archive Semester
-                                                                </button>
-                                                            )}
-
-                                                            {sem.totalEvents === 0 && (
-                                                                <button
-                                                                    onClick={() => triggerDuplicate(y.label, sem.name)}
-                                                                    className="action-btn"
-                                                                    style={{ background: '#f1f5f9', color: '#0891b2', padding: '8px 12px', gridColumn: 'span 2', justifyContent: 'center', marginTop: 8 }}
-                                                                >
-                                                                    <FaCopy /> Duplicate Previous Calendar
-                                                                </button>
-                                                            )}
-                                                        </div>
-                                                    </div>
-                                                );
-                                            })}
-                                        </div>
-                                    )}
-                                </div>
-                            );
-                        })}
+                                );
+                            })
+                        )}
                     </div>
                 </>
             )}
 
             {/* ─── EDIT EVENTS VIEW ─── */}
             {viewMode === 'edit-calendar' && selectedPeriod && (
-                <div>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                            <button onClick={() => setViewMode('dashboard')} style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: 18, color: '#475569' }}><FaArrowLeft /></button>
+                <div className="space-y-3">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-gray-200">
+                        <div className="flex items-center gap-2">
+                            <button onClick={() => setViewMode('dashboard')} className="p-1.5 text-gray-500 hover:text-gray-700 hover:bg-gray-100 rounded transition"><FaArrowLeft size={13} /></button>
                             <div>
-                                <h2 style={{ fontSize: 20, fontWeight: 800, margin: 0 }}>Edit Calendar: {selectedPeriod.academicYear} · {selectedPeriod.semesterName}</h2>
-                                <p style={{ margin: '2px 0 0', color: '#64748b', fontSize: 13 }}>Draft events in this semester plan</p>
+                                <h2 className="text-base font-bold text-gray-900">Edit Calendar: {selectedPeriod.academicYear} · {selectedPeriod.semesterName}</h2>
+                                <p className="text-gray-500 text-xs">Manage drafted events in this semester plan.</p>
                             </div>
                         </div>
-                        <div style={{ display: 'flex', gap: 10 }}>
+                        <div className="flex gap-2">
                             <button
                                 onClick={() => { setEditingEventId(null); setEventForm(defaultForm); setShowEventForm(true); }}
-                                className="action-btn"
-                                style={{ background: '#2563eb', color: 'white', padding: '9px 16px' }}
+                                className="flex items-center gap-1.5 px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-md text-xs font-semibold shadow-xs transition"
                             >
-                                <FaPlus /> Add Custom Event
+                                <FaPlus size={11} /> Add Event
                             </button>
-                            <button onClick={() => setViewMode('dashboard')} className="action-btn" style={{ background: '#f1f5f9', color: '#475569', padding: '9px 16px' }}>
+                            <button
+                                onClick={() => setViewMode('dashboard')}
+                                className="px-3 py-1.5 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-md text-xs font-semibold transition"
+                            >
                                 Back to Main
                             </button>
                         </div>
                     </div>
 
-                    {/* Events Table list */}
-                    <div style={{ background: 'white', borderRadius: 16, border: '1px solid #f1f5f9', overflow: 'hidden', boxShadow: '0 4px 12px rgba(0,0,0,0.03)' }}>
+                    <div className="bg-white rounded-lg border border-gray-200 overflow-hidden shadow-xs">
                         {activeEvents.length === 0 ? (
-                            <div style={{ textAlign: 'center', padding: 60, color: '#94a3b8' }}>
-                                <FaCalendarAlt style={{ fontSize: 36, marginBottom: 12, color: '#cbd5e1' }} />
-                                <div>No events created for this semester. Click Add Custom Event to get started.</div>
+                            <div className="text-center py-12 text-gray-400">
+                                <FaCalendarAlt className="mx-auto text-3xl mb-2 text-gray-300" />
+                                <p className="text-xs font-semibold text-gray-700">No events created for this semester.</p>
+                                <p className="text-[11px] text-gray-400 mt-0.5">Click Add Event to get started.</p>
                             </div>
                         ) : (
-                            <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', fontSize: 13 }}>
-                                <thead>
-                                    <tr style={{ background: '#f8fafc', borderBottom: '1px solid #e2e8f0' }}>
-                                        <th style={{ padding: '12px 18px', fontWeight: 700, color: '#475569' }}>Title</th>
-                                        <th style={{ padding: '12px 18px', fontWeight: 700, color: '#475569' }}>Category</th>
-                                        <th style={{ padding: '12px 18px', fontWeight: 700, color: '#475569' }}>Type</th>
-                                        <th style={{ padding: '12px 18px', fontWeight: 700, color: '#475569' }}>Date</th>
-                                        <th style={{ padding: '12px 18px', fontWeight: 700, color: '#475569' }}>Venue</th>
-                                        <th style={{ padding: '12px 18px', fontWeight: 700, color: '#475569', textAlign: 'right' }}>Actions</th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    {activeEvents.map(e => (
-                                        <tr key={e._id} style={{ borderBottom: '1px solid #f1f5f9' }}>
-                                            <td style={{ padding: '12px 18px', fontWeight: 600, color: '#1e293b' }}>{e.title}</td>
-                                            <td style={{ padding: '12px 18px' }}>
-                                                <span style={{ fontSize: 11, fontWeight: 700, background: '#2563eb20', color: '#2563eb', padding: '2px 8px', borderRadius: 20 }}>
-                                                    {e.eventCategory}
-                                                </span>
-                                            </td>
-                                            <td style={{ padding: '12px 18px', color: '#64748b' }}>{e.eventType}</td>
-                                            <td style={{ padding: '12px 18px', color: '#1e293b' }}>
-                                                {new Date(e.startDate).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}
-                                            </td>
-                                            <td style={{ padding: '12px 18px', color: '#64748b' }}>{e.venue || '—'}</td>
-                                            <td style={{ padding: '12px 18px', textAlign: 'right' }}>
-                                                <div style={{ display: 'flex', gap: 6, justifyContent: 'flex-end' }}>
-                                                    <button onClick={() => triggerEditEvent(e)} style={{ border:'none', background:'#eff6ff', color:'#2563eb', cursor:'pointer', width:28, height:28, borderRadius:6, display:'flex', alignItems:'center', justifyContent:'center' }}><FaEdit /></button>
-                                                    <button onClick={() => handleDeleteEvent(e._id)} style={{ border:'none', background:'#fee2e2', color:'#dc2626', cursor:'pointer', width:28, height:28, borderRadius:6, display:'flex', alignItems:'center', justifyContent:'center' }}><FaTrash /></button>
-                                                </div>
-                                            </td>
+                            <div className="overflow-x-auto">
+                                <table className="w-full text-left text-xs border-collapse">
+                                    <thead>
+                                        <tr className="bg-gray-50 text-gray-600 font-bold uppercase tracking-wider text-[10px] border-b border-gray-200">
+                                            <th className="py-2.5 px-3">Title</th>
+                                            <th className="py-2.5 px-3">Category</th>
+                                            <th className="py-2.5 px-3">Type</th>
+                                            <th className="py-2.5 px-3">Date</th>
+                                            <th className="py-2.5 px-3">Venue</th>
+                                            <th className="py-2.5 px-3 text-right">Actions</th>
                                         </tr>
-                                    ))}
-                                </tbody>
-                            </table>
+                                    </thead>
+                                    <tbody className="divide-y divide-gray-100 text-gray-700">
+                                        {activeEvents.map(e => (
+                                            <tr key={e._id} className="hover:bg-blue-50/30 transition-colors">
+                                                <td className="py-2.5 px-3 font-semibold text-gray-900">{e.title}</td>
+                                                <td className="py-2.5 px-3">
+                                                    <span className="px-2 py-0.2 bg-blue-50 text-blue-700 font-semibold rounded text-[10px] border border-blue-200">
+                                                        {e.eventCategory}
+                                                    </span>
+                                                </td>
+                                                <td className="py-2.5 px-3 text-gray-500">{e.eventType}</td>
+                                                <td className="py-2.5 px-3 text-gray-900 font-medium">
+                                                    {new Date(e.startDate).toLocaleDateString()}
+                                                </td>
+                                                <td className="py-2.5 px-3 text-gray-500">{e.venue || '—'}</td>
+                                                <td className="py-2.5 px-3 text-right">
+                                                    <div className="flex gap-1.5 justify-end">
+                                                        <button onClick={() => triggerEditEvent(e)} className="p-1 text-blue-600 hover:bg-blue-50 border border-gray-200 rounded transition" title="Edit"><FaEdit size={11} /></button>
+                                                        <button onClick={() => handleDeleteEvent(e._id)} className="p-1 text-red-600 hover:bg-red-50 border border-gray-200 rounded transition" title="Delete"><FaTrash size={11} /></button>
+                                                    </div>
+                                                </td>
+                                            </tr>
+                                        ))}
+                                    </tbody>
+                                </table>
+                            </div>
                         )}
                     </div>
                 </div>
@@ -650,58 +657,83 @@ export default function RegistrarCalendar() {
 
             {/* ─── PREVIEW EVENTS VIEW ─── */}
             {viewMode === 'preview-calendar' && selectedPeriod && (
-                <div>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                            <button onClick={() => setViewMode('dashboard')} style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: 18, color: '#475569' }}><FaArrowLeft /></button>
+                <div className="space-y-3">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-gray-200">
+                        <div className="flex items-center gap-2">
+                            <button onClick={() => setViewMode('dashboard')} className="p-1.5 text-gray-500 hover:text-gray-700 hover:bg-gray-100 rounded transition"><FaArrowLeft size={13} /></button>
                             <div>
-                                <h2 style={{ fontSize: 20, fontWeight: 800, margin: 0 }}>Calendar Preview: {selectedPeriod.academicYear} · {selectedPeriod.semesterName}</h2>
-                                <p style={{ margin: '2px 0 0', color: '#64748b', fontSize: 13 }}>Read-only preview list</p>
+                                <h2 className="text-base font-bold text-gray-900">Calendar Preview: {selectedPeriod.academicYear} · {selectedPeriod.semesterName}</h2>
+                                <p className="text-gray-500 text-xs">Official academic calendar schedule preview.</p>
                             </div>
                         </div>
-                        <div style={{ display: 'flex', gap: 8 }}>
-                            <button onClick={handlePrint} className="action-btn" style={{ background: '#f1f5f9', color: '#475569', padding: '9px 16px' }}><FaDownload /> Print PDF</button>
-                            <button onClick={() => setViewMode('dashboard')} className="action-btn" style={{ background: '#2563eb', color: 'white', padding: '9px 16px' }}>Back to Main</button>
+                        <div className="flex gap-2">
+                            <button onClick={handlePrint} className="flex items-center gap-1.5 px-3 py-1.5 bg-white border border-gray-200 hover:bg-gray-50 text-gray-700 rounded-md text-xs font-semibold shadow-xs transition">
+                                <FaDownload size={11} /> Print PDF
+                            </button>
+                            <button onClick={() => setViewMode('dashboard')} className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-md text-xs font-semibold shadow-xs transition">
+                                Back to Main
+                            </button>
                         </div>
                     </div>
 
-                    <div style={{ background: 'white', borderRadius: 16, padding: 24, boxShadow: '0 4px 12px rgba(0,0,0,0.03)', border: '1px solid #f1f5f9' }}>
+                    <div className="bg-white rounded-lg border border-gray-200 p-4 shadow-xs">
                         {activeEvents.length === 0 ? (
-                            <div style={{ textAlign: 'center', padding: 40, color: '#94a3b8' }}>No events scheduled in this period.</div>
-                        ) : activeEvents.map((e, idx) => (
-                            <div key={e._id} style={{ display: 'flex', padding: '12px 0', borderBottom: idx === activeEvents.length - 1 ? 'none' : '1px solid #f1f5f9', alignItems: 'flex-start', gap: 14 }}>
-                                <div style={{ background: '#eff6ff', color: '#2563eb', fontWeight: 800, fontSize: 13, padding: '6px 12px', borderRadius: 8, textAlign: 'center', minWidth: 80 }}>
-                                    {new Date(e.startDate).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}
-                                </div>
-                                <div style={{ flex: 1 }}>
-                                    <div style={{ fontWeight: 700, fontSize: 14, color: '#1e293b' }}>{e.title}</div>
-                                    <div style={{ fontSize: 12, color: '#64748b', marginTop: 3 }}>
-                                        Category: {e.eventCategory} · Priority: {e.priority} {e.venue && `· Venue: ${e.venue}`}
+                            <div className="text-center py-10 text-gray-400 text-xs">No events scheduled in this period.</div>
+                        ) : (
+                            <div className="divide-y divide-gray-100">
+                                {activeEvents.map((e) => (
+                                    <div key={e._id} className="py-2.5 flex items-start gap-3">
+                                        <div className="bg-blue-50 text-blue-700 font-bold text-xs px-2.5 py-1 rounded border border-blue-200 shrink-0 text-center min-w-[70px]">
+                                            {new Date(e.startDate).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}
+                                        </div>
+                                        <div className="flex-1">
+                                            <div className="font-semibold text-xs text-gray-900">{e.title}</div>
+                                            <div className="text-[11px] text-gray-500 mt-0.5">
+                                                Category: {e.eventCategory} · Priority: {e.priority} {e.venue && `· Venue: ${e.venue}`}
+                                            </div>
+                                            {e.description && <div className="text-[11px] text-gray-400 mt-0.5">{e.description}</div>}
+                                        </div>
                                     </div>
-                                    {e.description && <div style={{ fontSize: 12, color: '#94a3b8', marginTop: 4 }}>{e.description}</div>}
-                                </div>
+                                ))}
                             </div>
-                        ))}
+                        )}
                     </div>
                 </div>
             )}
 
             {/* ─── CREATE ACADEMIC YEAR MODAL ─── */}
             {showYearForm && (
-                <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', zIndex: 1000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20, backdropFilter: 'blur(4px)' }}>
-                    <div style={{ background: 'white', borderRadius: 20, width: '100%', maxWidth: 440, padding: 28, boxShadow: '0 20px 60px rgba(0,0,0,0.3)' }}>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 }}>
-                            <div style={{ fontWeight: 800, fontSize: 18 }}>🎓 Set Up Academic Year</div>
-                            <button onClick={() => setShowYearForm(false)} style={{ background: '#f1f5f9', border: 'none', cursor: 'pointer', width: 32, height: 32, borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><FaTimes /></button>
+                <div className="fixed inset-0 bg-gray-900/50 z-50 flex items-center justify-center p-4 backdrop-blur-xs">
+                    <div className="bg-white rounded-xl max-w-md w-full shadow-xl border border-gray-200 overflow-hidden text-xs">
+                        <div className="p-4 border-b border-gray-200 flex justify-between items-center bg-white">
+                            <h3 className="font-bold text-sm text-gray-900">Set Up Academic Year</h3>
+                            <button onClick={() => setShowYearForm(false)} className="p-1.5 text-gray-400 hover:text-gray-700 hover:bg-gray-100 rounded transition"><FaTimes size={13} /></button>
                         </div>
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-                            <div><label style={labelStyle}>Label (e.g. 2026-2027) *</label><input value={yearForm.label} onChange={e => setYearForm(p => ({ ...p, label: e.target.value }))} placeholder="YYYY-YYYY" style={inputStyle} /></div>
-                            <div><label style={labelStyle}>Start Date *</label><input type="date" value={yearForm.startDate} onChange={e => setYearForm(p => ({ ...p, startDate: e.target.value }))} style={inputStyle} /></div>
-                            <div><label style={labelStyle}>End Date *</label><input type="date" value={yearForm.endDate} onChange={e => setYearForm(p => ({ ...p, endDate: e.target.value }))} style={inputStyle} /></div>
-                            <div><label style={labelStyle}>Description</label><input value={yearForm.description} onChange={e => setYearForm(p => ({ ...p, description: e.target.value }))} placeholder="Optional description notes" style={inputStyle} /></div>
-                            <button onClick={handleCreateYear} disabled={creatingYear} style={{ background: '#2563eb', color: 'white', border: 'none', cursor: 'pointer', padding: 12, borderRadius: 10, fontWeight: 700, fontSize: 14, display:'flex', justifyContent:'center', alignItems:'center' }}>
-                                {creatingYear ? <FaSpinner style={{ animation:'spin 1s linear infinite' }} /> : 'Create & Pre-populate Semesters'}
-                            </button>
+                        <div className="p-4 space-y-3">
+                            <div>
+                                <label className="block text-[10px] font-bold uppercase text-gray-500 mb-0.5">Label (e.g. 2026-2027) *</label>
+                                <input value={yearForm.label} onChange={e => setYearForm(p => ({ ...p, label: e.target.value }))} placeholder="YYYY-YYYY" className="w-full px-2.5 py-1.5 bg-gray-50 border border-gray-200 rounded text-xs outline-none focus:bg-white focus:border-blue-500 transition" />
+                            </div>
+                            <div className="grid grid-cols-2 gap-2">
+                                <div>
+                                    <label className="block text-[10px] font-bold uppercase text-gray-500 mb-0.5">Start Date *</label>
+                                    <input type="date" value={yearForm.startDate} onChange={e => setYearForm(p => ({ ...p, startDate: e.target.value }))} className="w-full px-2.5 py-1.5 bg-gray-50 border border-gray-200 rounded text-xs outline-none focus:bg-white focus:border-blue-500 transition" />
+                                </div>
+                                <div>
+                                    <label className="block text-[10px] font-bold uppercase text-gray-500 mb-0.5">End Date *</label>
+                                    <input type="date" value={yearForm.endDate} onChange={e => setYearForm(p => ({ ...p, endDate: e.target.value }))} className="w-full px-2.5 py-1.5 bg-gray-50 border border-gray-200 rounded text-xs outline-none focus:bg-white focus:border-blue-500 transition" />
+                                </div>
+                            </div>
+                            <div>
+                                <label className="block text-[10px] font-bold uppercase text-gray-500 mb-0.5">Description Notes</label>
+                                <input value={yearForm.description} onChange={e => setYearForm(p => ({ ...p, description: e.target.value }))} placeholder="Optional notes" className="w-full px-2.5 py-1.5 bg-gray-50 border border-gray-200 rounded text-xs outline-none focus:bg-white focus:border-blue-500 transition" />
+                            </div>
+                            <div className="pt-2 border-t border-gray-100 flex justify-end gap-2">
+                                <button onClick={() => setShowYearForm(false)} className="px-3 py-1.5 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded text-xs font-semibold transition">Cancel</button>
+                                <button onClick={handleCreateYear} disabled={creatingYear} className="px-4 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded text-xs font-semibold transition flex items-center gap-1.5 shadow-xs">
+                                    {creatingYear ? <FaSpinner className="animate-spin" size={11} /> : 'Create Year'}
+                                </button>
+                            </div>
                         </div>
                     </div>
                 </div>
@@ -709,44 +741,35 @@ export default function RegistrarCalendar() {
 
             {/* ─── EDIT ACADEMIC YEAR MODAL ─── */}
             {editYearModal && (
-                <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', zIndex: 1000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20, backdropFilter: 'blur(4px)' }}>
-                    <div style={{ background: 'white', borderRadius: 20, width: '100%', maxWidth: 440, padding: 28, boxShadow: '0 20px 60px rgba(0,0,0,0.3)' }}>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 }}>
-                            <div style={{ fontWeight: 800, fontSize: 18 }}>✏️ Edit Academic Year</div>
-                            <button onClick={() => setEditYearModal(null)} style={{ background: '#f1f5f9', border: 'none', cursor: 'pointer', width: 32, height: 32, borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><FaTimes /></button>
+                <div className="fixed inset-0 bg-gray-900/50 z-50 flex items-center justify-center p-4 backdrop-blur-xs">
+                    <div className="bg-white rounded-xl max-w-md w-full shadow-xl border border-gray-200 overflow-hidden text-xs">
+                        <div className="p-4 border-b border-gray-200 flex justify-between items-center bg-white">
+                            <h3 className="font-bold text-sm text-gray-900">Edit Academic Year</h3>
+                            <button onClick={() => setEditYearModal(null)} className="p-1.5 text-gray-400 hover:text-gray-700 hover:bg-gray-100 rounded transition"><FaTimes size={13} /></button>
                         </div>
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+                        <div className="p-4 space-y-3">
                             <div>
-                                <label style={labelStyle}>Label (YYYY-YYYY) *</label>
-                                <input value={editYearForm.label} onChange={e => setEditYearForm(p => ({ ...p, label: e.target.value }))} placeholder="e.g. 2026-2027" style={inputStyle} />
+                                <label className="block text-[10px] font-bold uppercase text-gray-500 mb-0.5">Label (YYYY-YYYY) *</label>
+                                <input value={editYearForm.label} onChange={e => setEditYearForm(p => ({ ...p, label: e.target.value }))} className="w-full px-2.5 py-1.5 bg-gray-50 border border-gray-200 rounded text-xs outline-none focus:bg-white focus:border-blue-500 transition" />
                             </div>
-                            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+                            <div className="grid grid-cols-2 gap-2">
                                 <div>
-                                    <label style={labelStyle}>Start Date *</label>
-                                    <input type="date" value={editYearForm.startDate} onChange={e => setEditYearForm(p => ({ ...p, startDate: e.target.value }))} style={inputStyle} />
+                                    <label className="block text-[10px] font-bold uppercase text-gray-500 mb-0.5">Start Date *</label>
+                                    <input type="date" value={editYearForm.startDate} onChange={e => setEditYearForm(p => ({ ...p, startDate: e.target.value }))} className="w-full px-2.5 py-1.5 bg-gray-50 border border-gray-200 rounded text-xs outline-none focus:bg-white focus:border-blue-500 transition" />
                                 </div>
                                 <div>
-                                    <label style={labelStyle}>End Date *</label>
-                                    <input type="date" value={editYearForm.endDate} onChange={e => setEditYearForm(p => ({ ...p, endDate: e.target.value }))} style={inputStyle} />
+                                    <label className="block text-[10px] font-bold uppercase text-gray-500 mb-0.5">End Date *</label>
+                                    <input type="date" value={editYearForm.endDate} onChange={e => setEditYearForm(p => ({ ...p, endDate: e.target.value }))} className="w-full px-2.5 py-1.5 bg-gray-50 border border-gray-200 rounded text-xs outline-none focus:bg-white focus:border-blue-500 transition" />
                                 </div>
                             </div>
                             <div>
-                                <label style={labelStyle}>Description</label>
-                                <input value={editYearForm.description} onChange={e => setEditYearForm(p => ({ ...p, description: e.target.value }))} placeholder="Optional notes" style={inputStyle} />
+                                <label className="block text-[10px] font-bold uppercase text-gray-500 mb-0.5">Description Notes</label>
+                                <input value={editYearForm.description} onChange={e => setEditYearForm(p => ({ ...p, description: e.target.value }))} placeholder="Optional notes" className="w-full px-2.5 py-1.5 bg-gray-50 border border-gray-200 rounded text-xs outline-none focus:bg-white focus:border-blue-500 transition" />
                             </div>
-                            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginTop: 4 }}>
-                                <button
-                                    onClick={() => setEditYearModal(null)}
-                                    style={{ background: '#f1f5f9', color: '#334155', border: 'none', cursor: 'pointer', padding: 12, borderRadius: 10, fontWeight: 700, fontSize: 14 }}
-                                >
-                                    Cancel
-                                </button>
-                                <button
-                                    onClick={handleEditYear}
-                                    disabled={savingYear}
-                                    style={{ background: '#2563eb', color: 'white', border: 'none', cursor: 'pointer', padding: 12, borderRadius: 10, fontWeight: 700, fontSize: 14, display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 6 }}
-                                >
-                                    {savingYear ? <FaSpinner style={{ animation: 'spin 1s linear infinite' }} /> : <><FaSave /> Save Changes</>}
+                            <div className="pt-2 border-t border-gray-100 flex justify-end gap-2">
+                                <button onClick={() => setEditYearModal(null)} className="px-3 py-1.5 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded text-xs font-semibold transition">Cancel</button>
+                                <button onClick={handleEditYear} disabled={savingYear} className="px-4 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded text-xs font-semibold transition flex items-center gap-1.5 shadow-xs">
+                                    {savingYear ? <FaSpinner className="animate-spin" size={11} /> : 'Save Changes'}
                                 </button>
                             </div>
                         </div>
@@ -754,69 +777,78 @@ export default function RegistrarCalendar() {
                 </div>
             )}
 
-            {/* ─── GENERATE TEMPLATE DIALOG WITH PREVIEW ─── */}
+            {/* ─── GENERATE TEMPLATE MODAL ─── */}
             {showTemplateModal && (
-                <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', zIndex: 1000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20, backdropFilter: 'blur(4px)' }}>
-                    <div style={{ background: 'white', borderRadius: 20, width: '100%', maxWidth: 580, maxHeight: '90vh', overflowY: 'auto', padding: 28, boxShadow: '0 20px 60px rgba(0,0,0,0.3)' }}>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
-                            <div style={{ fontWeight: 800, fontSize: 18 }}>✨ Generate Semester Template</div>
-                            <button onClick={() => setShowTemplateModal(false)} style={{ background: '#f1f5f9', border: 'none', cursor: 'pointer', width: 32, height: 32, borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><FaTimes /></button>
+                <div className="fixed inset-0 bg-gray-900/50 z-50 flex items-center justify-center p-4 backdrop-blur-xs">
+                    <div className="bg-white rounded-xl max-w-lg w-full shadow-xl border border-gray-200 overflow-hidden text-xs">
+                        <div className="p-4 border-b border-gray-200 flex justify-between items-center bg-white">
+                            <h3 className="font-bold text-sm text-gray-900">Generate Semester Template</h3>
+                            <button onClick={() => setShowTemplateModal(false)} className="p-1.5 text-gray-400 hover:text-gray-700 hover:bg-gray-100 rounded transition"><FaTimes size={13} /></button>
                         </div>
-                        <p style={{ fontSize: 13, color: '#64748b', marginBottom: 16 }}>Choose a start date and review the standard calendar events before confirming.</p>
-                        
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: 14, marginBottom: 20 }}>
-                            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-                                <div><label style={labelStyle}>Academic Year</label><input value={templateForm.academicYear} disabled style={{ ...inputStyle, opacity: 0.7 }} /></div>
-                                <div><label style={labelStyle}>Semester</label><input value={templateForm.semester} disabled style={{ ...inputStyle, opacity: 0.7 }} /></div>
-                            </div>
-                            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-                                <div><label style={labelStyle}>Template Type</label><input value={templateForm.type} disabled style={{ ...inputStyle, opacity: 0.7 }} /></div>
-                                <div><label style={labelStyle}>Semester Start Date *</label><input type="date" value={templateForm.startDate} onChange={e => setTemplateForm(p => ({ ...p, startDate: e.target.value }))} style={inputStyle} /></div>
-                            </div>
-                        </div>
-
-                        {/* Events Preview section */}
-                        {templateForm.startDate && (
-                            <div style={{ marginBottom: 20 }}>
-                                <label style={labelStyle}>Preview of Events to Be Generated</label>
-                                <div style={{ maxHeight: 200, overflowY: 'auto', border: '1px solid #e2e8f0', borderRadius: 8, background: '#f8fafc', padding: 12, display: 'flex', flexDirection: 'column', gap: 8 }}>
-                                    {getEventTemplateList(templateForm.startDate).map((t, idx) => (
-                                        <div key={idx} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, paddingBottom: 6, borderBottom: '1px solid #f1f5f9' }}>
-                                            <span style={{ fontWeight: 600, color: '#334155' }}>{t.title}</span>
-                                            <span style={{ color: '#2563eb', fontWeight: 600 }}>{new Date(t.computedDate).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}</span>
-                                        </div>
-                                    ))}
+                        <div className="p-4 space-y-3">
+                            <div className="grid grid-cols-2 gap-2">
+                                <div>
+                                    <label className="block text-[10px] font-bold uppercase text-gray-400 mb-0.5">Academic Year</label>
+                                    <input value={templateForm.academicYear} disabled className="w-full px-2.5 py-1.5 bg-gray-100 border border-gray-200 rounded text-xs text-gray-500" />
+                                </div>
+                                <div>
+                                    <label className="block text-[10px] font-bold uppercase text-gray-400 mb-0.5">Semester</label>
+                                    <input value={templateForm.semester} disabled className="w-full px-2.5 py-1.5 bg-gray-100 border border-gray-200 rounded text-xs text-gray-500" />
                                 </div>
                             </div>
-                        )}
+                            <div>
+                                <label className="block text-[10px] font-bold uppercase text-gray-500 mb-0.5">Semester Start Date *</label>
+                                <input type="date" value={templateForm.startDate} onChange={e => setTemplateForm(p => ({ ...p, startDate: e.target.value }))} className="w-full px-2.5 py-1.5 bg-gray-50 border border-gray-200 rounded text-xs outline-none focus:bg-white focus:border-blue-500 transition" />
+                            </div>
 
-                        <button
-                            onClick={handleGenerateTemplate}
-                            disabled={generatingTemplate || !templateForm.startDate}
-                            style={{ width: '100%', background: '#7c3aed', color: 'white', border: 'none', cursor: 'pointer', padding: 12, borderRadius: 10, fontWeight: 700, fontSize: 14, display:'flex', justifyContent:'center', alignItems:'center' }}
-                        >
-                            {generatingTemplate ? <FaSpinner style={{ animation:'spin 1s linear infinite' }} /> : 'Confirm & Generate Events'}
-                        </button>
+                            {templateForm.startDate && (
+                                <div>
+                                    <label className="block text-[10px] font-bold uppercase text-gray-500 mb-1">Preview of Standard Events</label>
+                                    <div className="max-h-40 overflow-y-auto border border-gray-200 rounded p-2 bg-gray-50 space-y-1">
+                                        {getEventTemplateList(templateForm.startDate).map((t, idx) => (
+                                            <div key={idx} className="flex justify-between py-0.5 border-b border-gray-100 text-[11px]">
+                                                <span className="font-medium text-gray-700">{t.title}</span>
+                                                <span className="font-semibold text-blue-700">{new Date(t.computedDate).toLocaleDateString()}</span>
+                                            </div>
+                                        ))}
+                                    </div>
+                                </div>
+                            )}
+
+                            <div className="pt-2 border-t border-gray-100 flex justify-end gap-2">
+                                <button onClick={() => setShowTemplateModal(false)} className="px-3 py-1.5 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded text-xs font-semibold transition">Cancel</button>
+                                <button onClick={handleGenerateTemplate} disabled={generatingTemplate || !templateForm.startDate} className="px-4 py-1.5 bg-purple-600 hover:bg-purple-700 text-white rounded text-xs font-semibold transition flex items-center gap-1.5 shadow-xs">
+                                    {generatingTemplate ? <FaSpinner className="animate-spin" size={11} /> : 'Generate Events'}
+                                </button>
+                            </div>
+                        </div>
                     </div>
                 </div>
             )}
 
             {/* ─── DUPLICATE MODAL ─── */}
             {showDuplicateModal && (
-                <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', zIndex: 1000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20, backdropFilter: 'blur(4px)' }}>
-                    <div style={{ background: 'white', borderRadius: 20, width: '100%', maxWidth: 440, padding: 28, boxShadow: '0 20px 60px rgba(0,0,0,0.3)' }}>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 }}>
-                            <div style={{ fontWeight: 800, fontSize: 18 }}>📋 Duplicate Semester Calendar</div>
-                            <button onClick={() => setShowDuplicateModal(false)} style={{ background: '#f1f5f9', border: 'none', cursor: 'pointer', width: 32, height: 32, borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><FaTimes /></button>
+                <div className="fixed inset-0 bg-gray-900/50 z-50 flex items-center justify-center p-4 backdrop-blur-xs">
+                    <div className="bg-white rounded-xl max-w-md w-full shadow-xl border border-gray-200 overflow-hidden text-xs">
+                        <div className="p-4 border-b border-gray-200 flex justify-between items-center bg-white">
+                            <h3 className="font-bold text-sm text-gray-900">Duplicate Semester Calendar</h3>
+                            <button onClick={() => setShowDuplicateModal(false)} className="p-1.5 text-gray-400 hover:text-gray-700 hover:bg-gray-100 rounded transition"><FaTimes size={13} /></button>
                         </div>
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-                            <div><label style={labelStyle}>Source Academic Year</label><input value={dupForm.sourceAcademicYear} onChange={e => setDupForm(p => ({ ...p, sourceAcademicYear: e.target.value }))} placeholder="e.g. 2025-2026" style={inputStyle} /></div>
-                            <div><label style={labelStyle}>Source Semester</label><input value={dupForm.sourceSemester} onChange={e => setDupForm(p => ({ ...p, sourceSemester: e.target.value }))} placeholder="e.g. Semester I" style={inputStyle} /></div>
-                            <div><label style={labelStyle}>Target Academic Year</label><input value={dupForm.targetAcademicYear} disabled style={{ ...inputStyle, opacity: 0.7 }} /></div>
-                            <div><label style={labelStyle}>Target Semester</label><input value={dupForm.targetSemester} disabled style={{ ...inputStyle, opacity: 0.7 }} /></div>
-                            <button onClick={handleDuplicate} disabled={duplicating} style={{ background: '#0891b2', color: 'white', border: 'none', cursor: 'pointer', padding: 12, borderRadius: 10, fontWeight: 700, fontSize: 14, display:'flex', justifyContent:'center', alignItems:'center' }}>
-                                {duplicating ? <FaSpinner style={{ animation:'spin 1s linear infinite' }} /> : 'Duplicate Calendar'}
-                            </button>
+                        <div className="p-4 space-y-3">
+                            <div>
+                                <label className="block text-[10px] font-bold uppercase text-gray-500 mb-0.5">Source Academic Year</label>
+                                <input value={dupForm.sourceAcademicYear} onChange={e => setDupForm(p => ({ ...p, sourceAcademicYear: e.target.value }))} placeholder="e.g. 2025-2026" className="w-full px-2.5 py-1.5 bg-gray-50 border border-gray-200 rounded text-xs outline-none focus:bg-white focus:border-blue-500 transition" />
+                            </div>
+                            <div>
+                                <label className="block text-[10px] font-bold uppercase text-gray-500 mb-0.5">Source Semester</label>
+                                <input value={dupForm.sourceSemester} onChange={e => setDupForm(p => ({ ...p, sourceSemester: e.target.value }))} placeholder="e.g. Semester 1" className="w-full px-2.5 py-1.5 bg-gray-50 border border-gray-200 rounded text-xs outline-none focus:bg-white focus:border-blue-500 transition" />
+                            </div>
+                            <div className="pt-2 border-t border-gray-100 flex justify-end gap-2">
+                                <button onClick={() => setShowDuplicateModal(false)} className="px-3 py-1.5 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded text-xs font-semibold transition">Cancel</button>
+                                <button onClick={handleDuplicate} disabled={duplicating} className="px-4 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded text-xs font-semibold transition flex items-center gap-1.5 shadow-xs">
+                                    {duplicating ? <FaSpinner className="animate-spin" size={11} /> : 'Duplicate'}
+                                </button>
+                            </div>
                         </div>
                     </div>
                 </div>
@@ -824,19 +856,25 @@ export default function RegistrarCalendar() {
 
             {/* ─── ADD/EDIT EVENT MODAL ─── */}
             {showEventForm && (
-                <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', zIndex: 1000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20, backdropFilter: 'blur(4px)' }}>
-                    <div style={{ background: 'white', borderRadius: 20, width: '100%', maxWidth: 540, maxHeight: '90vh', overflowY: 'auto', padding: 28, boxShadow: '0 20px 60px rgba(0,0,0,0.3)' }}>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 }}>
-                            <div style={{ fontWeight: 800, fontSize: 18 }}>{editingEventId ? 'Edit Event Details' : '📅 Add Event to Draft Plan'}</div>
-                            <button onClick={() => setShowEventForm(false)} style={{ background: '#f1f5f9', border: 'none', cursor: 'pointer', width: 32, height: 32, borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><FaTimes /></button>
+                <div className="fixed inset-0 bg-gray-900/50 z-50 flex items-center justify-center p-4 backdrop-blur-xs">
+                    <div className="bg-white rounded-xl max-w-lg w-full shadow-xl border border-gray-200 overflow-hidden text-xs max-h-[85vh] flex flex-col">
+                        <div className="p-4 border-b border-gray-200 flex justify-between items-center bg-white">
+                            <h3 className="font-bold text-sm text-gray-900">{editingEventId ? 'Edit Event Details' : 'Add Event to Draft Plan'}</h3>
+                            <button onClick={() => setShowEventForm(false)} className="p-1.5 text-gray-400 hover:text-gray-700 hover:bg-gray-100 rounded transition"><FaTimes size={13} /></button>
                         </div>
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-                            <div><label style={labelStyle}>Title *</label><input value={eventForm.title} onChange={e=>setEventForm(p=>({...p,title:e.target.value}))} placeholder="Event title" style={inputStyle}/></div>
-                            <div><label style={labelStyle}>Description</label><textarea value={eventForm.description} onChange={e=>setEventForm(p=>({...p,description:e.target.value}))} placeholder="Details..." style={{...inputStyle, height:60, resize:'vertical'}}/></div>
-                            <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:12 }}>
+                        <div className="p-4 space-y-3 overflow-y-auto flex-1 bg-gray-50/40">
+                            <div>
+                                <label className="block text-[10px] font-bold uppercase text-gray-500 mb-0.5">Title *</label>
+                                <input value={eventForm.title} onChange={e => setEventForm(p => ({ ...p, title: e.target.value }))} placeholder="Event title" className="w-full px-2.5 py-1.5 bg-white border border-gray-200 rounded text-xs outline-none focus:border-blue-500 transition" />
+                            </div>
+                            <div>
+                                <label className="block text-[10px] font-bold uppercase text-gray-500 mb-0.5">Description</label>
+                                <textarea value={eventForm.description} onChange={e => setEventForm(p => ({ ...p, description: e.target.value }))} rows={2} placeholder="Event details..." className="w-full px-2.5 py-1.5 bg-white border border-gray-200 rounded text-xs outline-none focus:border-blue-500 transition" />
+                            </div>
+                            <div className="grid grid-cols-2 gap-2">
                                 <div>
-                                    <label style={labelStyle}>Event Category</label>
-                                    <select value={eventForm.eventCategory} onChange={e=>setEventForm(p=>({...p,eventCategory:e.target.value}))} style={inputStyle}>
+                                    <label className="block text-[10px] font-bold uppercase text-gray-500 mb-0.5">Category</label>
+                                    <select value={eventForm.eventCategory} onChange={e => setEventForm(p => ({ ...p, eventCategory: e.target.value }))} className="w-full px-2.5 py-1.5 bg-white border border-gray-200 rounded text-xs outline-none focus:border-blue-500 transition">
                                         <option>University</option>
                                         <option>Department</option>
                                         <option>Examination</option>
@@ -844,27 +882,38 @@ export default function RegistrarCalendar() {
                                         <option>Other</option>
                                     </select>
                                 </div>
-                                <div><label style={labelStyle}>Event Type</label><input value={eventForm.eventType} onChange={e=>setEventForm(p=>({...p,eventType:e.target.value}))} placeholder="e.g. Mid Semester Exam" style={inputStyle}/></div>
-                            </div>
-                            <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:12 }}>
-                                <div><label style={labelStyle}>Start Date *</label><input type="date" value={eventForm.startDate} onChange={e=>setEventForm(p=>({...p,startDate:e.target.value}))} style={inputStyle}/></div>
-                                <div><label style={labelStyle}>End Date</label><input type="date" value={eventForm.endDate} onChange={e=>setEventForm(p=>({...p,endDate:e.target.value}))} style={inputStyle}/></div>
-                            </div>
-                            <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:12 }}>
-                                <div><label style={labelStyle}>Start Time</label><input type="time" value={eventForm.startTime} onChange={e=>setEventForm(p=>({...p,startTime:e.target.value}))} style={inputStyle}/></div>
-                                <div><label style={labelStyle}>End Time</label><input type="time" value={eventForm.endTime} onChange={e=>setEventForm(p=>({...p,endTime:e.target.value}))} style={inputStyle}/></div>
-                            </div>
-                            <div style={{ display:'grid', gridTemplateColumns:'1fr 1fr', gap:12 }}>
-                                <div><label style={labelStyle}>Venue</label><input value={eventForm.venue} onChange={e=>setEventForm(p=>({...p,venue:e.target.value}))} placeholder="Location" style={inputStyle}/></div>
                                 <div>
-                                    <label style={labelStyle}>Priority</label>
-                                    <select value={eventForm.priority} onChange={e=>setEventForm(p=>({...p,priority:e.target.value}))} style={inputStyle}>
+                                    <label className="block text-[10px] font-bold uppercase text-gray-500 mb-0.5">Event Type</label>
+                                    <input value={eventForm.eventType} onChange={e => setEventForm(p => ({ ...p, eventType: e.target.value }))} placeholder="e.g. Mid Semester Exam" className="w-full px-2.5 py-1.5 bg-white border border-gray-200 rounded text-xs outline-none focus:border-blue-500 transition" />
+                                </div>
+                            </div>
+                            <div className="grid grid-cols-2 gap-2">
+                                <div>
+                                    <label className="block text-[10px] font-bold uppercase text-gray-500 mb-0.5">Start Date *</label>
+                                    <input type="date" value={eventForm.startDate} onChange={e => setEventForm(p => ({ ...p, startDate: e.target.value }))} className="w-full px-2.5 py-1.5 bg-white border border-gray-200 rounded text-xs outline-none focus:border-blue-500 transition" />
+                                </div>
+                                <div>
+                                    <label className="block text-[10px] font-bold uppercase text-gray-500 mb-0.5">End Date</label>
+                                    <input type="date" value={eventForm.endDate} onChange={e => setEventForm(p => ({ ...p, endDate: e.target.value }))} className="w-full px-2.5 py-1.5 bg-white border border-gray-200 rounded text-xs outline-none focus:border-blue-500 transition" />
+                                </div>
+                            </div>
+                            <div className="grid grid-cols-2 gap-2">
+                                <div>
+                                    <label className="block text-[10px] font-bold uppercase text-gray-500 mb-0.5">Venue</label>
+                                    <input value={eventForm.venue} onChange={e => setEventForm(p => ({ ...p, venue: e.target.value }))} placeholder="Location" className="w-full px-2.5 py-1.5 bg-white border border-gray-200 rounded text-xs outline-none focus:border-blue-500 transition" />
+                                </div>
+                                <div>
+                                    <label className="block text-[10px] font-bold uppercase text-gray-500 mb-0.5">Priority</label>
+                                    <select value={eventForm.priority} onChange={e => setEventForm(p => ({ ...p, priority: e.target.value }))} className="w-full px-2.5 py-1.5 bg-white border border-gray-200 rounded text-xs outline-none focus:border-blue-500 transition">
                                         {PRIORITY_OPTS.map(o => <option key={o}>{o}</option>)}
                                     </select>
                                 </div>
                             </div>
-                            <button onClick={handleSaveEvent} disabled={savingEvent} style={{ background:'#2563eb', color:'white', border:'none', cursor:'pointer', padding:12, borderRadius:10, fontWeight:700, fontSize:14, display:'flex', justifyContent:'center', alignItems:'center' }}>
-                                {savingEvent ? <FaSpinner style={{ animation:'spin 1s linear infinite' }}/> : <FaSave/>} Save Event Draft
+                        </div>
+                        <div className="p-3 bg-white border-t border-gray-200 flex justify-end gap-2">
+                            <button onClick={() => setShowEventForm(false)} className="px-3.5 py-1.5 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded text-xs font-semibold transition">Cancel</button>
+                            <button onClick={handleSaveEvent} disabled={savingEvent} className="px-4 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded text-xs font-semibold transition flex items-center gap-1.5 shadow-xs">
+                                {savingEvent ? <FaSpinner className="animate-spin" size={11} /> : <FaSave size={11} />} Save Event Draft
                             </button>
                         </div>
                     </div>
@@ -873,10 +922,3 @@ export default function RegistrarCalendar() {
         </div>
     );
 }
-
-const labelStyle = { display: 'block', fontSize: 12, fontWeight: 600, color: '#475569', marginBottom: 6, textTransform: 'uppercase', letterSpacing: '0.5px' };
-const inputStyle = {
-    width: '100%', padding: '10px 12px', border: '1.5px solid #e2e8f0', borderRadius: 8,
-    fontSize: 14, color: '#1e293b', outline: 'none', background: '#f8fafc', boxSizing: 'border-box',
-    fontFamily: 'inherit', transition: 'border-color 0.15s'
-};

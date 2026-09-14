@@ -1,11 +1,20 @@
 const mongoose = require('mongoose');
 
 const messMenuSchema = mongoose.Schema({
+    scope: {
+        type: String,
+        enum: ['all', 'selected', 'single'],
+        default: 'single'
+    },
     hostel: {
         type: mongoose.Schema.Types.ObjectId,
         ref: 'Hostel',
-        required: [true, 'Hostel reference is required']
+        required: false
     },
+    hostels: [{
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'Hostel'
+    }],
     dayOfWeek: {
         type: Number,
         required: [true, 'Please add day of week (0-6)'],
@@ -51,7 +60,9 @@ const messMenuSchema = mongoose.Schema({
     timestamps: true
 });
 
-// One menu entry per hostel/day/meal
-messMenuSchema.index({ hostel: 1, dayOfWeek: 1, meal: 1 }, { unique: true });
+// Index for query optimization
+messMenuSchema.index({ scope: 1, dayOfWeek: 1, meal: 1 });
+messMenuSchema.index({ hostel: 1, dayOfWeek: 1, meal: 1 });
+messMenuSchema.index({ hostels: 1 });
 
 module.exports = mongoose.model('MessMenu', messMenuSchema);

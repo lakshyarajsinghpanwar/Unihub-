@@ -36,6 +36,18 @@ const notificationSchema = mongoose.Schema({
     source: {
         type: String
     },
+    actionUrl: {
+        type: String
+    },
+    actionLabel: {
+        type: String
+    },
+    targetType: {
+        type: String
+    },
+    targetId: {
+        type: String
+    },
     hostelOnly: {
         type: Boolean,
         default: false
@@ -56,7 +68,17 @@ const notificationSchema = mongoose.Schema({
         type: mongoose.Schema.Types.ObjectId,
         ref: 'User' // For user-specific notifications
     },
+    // Per-user soft-delete/hide: adding a userId here hides the notification
+    // from that user only. The underlying record is preserved for all other
+    // recipients. This is the existing dismiss mechanism.
     dismissedBy: [{
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'User'
+    }],
+    // Per-user read tracking. Adding a userId here marks the notification as
+    // read for that user. Does NOT hide the notification; it remains visible
+    // until the user explicitly dismisses/deletes it.
+    readBy: [{
         type: mongoose.Schema.Types.ObjectId,
         ref: 'User'
     }]

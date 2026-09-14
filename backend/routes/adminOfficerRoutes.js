@@ -58,7 +58,7 @@ router.patch('/documents/:id/decision', decideDocument);
 // ── Circulars & Notices ─────────────────────────────────────────────────────
 router.get('/circulars', getCirculars);
 router.post('/circulars', upload.single('file'), createCircular);
-router.put('/circulars/:id', updateCircular);
+router.put('/circulars/:id', upload.single('file'), updateCircular);
 router.delete('/circulars/:id', deleteCircular);
 router.patch('/circulars/:id/publish', togglePublishCircular);
 router.patch('/circulars/:id/archive', archiveCircular);

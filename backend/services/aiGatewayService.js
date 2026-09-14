@@ -116,12 +116,109 @@ const classifyIntent = (message = '', userContext = {}, sessionContext = {}) => 
             execCandidate = 'executeComplaint';
         } else if (activePending.tool === 'prepareLibraryReservation' || activePending.actionType === 'RESERVE_LIBRARY_BOOK') {
             execCandidate = 'executeLibraryReservation';
+        } else if (activePending.tool === 'prepareAdminCalendarEvent' || activePending.actionType === 'CREATE_CALENDAR_EVENT') {
+            execCandidate = 'executeAdminCalendarEvent';
+        } else if (activePending.tool === 'prepareAdminDocumentRequirement' || activePending.actionType === 'CREATE_DOCUMENT_REQUIREMENT') {
+            execCandidate = 'executeAdminDocumentRequirement';
+        } else if (activePending.tool === 'prepareAdminSubject' || activePending.actionType === 'CREATE_SUBJECT') {
+            execCandidate = 'executeAdminSubject';
+        } else if (activePending.tool === 'prepareAdminNotificationDraft' || activePending.actionType === 'PUBLISH_NOTIFICATION') {
+            execCandidate = 'executeAdminNotificationDraft';
+        } else if (activePending.tool === 'prepareAdminCampusLocation' || activePending.actionType === 'CREATE_CAMPUS_LOCATION') {
+            execCandidate = 'executeAdminCampusLocation';
+        } else if (activePending.tool === 'prepareSecurityAlert' || activePending.actionType === 'PUBLISH_SECURITY_ALERT') {
+            execCandidate = 'executeSecurityAlert';
         }
         return {
             intent: 'action_execution',
             toolCandidate: execCandidate,
             params: activePending.params || activePending.summary
         };
+    }
+
+    // 0.2 Multi-Turn Incomplete Pending Action Continuation
+    if (activePending && !activePending.readyToExecute && activePending.tool) {
+        if (activePending.tool === 'prepareAdminCalendarEvent') {
+            const dateRegex = /(?:on\s+)?(\b[0-9]{1,2}(?:st|nd|rd|th)?\s+(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:tember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)(?:\s+[0-9]{4})?\b|[0-9]{1,2}[\/\-\.][0-9]{1,2}[\/\-\.][0-9]{2,4})/i;
+            const dateMatch = message.match(dateRegex);
+            const cleanTitle = message.replace(dateRegex, '').replace(/\bon\b/gi, '').trim();
+            const existingParams = activePending.params || {};
+            const title = existingParams.title || (cleanTitle.length > 2 ? cleanTitle : undefined);
+            const startDate = dateMatch ? (dateMatch[1] || dateMatch[0]).trim() : existingParams.startDate;
+            return {
+                intent: 'action_request',
+                toolCandidate: 'prepareAdminCalendarEvent',
+                params: {
+                    ...existingParams,
+                    title,
+                    startDate
+                }
+            };
+        }
+
+        if (activePending.tool === 'prepareAdminDocumentRequirement') {
+            const existingParams = activePending.params || {};
+            const updated = { ...existingParams };
+            const lines = message.split(/[\n,;]+/);
+            for (const line of lines) {
+                const m = line.match(/^\s*([a-zA-Z\s_]+)\s*[:=]\s*(.+)$/i);
+                if (m) {
+                    const k = m[1].trim().toLowerCase();
+                    const v = m[2].trim();
+                    if (k.includes('name')) updated.name = v;
+                    else if (k.includes('code')) updated.code = v;
+                    else if (k.includes('desc')) updated.description = v;
+                    else if (k.includes('role') && !k.includes('verifier')) updated.applicableRole = v;
+                    else if (k.includes('verifier')) updated.verifierRole = v;
+                    else if (k.includes('window') || k.includes('day') || k.includes('period')) updated.correctionPeriodDays = parseInt(v, 10) || 7;
+                    else if (k.includes('order') || k.includes('sort')) updated.order = parseInt(v, 10) || 1;
+                    else if (k.includes('mandatory') || k.includes('require')) updated.isRequired = !/false|no/i.test(v);
+                    else if (k.includes('active')) updated.isActive = !/false|no/i.test(v);
+                }
+            }
+            if (!updated.name && !message.includes(':')) {
+                updated.name = message.trim();
+            }
+            return {
+                intent: 'action_request',
+                toolCandidate: 'prepareAdminDocumentRequirement',
+                params: updated
+            };
+        }
+
+        if (activePending.tool === 'prepareAdminSubject') {
+            const existingParams = activePending.params || {};
+            const updated = { ...existingParams };
+            const lines = message.split(/[\n,;]+/);
+            for (const line of lines) {
+                const m = line.match(/^\s*([a-zA-Z\s_]+)\s*[:=]\s*(.+)$/i);
+                if (m) {
+                    const k = m[1].trim().toLowerCase();
+                    const v = m[2].trim();
+                    if (k.includes('subject name') || k === 'name') updated.subjectName = v;
+                    else if (k.includes('code')) updated.subjectCode = v;
+                    else if (k.includes('program')) updated.program = v;
+                    else if (k.includes('course')) updated.course = v;
+                    else if (k.includes('department') || k.includes('dept')) updated.department = v;
+                    else if (k.includes('year')) updated.year = parseInt(v, 10) || 1;
+                    else if (k.includes('sem')) updated.semester = parseInt(v, 10) || 1;
+                    else if (k.includes('credit')) updated.credits = parseInt(v, 10) || 4;
+                    else if (k.includes('type')) {
+                        updated.isTheory = /theory/i.test(v);
+                        updated.isLab = /lab/i.test(v);
+                        updated.isPractical = /practical/i.test(v);
+                    }
+                }
+            }
+            if (!updated.subjectName && !message.includes(':')) {
+                updated.subjectName = message.trim();
+            }
+            return {
+                intent: 'action_request',
+                toolCandidate: 'prepareAdminSubject',
+                params: updated
+            };
+        }
     }
 
     // Security & Role Isolation Boundary: Intercept unauthorized administrative operations by students
@@ -221,6 +318,26 @@ const classifyIntent = (message = '', userContext = {}, sessionContext = {}) => 
     }
     if (text.includes('reserve book') || text.includes('book reservation')) {
         return { intent: 'action_request', toolCandidate: 'prepareLibraryReservation' };
+    }
+
+    // 1.4.5 Campus Building / Floor & Facilities Queries (e.g. "How many floors does A Block have?")
+    if (
+        /\b(?:how many floors|floors in|number of floors|floors does|floor count)\b/i.test(text) ||
+        (/\b(building|block|tower|wing)\b/i.test(text) && /\b(floors?|how many floors)\b/i.test(text))
+    ) {
+        let bldgQ = '';
+        const match = message.match(/(?:floors?\s+(?:does|in|of|has)\s+|in\s+|of\s+|about\s+)([a-zA-Z0-9\s\-]+?)(?:\s+have|\s+has|\?|$)/i);
+        if (match) {
+            bldgQ = match[1].trim();
+        } else {
+            const simpleMatch = message.match(/([a-zA-Z0-9]+(?:\s*-\s*|\s+)Block|[a-zA-Z0-9\s]+Building)/i);
+            if (simpleMatch) bldgQ = simpleMatch[1].trim();
+        }
+        return {
+            intent: 'institutional_query',
+            toolCandidate: 'getCampusBuildingInfo',
+            params: { buildingQuery: bldgQ }
+        };
     }
 
     // 1.5 Navigation / Routing — checked early so "get from X to Y" / "navigate to"
@@ -606,18 +723,19 @@ const classifyIntent = (message = '', userContext = {}, sessionContext = {}) => 
         // 1.2 Academic Calendar Event Creation
         if (
             text.includes('academic calendar event') || text.includes('calendar event') ||
-            text.includes('fee payment deadline') || text.includes('fee deadline') ||
-            text.includes('add an event') || text.includes('create an event') ||
+            text.includes('create an event') || text.includes('add an event') ||
+            text.includes('schedule an event') ||
             text.includes('put the fee deadline in calendar') || text.includes('make a fee deadline')
         ) {
-            const dateMatch = message.match(/(?:on|for|from|deadline on)\s+([0-9]{1,2}(?:st|nd|rd|th)?\s+[a-zA-Z]+(?:\s+[0-9]{4})?|[0-9]{1,2}[\/\-\.][0-9]{1,2}[\/\-\.][0-9]{2,4})/i);
-            const titleMatch = message.match(/(?:for|event for|about|titled)\s+([^,\.]+?)(?:\s+on|\s+at|\s*$)/i);
+            const dateRegex = /(?:on\s+)?(\b[0-9]{1,2}(?:st|nd|rd|th)?\s+(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:tember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)(?:\s+[0-9]{4})?\b|[0-9]{1,2}[\/\-\.][0-9]{1,2}[\/\-\.][0-9]{2,4})/i;
+            const dateMatch = message.match(dateRegex);
+            const titleMatch = message.match(/(?:for|event for|about|titled|name is|named)\s+([^,\.]+?)(?:\s+on|\s+at|\s*$)/i);
             return {
                 intent: 'action_request',
                 toolCandidate: 'prepareAdminCalendarEvent',
                 params: {
-                    title: titleMatch ? titleMatch[1].trim() : 'Semester Fee Payment Deadline',
-                    startDate: dateMatch ? dateMatch[1].trim() : '15 September 2026',
+                    title: titleMatch ? titleMatch[1].trim() : undefined,
+                    startDate: dateMatch ? (dateMatch[1] || dateMatch[0]).trim() : undefined,
                     eventCategory: 'University'
                 }
             };
@@ -719,6 +837,26 @@ const classifyIntent = (message = '', userContext = {}, sessionContext = {}) => 
             return { intent: 'analytics', toolCandidate: 'getAdminStudentRiskAnalysis' };
         }
 
+        // 7.9 Specific Non-Teaching Staff by Position (e.g. "List all Security Officers", "security guards")
+        if (
+            /\b(?:security\s+officers?|security\s+guards?|security\s+staff)\b/i.test(text) ||
+            (/\b(?:list|show|view|get)\b/i.test(text) && /\b(?:security|wardens?|librarians?|drivers?|peons?)\b/i.test(text)) ||
+            text.includes('security officer') || text.includes('security officers')
+        ) {
+            let pos = 'Security Officer';
+            if (/warden/i.test(text)) pos = 'Hostel Warden';
+            else if (/librar/i.test(text)) pos = 'Librarian';
+            else if (/finance/i.test(text)) pos = 'Finance Officer';
+            else if (/transport/i.test(text)) pos = 'Transport Manager';
+            else if (/placement/i.test(text)) pos = 'Placement Officer';
+
+            return {
+                intent: 'institutional_query',
+                toolCandidate: 'getStaffMembersByPosition',
+                params: { staffPosition: pos }
+            };
+        }
+
         // 8. Non-Teaching Staff Operations & Distribution
         if (
             text.includes('non-teaching') || text.includes('non teaching') ||
@@ -727,6 +865,24 @@ const classifyIntent = (message = '', userContext = {}, sessionContext = {}) => 
             text.includes('operational staff')
         ) {
             return { intent: 'institutional_query', toolCandidate: 'getAdminNonTeachingStaffDistribution' };
+        }
+
+        // 8.9 Faculty / Teaching Staff by Department (e.g. "Show Teaching Staff of CSE", "CSE Teaching Staff")
+        if (
+            (/\b(?:teaching\s+staff|faculty|professors?|teachers?)\b/i.test(text) && /\b(?:cse|computer|it|civil|mech|electrical|department|dept)\b/i.test(text)) ||
+            /\b(?:cse\s+teaching\s+staff|teaching\s+staff\s+of\s+cse|cse\s+faculty|faculty\s+of\s+cse)\b/i.test(text)
+        ) {
+            let dept = 'Computer Science & Engineering';
+            if (/civil/i.test(text)) dept = 'Civil Engineering';
+            else if (/mech/i.test(text)) dept = 'Mechanical Engineering';
+            else if (/electr/i.test(text)) dept = 'Electrical Engineering';
+            else if (/it|information/i.test(text)) dept = 'Information Technology';
+
+            return {
+                intent: 'institutional_query',
+                toolCandidate: 'getFacultyByDepartment',
+                params: { department: dept }
+            };
         }
 
         // 9. Teaching Staff Workload
@@ -747,6 +903,28 @@ const classifyIntent = (message = '', userContext = {}, sessionContext = {}) => 
             text.includes('clash') || text.includes('conflicts')
         ) {
             return { intent: 'institutional_query', toolCandidate: 'getAdminTimetableConflicts' };
+        }
+
+        // 10.9 Published / Active Department Timetable (e.g. "Show the CSE timetable", "CSE timetable")
+        if (
+            (/\b(?:timetable|schedule|time\s*table)\b/i.test(text) && /\b(?:cse|computer|it|civil|mech|electrical)\b/i.test(text) && !text.includes('proposal') && !text.includes('generate') && !text.includes('create') && !text.includes('conflict')) ||
+            text.includes('cse timetable') || text.includes('the cse timetable') || text.includes('published timetable')
+        ) {
+            let dept = 'Computer Science & Engineering';
+            if (/civil/i.test(text)) dept = 'Civil Engineering';
+            else if (/mech/i.test(text)) dept = 'Mechanical Engineering';
+            else if (/electr/i.test(text)) dept = 'Electrical Engineering';
+            else if (/it|information/i.test(text)) dept = 'Information Technology';
+
+            const semMatch = message.match(/(?:sem(?:ester)?\s*)(\d+)/i);
+            return {
+                intent: 'institutional_query',
+                toolCandidate: 'getDepartmentTimetable',
+                params: {
+                    department: dept,
+                    semester: semMatch ? parseInt(semMatch[1], 10) : undefined
+                }
+            };
         }
 
         // 11. Timetable Proposal Generation
@@ -777,13 +955,62 @@ const classifyIntent = (message = '', userContext = {}, sessionContext = {}) => 
             return { intent: 'institutional_query', toolCandidate: 'getAdminComplaintsAnalysis' };
         }
 
-        // 13. Document Verifications Overview
+        // 12.9 Document Requirement Creation (Admin) - e.g. "Add a document requirement"
         if (
-            text.includes('document verification') || text.includes('verification status') ||
-            text.includes('pending verifications') || text.includes('document requirements') ||
-            text.includes('unverified students') || text.includes('overdue documents')
+            /\b(?:add|create|new)\b.*\bdocument\s+requirement\b/i.test(text) ||
+            text.includes('add a document requirement') ||
+            text.includes('create document requirement')
+        ) {
+            const nameMatch = message.match(/(?:named?|title|requirement)\s*[:=]?\s*["']?([^,\n\r"']+)["']?/i);
+            return {
+                intent: 'action_request',
+                toolCandidate: 'prepareAdminDocumentRequirement',
+                params: {
+                    name: nameMatch ? nameMatch[1].trim() : undefined
+                }
+            };
+        }
+
+        // 13. Document Verifications Overview (e.g. "How many pending document verifications?")
+        if (
+            /\b(?:pending|document)\s+(?:document\s+)?verifications?\b/i.test(text) ||
+            text.includes('document verification') ||
+            text.includes('verification status') ||
+            text.includes('pending verifications') ||
+            text.includes('document requirements') ||
+            text.includes('unverified students') ||
+            text.includes('overdue documents')
         ) {
             return { intent: 'institutional_query', toolCandidate: 'getAdminDocumentVerificationsOverview' };
+        }
+
+        // 13.5 Subject Master Creation & Query (Admin)
+        if (
+            /\b(?:create|add|new)\b.*\bsubject\b/i.test(text) && !/\b(?:show|list|view|get|enrolled)\b/i.test(text)
+        ) {
+            const nameMatch = message.match(/(?:named?|title|called)\s*[:=]?\s*["']?([^,\n\r"']+)["']?/i);
+            const codeMatch = message.match(/(?:code)\s*[:=]?\s*([a-zA-Z0-9]+)/i);
+            return {
+                intent: 'action_request',
+                toolCandidate: 'prepareAdminSubject',
+                params: {
+                    subjectName: nameMatch ? nameMatch[1].trim() : undefined,
+                    subjectCode: codeMatch ? codeMatch[1].trim() : undefined
+                }
+            };
+        }
+
+        if (
+            /\b(?:subjects?)\b/i.test(text) && /\b(?:cse|computer|b\.?tech|semester|dept|department)\b/i.test(text) &&
+            /\b(?:show|list|view|get|all)\b/i.test(text)
+        ) {
+            return {
+                intent: 'institutional_query',
+                toolCandidate: 'getAdminSubjectsQuery',
+                params: {
+                    department: 'Computer Science & Engineering'
+                }
+            };
         }
 
         // 14. Campus Locations Overview
@@ -2340,6 +2567,106 @@ const formatToolResponse = (toolName, data, userQuery) => {
             return md;
         }
 
+        case 'getStaffMembersByPosition': {
+            let md = `### 🛡️ Non-Teaching Staff: ${data.positionQueried} Records\n\n`;
+            md += `**FACT:** Total **${data.count}** registered staff member${data.count !== 1 ? 's' : ''} found in active database.\n\n`;
+            if (data.count === 0) {
+                md += `⚠️ No non-teaching staff with position **"${data.positionQueried}"** are currently registered in the database.\n`;
+            } else {
+                md += `| Staff ID | Name | Position | Department | Email |\n`;
+                md += `| :--- | :--- | :--- | :--- | :--- |\n`;
+                data.staff.forEach(s => {
+                    md += `| \`${s.staffId}\` | **${s.name}** | ${s.position} | ${s.department} | ${s.email} |\n`;
+                });
+            }
+            md += `\n**SOURCE:** UniHub Central Staff Directory.`;
+            return md;
+        }
+
+        case 'getFacultyByDepartment': {
+            let md = `### 👨‍🏫 Teaching Staff: ${data.department}\n\n`;
+            md += `**FACT:** Total **${data.count}** teaching faculty members registered in **${data.department}**.\n\n`;
+            if (data.count === 0) {
+                md += `⚠️ No faculty members found for department **${data.department}**.\n`;
+            } else {
+                md += `| Name | Designation | Email | Assigned Subjects | Divisions |\n`;
+                md += `| :--- | :--- | :--- | :--- | :--- |\n`;
+                data.faculty.forEach(f => {
+                    const subjs = f.subjects && f.subjects.length > 0 ? f.subjects.join(', ') : '*(None)*';
+                    const divs = f.divisions && f.divisions.length > 0 ? f.divisions.join(', ') : '*(None)*';
+                    md += `| **${f.name}** | ${f.designation} | \`${f.email}\` | ${subjs} | ${divs} |\n`;
+                });
+            }
+            md += `\n**SOURCE:** UniHub Faculty Directory & Department Allocations.`;
+            return md;
+        }
+
+        case 'getDepartmentTimetable': {
+            if (!data.found) {
+                return `### 🗓️ Department Timetable\n\n⚠️ ${data.message || 'No timetable records found.'}`;
+            }
+            const pubBadge = data.isPublished ? '🟢 Published & Active' : `🟡 Status: ${data.status?.toUpperCase()}`;
+            let md = `### 🗓️ Timetable: ${data.department} (Semester ${data.semester})\n\n`;
+            md += `**FACT:** Program: **${data.program} ${data.course}** · Academic Year: \`${data.academicYear}\` · **${pubBadge}**\n\n`;
+            if (data.schedule && data.schedule.length > 0) {
+                data.schedule.forEach(div => {
+                    md += `#### Division: **${div.division}**\n`;
+                    (div.days || []).forEach(d => {
+                        if (d.slots && d.slots.length > 0) {
+                            md += `**${d.day}:**\n`;
+                            d.slots.forEach(s => {
+                                const labTag = s.isLab ? ' 🧪 *(Lab)*' : '';
+                                md += `- Slot ${s.slotNumber}: **${s.subject}**${labTag} · *${s.facultyName}* · \`${s.roomName}\`\n`;
+                            });
+                        }
+                    });
+                    md += `\n`;
+                });
+            } else {
+                md += `⚠️ No active schedule slots have been generated or published for this department yet.\n`;
+            }
+            md += `**SOURCE:** UniHub Master Timetable System.`;
+            return md;
+        }
+
+        case 'getCampusBuildingInfo': {
+            if (!data.found) {
+                return `### 🏢 Campus Building Directory\n\n⚠️ ${data.message || 'Building not found.'}`;
+            }
+            const b = data.building;
+            let md = `### 🏢 Campus Facilities: ${b.name} (${b.code})\n\n`;
+            md += `**FACT:** Building Name: **${b.name}** (Code: \`${b.code}\`)\n`;
+            md += `- **Number of Floors:** **${b.numberOfFloors}**\n`;
+            md += `- **Location Area:** ${b.locationArea}\n`;
+            md += `- **Operational Status:** ${b.status}\n`;
+            if (b.description) md += `- **Description:** ${b.description}\n`;
+            if (data.floors && data.floors.length > 0) {
+                md += `\n**REGISTERED FLOORS (${data.floors.length}):**\n`;
+                data.floors.forEach(f => {
+                    md += `- Floor ${f.floorNumber}: **${f.floorName}**${f.description ? ` — ${f.description}` : ''}\n`;
+                });
+            }
+            md += `\n**SOURCE:** UniHub Campus Infrastructure & Facilities Registry.`;
+            return md;
+        }
+
+        case 'getAdminSubjectsQuery': {
+            let md = `### 📚 Subject Master Registry\n\n`;
+            md += `**FACT:** Found **${data.count}** registered subjects.\n\n`;
+            if (data.count === 0) {
+                md += `⚠️ No matching subjects found in the Subject Master.\n`;
+            } else {
+                md += `| Code | Subject Name | Dept | Sem | Credits | Type |\n`;
+                md += `| :--- | :--- | :--- | :--- | :--- | :--- |\n`;
+                data.subjects.slice(0, 15).forEach(s => {
+                    const type = s.isLab ? 'Lab' : s.isTheory ? 'Theory' : 'Practical';
+                    md += `| \`${s.subjectCode}\` | **${s.subjectName}** | ${s.department} | Sem ${s.semester} | ${s.credits} | ${type} |\n`;
+                });
+            }
+            md += `\n**SOURCE:** UniHub Academic Subject Master.`;
+            return md;
+        }
+
         case 'getAdminNonTeachingStaffDistribution': {
             let md = `### 🛠️ Non-Teaching Staff Operations & Position Distribution\n\n`;
             md += `**FACT:** Total Operational Staff: **${data.totalStaff}**\n\n`;
@@ -2849,6 +3176,77 @@ const formatToolResponse = (toolName, data, userQuery) => {
             return md;
         }
 
+        case 'executeHostelLeave': {
+            const l = data.leave || {};
+            let md = `### 🏠 Hostel Leave Request Confirmed\n\n`;
+            md += `✅ **${data.message || 'Hostel leave application submitted successfully.'}**\n\n`;
+            md += `- **Leave ID:** \`${l.id || 'N/A'}\`\n`;
+            md += `- **Leave Type:** \`${l.leaveType || 'General'}\`\n`;
+            md += `- **Duration:** ${l.startDate ? new Date(l.startDate).toLocaleDateString('en-GB') : 'N/A'} to ${l.endDate ? new Date(l.endDate).toLocaleDateString('en-GB') : 'N/A'}\n`;
+            md += `- **Reason:** *${l.reason || 'N/A'}*\n`;
+            md += `- **Current Status:** \`${l.status || 'PENDING'}\`\n\n`;
+            md += `*Notification has been dispatched to hostel administrative staff.*`;
+            return md;
+        }
+
+        case 'executeComplaint': {
+            const c = data.complaint || {};
+            let md = `### 📋 Ticket / Grievance Lodged Successfully\n\n`;
+            md += `✅ **${data.message || 'Complaint lodged successfully.'}**\n\n`;
+            md += `- **Ticket ID:** \`${c.id || 'N/A'}\`\n`;
+            md += `- **Title:** **${c.title || 'Grievance'}**\n`;
+            md += `- **Category:** \`${c.category || 'General'}\` · Priority: \`${c.priority || 'Medium'}\`\n`;
+            md += `- **Status:** \`${c.status || 'Pending'}\`\n\n`;
+            md += `*Assigned university authorities have been alerted.*`;
+            return md;
+        }
+
+        case 'executeLibraryReservation': {
+            const r = data.reservation || {};
+            let md = `### 📚 Library Book Reservation Confirmed\n\n`;
+            md += `✅ **${data.message || 'Book reserved successfully.'}**\n\n`;
+            md += `- **Book Title:** **${r.bookTitle || 'Library Book'}**\n`;
+            if (r.bookAuthor) md += `- **Author:** ${r.bookAuthor}\n`;
+            md += `- **Pickup Deadline:** **${r.pickupDeadline ? new Date(r.pickupDeadline).toLocaleDateString('en-GB') : 'Within 48 hours'}**\n`;
+            md += `- **Reservation Status:** \`${r.status || 'Active'}\`\n\n`;
+            md += `*Please present your student ID at the circulation desk before the pickup deadline.*`;
+            return md;
+        }
+
+        case 'executeFinanceFeeDeadline': {
+            const d = data.deadline || {};
+            let md = `### 💳 Finance Fee Deadline Configured\n\n`;
+            md += `✅ **${data.message || 'Fee deadline configured successfully.'}**\n\n`;
+            md += `- **Academic Cycle:** \`${d.academicYear || 'Current Cycle'}\`\n`;
+            md += `- **Due Date:** **${d.dueDate ? new Date(d.dueDate).toLocaleDateString('en-GB') : 'N/A'}**\n`;
+            md += `- **Late Fee Amount:** ₹${(d.lateFeeAmount || 0).toLocaleString('en-IN')}\n`;
+            if (d.applicableFeeTypes) md += `- **Applicable Fees:** \`${d.applicableFeeTypes.join(', ')}\`\n`;
+            return md;
+        }
+
+        case 'executeAdminCalendarFeeDeadlineWithNotifications': {
+            const cal = data.calendarEvent || {};
+            const fee = data.feeDeadline || {};
+            let md = `### 🏛️ Executive Academic Calendar & Fee Deadline Synchronized\n\n`;
+            md += `✅ **${data.message || 'Institutional fee deadline and calendar entry created.'}**\n\n`;
+            md += `- **Calendar Event:** **${cal.title || 'Fee Deadline'}** (\`${cal.category || 'ACADEMIC'}\`)\n`;
+            md += `- **Due Date:** **${cal.startDate ? new Date(cal.startDate).toLocaleDateString('en-GB') : (fee.dueDate ? new Date(fee.dueDate).toLocaleDateString('en-GB') : 'N/A')}**\n`;
+            md += `- **Academic Cycle:** \`${fee.academicYear || 'Current Year'}\` · Late Fee: ₹${(fee.lateFeeAmount || 0).toLocaleString('en-IN')}\n`;
+            md += `- **Notifications Broadcasted:** **${data.notificationsSent || 0} student alerts dispatched**\n`;
+            return md;
+        }
+
+        case 'executeAdminRejectLocationContribution': {
+            const loc = data.location || {};
+            let md = `### 📍 Location Contribution Decision Recorded\n\n`;
+            md += `✅ **${data.message || 'Location contribution rejected.'}**\n\n`;
+            md += `- **Location ID:** \`${loc.id || 'N/A'}\`\n`;
+            md += `- **Name:** **${loc.name || 'Campus POI'}**\n`;
+            md += `- **Status:** \`${loc.verificationStatus || 'REJECTED'}\`\n`;
+            md += `- **Reason:** *${loc.rejectedReason || 'Does not meet campus verification criteria'}*\n`;
+            return md;
+        }
+
         default:
             return JSON.stringify(data, null, 2);
     }
@@ -3108,8 +3506,35 @@ const processAiMessage = async (req) => {
                 } else {
                     if (toolResult.requiresConfirmation) {
                         preparedAction = toolResult;
+                        returnPendingAction = {
+                            tool: toolCandidate,
+                            actionType: toolResult.actionType,
+                            params: toolResult.summary,
+                            summary: toolResult.summary,
+                            readyToExecute: true,
+                            isComplete: true
+                        };
+                        updateUserSession(userContext.userId, returnPendingAction);
                         responseText = `**Action Prepared:** ${toolResult.confirmationMessage}\n\nPlease review the details in the confirmation widget below and click **Confirm & Submit** to execute this operation.`;
+                    } else if (toolResult.isComplete === false) {
+                        returnPendingAction = {
+                            tool: toolCandidate,
+                            params: params || {},
+                            missingFields: toolResult.missingFields || [],
+                            readyToExecute: false,
+                            isComplete: false
+                        };
+                        updateUserSession(userContext.userId, returnPendingAction);
+                        if (toolResult.error) {
+                            responseText = `⚠️ **${toolResult.error}**`;
+                        } else {
+                            responseText = toolResult.promptMessage || 'Please provide the missing details to complete this request.';
+                        }
                     } else {
+                        if (toolCandidate.startsWith('execute')) {
+                            clearUserSession(userContext.userId);
+                            returnPendingAction = null;
+                        }
                         responseText = formatToolResponse(toolCandidate, toolResult, message);
                     }
 
@@ -3236,6 +3661,8 @@ const executeConfirmedAction = async (req) => {
     if (actionType === 'REJECT_LOCATION_CONTRIBUTION') executionTool = 'executeAdminRejectLocationContribution';
     if (actionType === 'SEND_FEE_REMINDERS') executionTool = 'executeFinanceFeeReminders';
     if (actionType === 'PUBLISH_SECURITY_ALERT') executionTool = 'executeSecurityAlert';
+    if (actionType === 'CREATE_DOCUMENT_REQUIREMENT') executionTool = 'executeAdminDocumentRequirement';
+    if (actionType === 'CREATE_SUBJECT') executionTool = 'executeAdminSubject';
 
     if (!executionTool) {
         throw new Error(`Unrecognized action type: ${actionType}`);

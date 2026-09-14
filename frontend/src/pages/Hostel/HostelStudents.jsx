@@ -1,210 +1,280 @@
-import { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import axios from 'axios';
 import {
-    FaSync, FaUsers, FaSearch, FaEnvelope, FaUserGraduate, FaIdCard,
-    FaBed, FaEye, FaExclamationTriangle
+    FaSearch, FaEye, FaUsers, FaDoorOpen, FaBed, FaSignInAlt, FaSignOutAlt
 } from 'react-icons/fa';
-
-const API = 'http://localhost:5001';
-
-const STATUS_COLORS = {
-    CheckedIn: 'bg-green-100 text-green-700',
-    Allocated: 'bg-blue-100 text-blue-700',
-    Out: 'bg-red-100 text-red-700',
-    '': 'bg-gray-100 text-gray-600',
-};
+import {
+    HOSTEL_API,
+    HostelPageHeader,
+    HostelSummaryStrip,
+    HostelStatusPill,
+    HostelEmptyState,
+    HostelLoadingState,
+    HostelErrorState,
+    useAuthConfig,
+    inputCls,
+    selectCls,
+    btnPrimary,
+    btnActionEye
+} from './HostelShared';
+import ResidentStudentProfileModal from './ResidentStudentProfileModal';
 
 const HostelStudents = () => {
-    const [data, setData] = useState({ students: [], scope: null });
+    const [data, setData] = useState({ students: [], scope: null, total: 0 });
     const [loading, setLoading] = useState(true);
+    const [refreshing, setRefreshing] = useState(false);
     const [error, setError] = useState(null);
-    const [unauthorized, setUnauthorized] = useState(false);
     const [search, setSearch] = useState('');
-    const [status, setStatus] = useState('All');
+    const [statusFilter, setStatusFilter] = useState('All');
+    const [floorFilter, setFloorFilter] = useState('All');
+    const [selectedStudentId, setSelectedStudentId] = useState(null);
 
-    const navigate = useNavigate();
-    const token = localStorage.getItem('token');
-    const config = { headers: { Authorization: `Bearer ${token}` } };
+    const config = useAuthConfig();
 
-    const fetchStudents = useCallback(async () => {
-        setLoading(true);
+    const fetchStudents = useCallback(async (isManualRefresh = false) => {
+        if (isManualRefresh) setRefreshing(true);
+        else setLoading(true);
         setError(null);
-        setUnauthorized(false);
+
         try {
             const params = {};
             if (search.trim()) params.search = search.trim();
-            if (status !== 'All') params.status = status;
-            const res = await axios.get(`${API}/api/hostel/students`, { ...config, params });
+            if (statusFilter !== 'All') params.status = statusFilter;
+            if (floorFilter !== 'All') params.floor = floorFilter;
+
+            const res = await axios.get(`${HOSTEL_API}/students`, { ...config, params });
             setData(res.data);
         } catch (e) {
             if (e.response?.status === 403) {
-                setUnauthorized(true);
-                setError('You are not authorized to view hostel students.');
+                setError('Access denied: You are not authorized to view hostel students.');
             } else {
-                setError(e.response?.data?.message || 'Failed to load hostel students.');
+                setError(e.response?.data?.message || 'Failed to load resident students.');
             }
         } finally {
             setLoading(false);
+            setRefreshing(false);
         }
-    }, [search, status]);
+    }, [search, statusFilter, floorFilter]);
 
     useEffect(() => {
         fetchStudents();
     }, [fetchStudents]);
 
-    const statusBadge = (st) => (
-        <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${STATUS_COLORS[st] || STATUS_COLORS['']}`}>
-            {st || 'Not Set'}
-        </span>
-    );
+    // Unique floor numbers available in scope
+    const availableFloors = Array.from(
+        new Set((data.students || []).map(s => s.floorNumber).filter(Boolean))
+    ).sort((a, b) => a - b);
 
-    const scopeLabel = () => {
-        const s = data.scope;
-        if (!s || !s.hostels || s.hostels.length === 0) return 'Resident students of your assigned floors.';
-        const names = s.hostels.map(h => h.name).join(', ');
-        return `Assigned floors across ${names} (read-only).`;
-    };
+    const checkedInCount = (data.students || []).filter(s => s.hostelStatus === 'CheckedIn').length;
+    const allocatedCount = (data.students || []).filter(s => s.hostelStatus === 'Allocated' || !s.hostelStatus).length;
+    const outCount = (data.students || []).filter(s => s.hostelStatus === 'Out').length;
+
+    const summaryItems = [
+        {
+            label: 'Residents',
+            value: data.total ?? (data.students?.length || 0),
+            sub: 'enrolled',
+            icon: <FaUsers />,
+            helper: 'Assigned scope',
+            helperClass: 'text-blue-600'
+        },
+        {
+            label: 'Floors',
+            value: data.scope?.floorCount ?? availableFloors.length ?? '—',
+            sub: 'assigned',
+            icon: <FaDoorOpen />,
+            helper: 'Active floors',
+            helperClass: 'text-gray-500'
+        },
+        {
+            label: 'Present',
+            value: checkedInCount,
+            sub: 'in hostel',
+            icon: <FaSignInAlt />,
+            helper: 'Checked In',
+            helperClass: 'text-emerald-600'
+        },
+        {
+            label: 'Allocated',
+            value: allocatedCount,
+            sub: 'beds',
+            icon: <FaBed />,
+            helper: 'Assigned beds',
+            helperClass: 'text-blue-600'
+        },
+        {
+            label: 'Out',
+            value: outCount,
+            sub: 'signed out',
+            icon: <FaSignOutAlt />,
+            helper: 'Temporarily out',
+            helperClass: 'text-rose-600'
+        },
+        {
+            label: 'Hostels',
+            value: data.scope?.hostelCount ?? 1,
+            sub: 'building',
+            helper: 'Campus Boys/Girls',
+            helperClass: 'text-gray-500'
+        }
+    ];
 
     return (
-        <div className="space-y-6">
-            <div className="bg-gradient-to-r from-blue-700 via-indigo-700 to-indigo-900 rounded-3xl p-8 text-white shadow-xl">
-                <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-                    <div>
-                        <span className="text-xs font-black uppercase tracking-widest text-blue-200">Hostel Warden</span>
-                        <h1 className="text-3xl font-black tracking-tight mt-1">Hostel Students</h1>
-                        <p className="text-blue-100 text-sm mt-1">{scopeLabel()}</p>
+        <div className="space-y-4">
+            {/* Compact ERP Header */}
+            <HostelPageHeader
+                title="Hostel Students"
+                subtitle="Resident students assigned to your authorized floors."
+                section="Hostel Management"
+                onRefresh={() => fetchStudents(true)}
+                refreshing={refreshing}
+            />
+
+            {/* Compact Summary Strip */}
+            <HostelSummaryStrip items={summaryItems} />
+
+            {/* Compact Filter Toolbar */}
+            <div className="bg-white p-3 rounded-lg border border-gray-200 shadow-2xs">
+                <form
+                    onSubmit={(e) => { e.preventDefault(); fetchStudents(); }}
+                    className="flex flex-col sm:flex-row items-center gap-2"
+                >
+                    <div className="relative flex-1 w-full">
+                        <FaSearch className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400 text-xs" />
+                        <input
+                            type="text"
+                            placeholder="Search name, enrollment, room, department..."
+                            value={search}
+                            onChange={(e) => setSearch(e.target.value)}
+                            className={`${inputCls} pl-8`}
+                        />
                     </div>
-                    <button onClick={fetchStudents} className="flex items-center gap-2 px-5 py-3 bg-white/10 hover:bg-white/20 backdrop-blur-md border border-white/20 rounded-2xl text-sm font-bold transition-all">
-                        <FaSync className={loading ? 'animate-spin' : ''} /> Refresh
-                    </button>
-                </div>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mt-6 pt-6 border-t border-white/10">
-                    <div className="bg-white/10 backdrop-blur-md rounded-2xl p-4">
-                        <p className="text-xs font-bold text-blue-200 uppercase tracking-wider">Residents</p>
-                        <p className="text-2xl font-black mt-1">{data.total ?? 0}</p>
+
+                    <div className="flex items-center gap-2 w-full sm:w-auto">
+                        <select
+                            value={statusFilter}
+                            onChange={(e) => setStatusFilter(e.target.value)}
+                            className={`${selectCls} sm:w-36`}
+                        >
+                            <option value="All">All Statuses</option>
+                            <option value="CheckedIn">Checked In</option>
+                            <option value="Allocated">Allocated</option>
+                            <option value="Out">Out</option>
+                        </select>
+
+                        {availableFloors.length > 0 && (
+                            <select
+                                value={floorFilter}
+                                onChange={(e) => setFloorFilter(e.target.value)}
+                                className={`${selectCls} sm:w-32`}
+                            >
+                                <option value="All">All Floors</option>
+                                {availableFloors.map(f => (
+                                    <option key={f} value={f}>Floor {f}</option>
+                                ))}
+                            </select>
+                        )}
+
+                        <button type="submit" className={btnPrimary}>
+                            Search
+                        </button>
                     </div>
-                    <div className="bg-white/10 backdrop-blur-md rounded-2xl p-4">
-                        <p className="text-xs font-bold text-blue-200 uppercase tracking-wider">Floors Assigned</p>
-                        <p className="text-2xl font-black mt-1">{data.scope?.floorCount ?? '-'}</p>
-                    </div>
-                    <div className="bg-white/10 backdrop-blur-md rounded-2xl p-4">
-                        <p className="text-xs font-bold text-blue-200 uppercase tracking-wider">Hostels</p>
-                        <p className="text-2xl font-black mt-1">{data.scope?.hostelCount ?? '-'}</p>
-                    </div>
-                </div>
+                </form>
             </div>
 
-            {unauthorized ? (
-                <div className="bg-red-50 border border-red-200 rounded-2xl p-12 text-center">
-                    <FaExclamationTriangle className="mx-auto text-4xl text-red-400 mb-3" />
-                    <h3 className="text-xl font-bold text-red-800">Access Forbidden</h3>
-                    <p className="text-sm text-red-600 mt-1">You are not authorized to view hostel students (403).</p>
+            {/* Residents Table Panel */}
+            <div className="bg-white rounded-lg border border-gray-200 overflow-hidden shadow-2xs">
+                <div className="px-4 py-2.5 border-b border-gray-200 bg-gray-50/70 flex items-center justify-between">
+                    <div>
+                        <h2 className="text-xs font-bold text-gray-800 uppercase tracking-wide">
+                            Resident Students ({data.total ?? data.students?.length ?? 0})
+                        </h2>
+                        <p className="text-[11px] text-gray-500">
+                            Students actively allocated to your authorized floors
+                        </p>
+                    </div>
                 </div>
-            ) : (
-                <>
-                    <div className="bg-white rounded-2xl p-6 shadow-sm border border-gray-100 space-y-4">
-                        <form onSubmit={(e) => { e.preventDefault(); fetchStudents(); }} className="flex flex-col md:flex-row gap-3">
-                            <div className="relative flex-1">
-                                <FaSearch className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400" />
-                                <input
-                                    type="text"
-                                    placeholder="Search by name, enrollment, room, or department..."
-                                    value={search}
-                                    onChange={(e) => setSearch(e.target.value)}
-                                    className="w-full pl-11 pr-4 py-3 bg-gray-50 border border-gray-200 rounded-xl text-sm font-medium focus:bg-white focus:border-blue-500 focus:ring-2 focus:ring-blue-100 transition-all"
-                                />
-                            </div>
-                            <div>
-                                <select value={status} onChange={(e) => setStatus(e.target.value)} className="w-full md:w-auto px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl text-sm font-semibold text-gray-700">
-                                    <option value="All">All Statuses</option>
-                                    <option value="CheckedIn">Checked In</option>
-                                    <option value="Allocated">Allocated</option>
-                                    <option value="Out">Out</option>
-                                </select>
-                            </div>
-                            <button type="submit" className="px-6 py-3 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-sm font-bold transition-all shadow-md shadow-blue-500/20">
-                                Search
-                            </button>
-                        </form>
-                    </div>
 
-                    <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
-                        <div className="p-5 border-b border-gray-100 flex items-center justify-between">
-                            <div>
-                                <h2 className="text-base font-black text-gray-900">Resident Students ({data.total ?? 0})</h2>
-                                <p className="text-xs text-gray-500 font-medium">Students with an active allocation in your assigned floors.</p>
-                            </div>
-                        </div>
-
-                        {loading ? (
-                            <div className="p-16 flex flex-col items-center justify-center text-gray-400">
-                                <div className="w-10 h-10 border-4 border-blue-500 border-t-transparent rounded-full animate-spin mb-4" />
-                                <p className="text-sm font-bold">Loading Hostel Students...</p>
-                            </div>
-                        ) : error ? (
-                            <div className="p-16 text-center text-gray-400">
-                                <FaExclamationTriangle className="mx-auto text-4xl mb-3 text-red-300" />
-                                <p className="text-base font-bold text-red-600">{error}</p>
-                            </div>
-                        ) : data.students.length === 0 ? (
-                            <div className="p-16 text-center text-gray-400">
-                                <FaUsers className="mx-auto text-4xl mb-3 text-gray-300" />
-                                <p className="text-base font-bold text-gray-700">No Hostel Students Found</p>
-                                <p className="text-xs text-gray-400 mt-1">Allocated residents will appear here.</p>
-                            </div>
-                        ) : (
-                            <div className="overflow-x-auto">
-                                <table className="w-full text-left text-xs border-collapse">
-                                    <thead>
-                                        <tr className="bg-gray-50/80 text-gray-500 font-black uppercase tracking-wider text-[10px] border-b border-gray-100">
-                                            <th className="py-3.5 px-4">Student</th>
-                                            <th className="py-3.5 px-4">Enrollment</th>
-                                            <th className="py-3.5 px-4">Course / Dept</th>
-                                            <th className="py-3.5 px-4">Floor</th>
-                                            <th className="py-3.5 px-4">Room / Bed</th>
-                                            <th className="py-3.5 px-4">Status</th>
-                                            <th className="py-3.5 px-4 text-center">Actions</th>
-                                        </tr>
-                                    </thead>
-                                    <tbody className="divide-y divide-gray-100 font-medium text-gray-700">
-                                        {data.students.map((s) => (
-                                            <tr key={s._id} className="hover:bg-blue-50/50 transition-colors">
-                                                <td className="py-3.5 px-4">
-                                                    <div className="flex items-center gap-2">
-                                                        <span className="w-8 h-8 rounded-lg bg-blue-100 text-blue-700 flex items-center justify-center font-black">{s.name.charAt(0)}</span>
-                                                        <div>
-                                                            <div className="font-bold text-gray-900">{s.name}</div>
-                                                            <div className="text-[10px] text-gray-400 flex items-center gap-1"><FaEnvelope /> {s.email}</div>
-                                                        </div>
-                                                    </div>
-                                                </td>
-                                                <td className="py-3.5 px-4 font-mono font-bold text-blue-600">{s.enrollmentNo}</td>
-                                                <td className="py-3.5 px-4">
-                                                    <div className="font-bold text-gray-800">{s.course} · Y{s.year}</div>
-                                                    <div className="text-[10px] text-gray-400">{s.department}</div>
-                                                </td>
-                                                <td className="py-3.5 px-4 font-bold text-gray-700">{s.floorNumber}</td>
-                                                <td className="py-3.5 px-4"><FaBed className="inline text-blue-500 mr-1" />{s.roomNumber} · Bed {s.bedNumber}</td>
-                                                <td className="py-3.5 px-4">{statusBadge(s.hostelStatus)}</td>
-                                                <td className="py-3.5 px-4 text-center">
-                                                    <button 
-                                                        onClick={() => navigate(`/staff/hostel-students/${s._id}`)} 
-                                                        className="p-2 bg-blue-50 text-blue-600 hover:bg-blue-600 hover:text-white rounded-lg transition-all inline-flex items-center justify-center"
-                                                        title="View student details"
-                                                        aria-label="View student details"
-                                                    >
-                                                        <FaEye size={13} />
-                                                    </button>
-                                                </td>
-                                            </tr>
-                                        ))}
-                                    </tbody>
-                                </table>
-                            </div>
-                        )}
+                {loading ? (
+                    <HostelLoadingState message="Loading resident students..." />
+                ) : error ? (
+                    <HostelErrorState message={error} onRetry={() => fetchStudents(true)} />
+                ) : !data.students || data.students.length === 0 ? (
+                    <HostelEmptyState
+                        title="No resident students found"
+                        message="No students match the current filter or are allocated to your assigned floors."
+                    />
+                ) : (
+                    <div className="overflow-x-auto">
+                        <table className="w-full text-left text-xs border-collapse">
+                            <thead>
+                                <tr className="bg-gray-50/70 text-gray-600 font-semibold border-b border-gray-200">
+                                    <th className="py-2.5 px-3">Student</th>
+                                    <th className="py-2.5 px-3">Enrollment</th>
+                                    <th className="py-2.5 px-3">Course / Dept</th>
+                                    <th className="py-2.5 px-3">Floor</th>
+                                    <th className="py-2.5 px-3">Room / Bed</th>
+                                    <th className="py-2.5 px-3">Status</th>
+                                    <th className="py-2.5 px-3 text-center w-16">Action</th>
+                                </tr>
+                            </thead>
+                            <tbody className="divide-y divide-gray-100">
+                                {data.students.map((s) => (
+                                    <tr key={s._id} className="hover:bg-gray-50/80 transition-colors">
+                                        <td className="py-2 px-3">
+                                            <div className="font-semibold text-gray-900">{s.name}</div>
+                                            <div className="text-[11px] text-gray-500 font-normal truncate max-w-xs">{s.email}</div>
+                                        </td>
+                                        <td className="py-2 px-3 font-mono font-bold text-blue-700">
+                                            {s.enrollmentNo || '—'}
+                                        </td>
+                                        <td className="py-2 px-3">
+                                            <div className="font-medium text-gray-800">
+                                                {s.course || 'Degree'} {s.year ? `· Y${s.year}` : ''}
+                                            </div>
+                                            <div className="text-[11px] text-gray-500 font-normal truncate max-w-[180px]">
+                                                {s.department || '—'}
+                                            </div>
+                                        </td>
+                                        <td className="py-2 px-3 font-semibold text-gray-700">
+                                            Floor {s.floorNumber || '—'}
+                                        </td>
+                                        <td className="py-2 px-3 font-medium text-gray-800">
+                                            <span className="font-semibold">Room {s.roomNumber || '—'}</span>
+                                            <span className="text-gray-400 mx-1">·</span>
+                                            <span className="text-gray-600">Bed {s.bedNumber || '—'}</span>
+                                        </td>
+                                        <td className="py-2 px-3">
+                                            <HostelStatusPill status={s.hostelStatus} />
+                                        </td>
+                                        <td className="py-2 px-3 text-center">
+                                            <button
+                                                onClick={(e) => {
+                                                    e.stopPropagation();
+                                                    setSelectedStudentId(s._id);
+                                                }}
+                                                className={btnActionEye}
+                                                title="View student profile"
+                                                aria-label="View student profile"
+                                            >
+                                                <FaEye size={13} />
+                                            </button>
+                                        </td>
+                                    </tr>
+                                ))}
+                            </tbody>
+                        </table>
                     </div>
-                </>
+                )}
+            </div>
+
+            {/* Resident Student Profile Modal */}
+            {selectedStudentId && (
+                <ResidentStudentProfileModal
+                    studentId={selectedStudentId}
+                    onClose={() => setSelectedStudentId(null)}
+                />
             )}
         </div>
     );

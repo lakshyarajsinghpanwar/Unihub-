@@ -26,10 +26,7 @@ const STAFF_POSITION_CATEGORIES = {
 };
 
 // Build the Mongo conditions that match the position-less role-broadcast
-// categories a given staff circle is allowed to receive. Categories map to the
-// module that produced a notification (`source`, hostel-only exposure, transport
-// route targeting) or 'general' for unsourced core academic/administrative
-// broadcasts (calendar, exams, results, registrar, finance reminders).
+// categories a given staff circle is allowed to receive.
 const staffCategoryCondition = (allowed) => {
     const or = allowed.map(cat => {
         if (cat === 'general') {
@@ -50,52 +47,15 @@ const staffCategoryCondition = (allowed) => {
     return { $or: or };
 };
 
-// @desc    Create a new notification
-// @route   POST /api/notifications
-// @access  Private/Admin
-const createNotification = async (req, res) => {
-    const { title, message, targetRole, targetDivision, targetPosition, targetDepartment, targetUser } = req.body;
-
-    if (!title || !message || !targetRole) {
-        res.status(400);
-        throw new Error('Please provide title, message, and target role');
-    }
-
-    const notification = await Notification.create({
-        title,
-        message,
-        targetRole,
-        targetDivision,
-        targetPosition,
-        targetDepartment,
-        targetUser,
-        createdBy: req.user._id
-    });
-
-    res.status(201).json(notification);
-};
-
-// @desc    Get notifications for the authenticated user
-// @route   GET /api/notifications/:role
-// @access  Private
-// Filtering is derived from the authenticated user's identity (req.user) —
-// the :role path param is ignored for authorization. A notification is
-// visible only when at least one of its intended recipient scopes matches the
-// logged-in user:
-//   - individual (targetUser)
-//   - global announcement (targetRole 'all')
-//   - role-wide broadcast (targetRole matches + no position/dept/division
-//     restriction) OR
-//   - scoped broadcast where position/department/division all match
-const getNotificationsByRole = async (req, res) => {
-    const user = req.user;
-
+// Build the visibility query for the authenticated user.
+// Returns notifications the user is allowed to see (same logic as getNotificationsByRole).
+const buildVisibilityQuery = async (user) => {
     const ors = [];
 
     // 1. Individual notifications
     ors.push({ targetUser: user._id });
 
-    // 2. Global university announcements — visible to staff only if truly global or matching staff category
+    // 2. Global university announcements
     const staffPolicy = user.role === 'staff' && user.staffPosition
         ? STAFF_POSITION_CATEGORIES[user.staffPosition]
         : null;
@@ -115,15 +75,8 @@ const getNotificationsByRole = async (req, res) => {
     }
 
     // 3. Role/broadcast notifications scoped by position, department and division.
-    //    Staff positions are position-scoped: a position-less role-wide broadcast
-    //    (e.g. a transport announcement, a placement broadcast) is only delivered
-    //    to a staff circle if that circle owns the module the notification came
-    //    from. Assignments explicitly targeting the user's exact position (or
-    //    faculty position) are always delivered.
     const scopeClauses = [{
         $or: [
-            // Position-less role-wide broadcasts, category-restricted for
-            // module-scoped staff circles.
             ...(staffPolicy
                 ? [{ targetPosition: { $exists: false }, ...staffCategoryCondition(staffPolicy) }]
                 : [{ targetPosition: { $exists: false } }]),
@@ -132,8 +85,6 @@ const getNotificationsByRole = async (req, res) => {
         ]
     }];
     const userDept = user.department || user.staffDepartment || user.adminDepartment;
-    // Department scoping is honoured for students and faculty (staff positions
-    // are institutional and are isolated purely by staffPosition).
     if (user.role === 'student' || user.role === 'faculty') {
         if (userDept) {
             scopeClauses.push({
@@ -143,7 +94,6 @@ const getNotificationsByRole = async (req, res) => {
                 ]
             });
         } else {
-            // User belongs to no department: only department-less broadcasts apply.
             scopeClauses.push({ targetDepartment: { $exists: false } });
         }
     }
@@ -155,12 +105,10 @@ const getNotificationsByRole = async (req, res) => {
             ]
         });
     } else if (user.role === 'student') {
-        // Division-less students never receive division-targeted broadcasts.
         scopeClauses.push({ targetDivision: { $exists: false } });
     }
 
-    // Transport route targeting: a broadcast restricted to a specific route is
-    // only visible to users who hold an approved/active registration on it.
+    // Transport route targeting
     const formers = await TransportRegistration.find({
         user: user._id,
         status: { $in: ['Approved', 'Active'] }
@@ -184,7 +132,7 @@ const getNotificationsByRole = async (req, res) => {
 
     let query = { $or: ors };
 
-    // Hostel-only announcements are delivered only to hostelites housed on the target floor
+    // Hostel-only announcements
     if (user.role === 'student') {
         const allocation = await HostelAllocation.findOne({ student: user._id, isActive: true }).lean();
         if (allocation) {
@@ -194,12 +142,213 @@ const getNotificationsByRole = async (req, res) => {
         }
     }
 
-    // Exclude notifications dismissed by the current user
+    // Exclude dismissed notifications
     query.dismissedBy = { $ne: user._id };
 
-    const notifications = await Notification.find(query).sort({ createdAt: -1 }).populate('createdBy', 'name email');
+    return query;
+};
 
-    res.json(notifications);
+// @desc    Create a new notification
+// @route   POST /api/notifications
+// @access  Private/Admin or Faculty
+const createNotification = async (req, res) => {
+    const { 
+        title, message, targetRole, targetDivision, targetPosition, 
+        targetDepartment, targetUser, source, actionUrl, actionLabel, 
+        targetType, targetId 
+    } = req.body;
+
+    if (!title || !message || !targetRole) {
+        res.status(400);
+        throw new Error('Please provide title, message, and target role');
+    }
+
+    const notification = await Notification.create({
+        title,
+        message,
+        targetRole,
+        targetDivision,
+        targetPosition,
+        targetDepartment,
+        targetUser,
+        source: source || 'general',
+        actionUrl,
+        actionLabel,
+        targetType,
+        targetId,
+        createdBy: req.user._id
+    });
+
+    const io = req.app.get('io');
+    if (io) {
+        io.emit('new_notification', notification);
+    }
+
+    res.status(201).json(notification);
+};
+
+// @desc    Get notifications for the authenticated user (with isRead computed)
+// @route   GET /api/notifications/:role
+// @access  Private
+const getNotificationsByRole = async (req, res) => {
+    const user = req.user;
+    const query = await buildVisibilityQuery(user);
+
+    const notifications = await Notification.find(query)
+        .sort({ createdAt: -1 })
+        .populate('createdBy', 'name email');
+
+    // Attach per-user isRead computed field
+    const userId = String(user._id);
+    const result = notifications.map(n => {
+        const obj = n.toObject();
+        obj.isRead = n.readBy ? n.readBy.some(id => String(id) === userId) : false;
+        return obj;
+    });
+
+    res.json(result);
+};
+
+// @desc    Get unread notification count for the authenticated user
+// @route   GET /api/notifications/unread-count
+// @access  Private
+const getUnreadCount = async (req, res) => {
+    const user = req.user;
+    const query = await buildVisibilityQuery(user);
+
+    // Add filter: not read by this user
+    const unreadQuery = {
+        ...query,
+        readBy: { $ne: user._id }
+    };
+
+    const count = await Notification.countDocuments(unreadQuery);
+    res.json({ count });
+};
+
+// @desc    Mark a notification as read for the authenticated user
+// @route   PUT /api/notifications/:id/read
+// @access  Private
+const markAsRead = async (req, res) => {
+    const notification = await Notification.findById(req.params.id);
+
+    if (!notification) {
+        return res.status(404).json({ message: 'Notification not found' });
+    }
+
+    // Security: ensure the notification is actually visible to this user
+    const query = await buildVisibilityQuery(req.user);
+    const isVisible = await Notification.findOne({ _id: req.params.id, ...query });
+    if (!isVisible) {
+        return res.status(403).json({ message: 'Not authorized to modify this notification' });
+    }
+
+    const userId = req.user._id;
+    if (!notification.readBy.some(id => String(id) === String(userId))) {
+        notification.readBy.push(userId);
+        await notification.save();
+    }
+
+    res.json({ message: 'Notification marked as read', isRead: true });
+};
+
+// @desc    Mark a notification as unread for the authenticated user
+// @route   PUT /api/notifications/:id/unread
+// @access  Private
+const markAsUnread = async (req, res) => {
+    const notification = await Notification.findById(req.params.id);
+
+    if (!notification) {
+        return res.status(404).json({ message: 'Notification not found' });
+    }
+
+    // Security: ensure the notification is actually visible to this user
+    const query = await buildVisibilityQuery(req.user);
+    const isVisible = await Notification.findOne({ _id: req.params.id, ...query });
+    if (!isVisible) {
+        return res.status(403).json({ message: 'Not authorized to modify this notification' });
+    }
+
+    const userId = String(req.user._id);
+    notification.readBy = notification.readBy.filter(id => String(id) !== userId);
+    await notification.save();
+
+    res.json({ message: 'Notification marked as unread', isRead: false });
+};
+
+// @desc    Mark all visible notifications as read for the authenticated user
+// @route   PUT /api/notifications/mark-all-read
+// @access  Private
+const markAllAsRead = async (req, res) => {
+    const user = req.user;
+    const query = await buildVisibilityQuery(user);
+
+    // Find all visible, unread notifications for this user
+    const unreadQuery = {
+        ...query,
+        readBy: { $ne: user._id }
+    };
+
+    const result = await Notification.updateMany(
+        unreadQuery,
+        { $addToSet: { readBy: user._id } }
+    );
+
+    res.json({
+        message: `Marked ${result.modifiedCount} notification(s) as read`,
+        modifiedCount: result.modifiedCount
+    });
+};
+
+// @desc    Dismiss a notification for the authenticated user (hide it — per-user soft delete)
+// @route   PUT /api/notifications/:id/dismiss
+// @access  Private
+const dismissNotification = async (req, res) => {
+    try {
+        const notification = await Notification.findById(req.params.id);
+
+        if (!notification) {
+            return res.status(404).json({ message: 'Notification not found' });
+        }
+
+        // Add user to dismissedBy array if not already there
+        if (!notification.dismissedBy.includes(req.user._id)) {
+            notification.dismissedBy.push(req.user._id);
+            await notification.save();
+        }
+
+        res.json({ message: 'Notification dismissed' });
+    } catch (error) {
+        res.status(500).json({ message: error.message });
+    }
+};
+
+// @desc    Dismiss all visible notifications for the authenticated user
+// @route   PUT /api/notifications/dismiss-all
+// @access  Private
+const dismissAllNotifications = async (req, res) => {
+    try {
+        const user = req.user;
+        const query = await buildVisibilityQuery(user);
+
+        // Only update notifications not already dismissed by this user
+        const notDismissedQuery = {
+            ...query,
+            dismissedBy: { $ne: user._id }
+        };
+
+        const result = await Notification.updateMany(
+            notDismissedQuery,
+            { $addToSet: { dismissedBy: user._id } }
+        );
+
+        res.json({
+            message: `Dismissed ${result.modifiedCount} notification(s)`,
+            modifiedCount: result.modifiedCount
+        });
+    } catch (error) {
+        res.status(500).json({ message: error.message });
+    }
 };
 
 // @desc    Get all notifications (admin only)
@@ -213,7 +362,7 @@ const getAllNotifications = async (req, res) => {
     res.json(notifications);
 };
 
-// @desc    Delete a notification
+// @desc    Delete a notification (hard delete — admin only)
 // @route   DELETE /api/notifications/:id
 // @access  Private/Admin
 const deleteNotification = async (req, res) => {
@@ -242,29 +391,6 @@ const getSentNotifications = async (req, res) => {
     }
 };
 
-// @desc    Dismiss a notification (hide for current user)
-// @route   PUT /api/notifications/:id/dismiss
-// @access  Private
-const dismissNotification = async (req, res) => {
-    try {
-        const notification = await Notification.findById(req.params.id);
-
-        if (!notification) {
-            return res.status(404).json({ message: 'Notification not found' });
-        }
-
-        // Add user to dismissedBy array if not already there
-        if (!notification.dismissedBy.includes(req.user._id)) {
-            notification.dismissedBy.push(req.user._id);
-            await notification.save();
-        }
-
-        res.json({ message: 'Notification dismissed' });
-    } catch (error) {
-        res.status(500).json({ message: error.message });
-    }
-};
-
 // @desc    Delete all global notifications/announcements (admin only)
 // @route   DELETE /api/notifications
 // @access  Private/Admin
@@ -280,9 +406,14 @@ const deleteAllNotifications = async (req, res) => {
 module.exports = {
     createNotification,
     getNotificationsByRole,
+    getUnreadCount,
+    markAsRead,
+    markAsUnread,
+    markAllAsRead,
+    dismissNotification,
+    dismissAllNotifications,
     getSentNotifications,
     getAllNotifications,
     deleteNotification,
-    dismissNotification,
     deleteAllNotifications
 };

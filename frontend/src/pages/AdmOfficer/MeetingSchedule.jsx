@@ -1,44 +1,67 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import axios from 'axios';
 import { toast } from 'react-toastify';
 import {
-    FaCalendarAlt, FaSync, FaPlus, FaEdit, FaTrash, FaTimes, FaVideo, FaMapMarkerAlt,
-    FaCheckCircle, FaBan, FaUsers
+    FaCalendarAlt, FaSync, FaPlus, FaEdit, FaTrash, FaEye, FaVideo,
+    FaMapMarkerAlt, FaCheckCircle, FaBan, FaUsers, FaSearch, FaClock,
+    FaBuilding, FaCheck, FaTimes, FaExternalLinkAlt, FaInfoCircle
 } from 'react-icons/fa';
+
+import AdminPageHeader from '../../components/Admin/AdminPageHeader';
+import AdminMetricCard from '../../components/Admin/AdminMetricCard';
+import AdminModal from '../../components/Admin/AdminModal';
 
 const API = 'http://localhost:5001';
 
 const STATUS_STYLES = {
-    Scheduled: 'bg-sky-50 text-sky-700 border-sky-200',
-    Completed: 'bg-emerald-50 text-emerald-700 border-emerald-200',
-    Cancelled: 'bg-rose-50 text-rose-700 border-rose-200',
-    Rescheduled: 'bg-amber-50 text-amber-700 border-amber-200'
+    Scheduled: 'bg-blue-50 text-blue-700 border-blue-200/80',
+    Completed: 'bg-emerald-50 text-emerald-700 border-emerald-200/80',
+    Cancelled: 'bg-rose-50 text-rose-700 border-rose-200/80',
+    Rescheduled: 'bg-amber-50 text-amber-700 border-amber-200/80'
 };
 
 const MeetingSchedule = () => {
     const [meetings, setMeetings] = useState([]);
     const [staffList, setStaffList] = useState([]);
     const [loading, setLoading] = useState(true);
-    const [status, setStatus] = useState('');
+
+    // Filters
+    const [searchQuery, setSearchQuery] = useState('');
+    const [statusFilter, setStatusFilter] = useState('');
+    const [periodFilter, setPeriodFilter] = useState('');
+
+    // Modals
     const [formOpen, setFormOpen] = useState(false);
     const [editing, setEditing] = useState(null);
-    const [form, setForm] = useState({
-        title: '', agenda: '', scheduledDate: '', startTime: '', endTime: '',
-        venue: '', meetingLink: '', attendees: []
-    });
-    const [minutesForm, setMinutesForm] = useState({ minutes: '', followUp: '' });
-    const [saving, setSaving] = useState(false);
+    const [viewing, setViewing] = useState(null);
     const [statusTarget, setStatusTarget] = useState(null);
 
-    const token = localStorage.getItem('token');
-    const config = { headers: { Authorization: `Bearer ${token}` } };
+    // Form states
+    const [form, setForm] = useState({
+        title: '',
+        agenda: '',
+        scheduledDate: '',
+        startTime: '',
+        endTime: '',
+        venue: '',
+        meetingLink: '',
+        attendees: []
+    });
+    const [attendeeSearch, setAttendeeSearch] = useState('');
+    const [minutesForm, setMinutesForm] = useState({ minutes: '', followUp: '' });
+    const [saving, setSaving] = useState(false);
+
+    const getAuthConfig = useCallback(() => {
+        const token = localStorage.getItem('token');
+        return { headers: { Authorization: `Bearer ${token}` } };
+    }, []);
 
     const fetchMeetings = useCallback(async () => {
         setLoading(true);
         try {
             const params = new URLSearchParams();
-            if (status) params.set('status', status);
-            const res = await axios.get(`${API}/api/admin-officer/meetings?${params.toString()}`, config);
+            if (statusFilter) params.set('status', statusFilter);
+            const res = await axios.get(`${API}/api/admin-officer/meetings?${params.toString()}`, getAuthConfig());
             setMeetings(Array.isArray(res.data) ? res.data : []);
         } catch (e) {
             toast.error(e.response?.data?.message || 'Failed to load meetings');
@@ -46,13 +69,15 @@ const MeetingSchedule = () => {
         } finally {
             setLoading(false);
         }
-    }, [status]);
+    }, [statusFilter, getAuthConfig]);
 
-    useEffect(() => { fetchMeetings(); }, [fetchMeetings]);
+    useEffect(() => {
+        fetchMeetings();
+    }, [fetchMeetings]);
 
     const loadStaffForForm = async () => {
         try {
-            const res = await axios.get(`${API}/api/admin-officer/staff`, config);
+            const res = await axios.get(`${API}/api/admin-officer/staff`, getAuthConfig());
             setStaffList(Array.isArray(res.data) ? res.data : []);
         } catch {
             setStaffList([]);
@@ -61,7 +86,17 @@ const MeetingSchedule = () => {
 
     const openCreate = async () => {
         setEditing(null);
-        setForm({ title: '', agenda: '', scheduledDate: '', startTime: '', endTime: '', venue: '', meetingLink: '', attendees: [] });
+        setForm({
+            title: '',
+            agenda: '',
+            scheduledDate: '',
+            startTime: '10:00',
+            endTime: '11:00',
+            venue: '',
+            meetingLink: '',
+            attendees: []
+        });
+        setAttendeeSearch('');
         await loadStaffForForm();
         setFormOpen(true);
     };
@@ -76,8 +111,9 @@ const MeetingSchedule = () => {
             endTime: m.endTime || '',
             venue: m.venue || '',
             meetingLink: m.meetingLink || '',
-            attendees: (m.attendees || []).map(a => a._id)
+            attendees: (m.attendees || []).map(a => a._id || a)
         });
+        setAttendeeSearch('');
         if (staffList.length === 0) await loadStaffForForm();
         setFormOpen(true);
     };
@@ -99,12 +135,17 @@ const MeetingSchedule = () => {
         }
         setSaving(true);
         try {
+            const payload = {
+                ...form,
+                scheduledDate: new Date(`${form.scheduledDate}T${form.startTime || '09:00'}`)
+            };
+
             if (editing) {
-                await axios.put(`${API}/api/admin-officer/meetings/${editing._id}`, { ...form, scheduledDate: new Date(`${form.scheduledDate}T${form.startTime || '09:00'}`) }, config);
+                await axios.put(`${API}/api/admin-officer/meetings/${editing._id}`, payload, getAuthConfig());
                 toast.success('Meeting updated');
             } else {
-                await axios.post(`${API}/api/admin-officer/meetings`, { ...form, scheduledDate: new Date(`${form.scheduledDate}T${form.startTime || '09:00'}`) }, config);
-                toast.success('Meeting scheduled');
+                await axios.post(`${API}/api/admin-officer/meetings`, payload, getAuthConfig());
+                toast.success('Meeting scheduled successfully');
             }
             setFormOpen(false);
             fetchMeetings();
@@ -116,12 +157,18 @@ const MeetingSchedule = () => {
     };
 
     const applyStatus = async (m, newStatus) => {
+        if (newStatus === 'Cancelled' && !window.confirm(`Cancel meeting "${m.title}"?`)) {
+            return;
+        }
         try {
-            await axios.patch(`${API}/api/admin-officer/meetings/${m._id}/status`, { status: newStatus }, config);
-            toast.success(`Meeting ${newStatus.toLowerCase()}`);
+            await axios.patch(`${API}/api/admin-officer/meetings/${m._id}/status`, { status: newStatus }, getAuthConfig());
+            toast.success(`Meeting marked as ${newStatus.toLowerCase()}`);
             fetchMeetings();
+            if (viewing && viewing._id === m._id) {
+                setViewing(prev => prev ? { ...prev, status: newStatus } : null);
+            }
         } catch (err) {
-            toast.error(err.response?.data?.message || 'Action failed');
+            toast.error(err.response?.data?.message || 'Status update failed');
         }
     };
 
@@ -134,8 +181,12 @@ const MeetingSchedule = () => {
         e.preventDefault();
         setSaving(true);
         try {
-            await axios.patch(`${API}/api/admin-officer/meetings/${statusTarget._id}/status`, { status: 'Completed', minutes: minutesForm.minutes, followUp: minutesForm.followUp }, config);
-            toast.success('Meeting marked as completed');
+            await axios.patch(`${API}/api/admin-officer/meetings/${statusTarget._id}/status`, {
+                status: 'Completed',
+                minutes: minutesForm.minutes,
+                followUp: minutesForm.followUp
+            }, getAuthConfig());
+            toast.success('Meeting recorded as completed');
             setStatusTarget(null);
             fetchMeetings();
         } catch (err) {
@@ -146,238 +197,749 @@ const MeetingSchedule = () => {
     };
 
     const remove = async (m) => {
-        if (!window.confirm(`Delete meeting "${m.title}"?`)) return;
+        if (!window.confirm(`Delete meeting "${m.title}"? This cannot be undone.`)) return;
         try {
-            await axios.delete(`${API}/api/admin-officer/meetings/${m._id}`, config);
+            await axios.delete(`${API}/api/admin-officer/meetings/${m._id}`, getAuthConfig());
             toast.success('Meeting deleted');
+            if (viewing && viewing._id === m._id) setViewing(null);
             fetchMeetings();
         } catch (err) {
             toast.error(err.response?.data?.message || 'Delete failed');
         }
     };
 
+    // Client-side search and period filters
+    const filteredMeetings = useMemo(() => {
+        const now = new Date();
+        const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+        const endOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999);
+
+        return meetings.filter(m => {
+            const mDate = new Date(m.scheduledDate);
+
+            if (periodFilter === 'upcoming') {
+                if (mDate < now && m.status !== 'Scheduled') return false;
+            } else if (periodFilter === 'past') {
+                if (mDate >= now) return false;
+            } else if (periodFilter === 'today') {
+                if (mDate < startOfToday || mDate > endOfToday) return false;
+            }
+
+            if (searchQuery.trim()) {
+                const q = searchQuery.toLowerCase();
+                const matchTitle = (m.title || '').toLowerCase().includes(q);
+                const matchVenue = (m.venue || '').toLowerCase().includes(q);
+                const matchAgenda = (m.agenda || '').toLowerCase().includes(q);
+                const matchAttendees = (m.attendees || []).some(a => (a.name || '').toLowerCase().includes(q));
+                if (!matchTitle && !matchVenue && !matchAgenda && !matchAttendees) return false;
+            }
+
+            return true;
+        });
+    }, [meetings, periodFilter, searchQuery]);
+
+    // KPI Metrics
+    const metrics = useMemo(() => {
+        const total = meetings.length;
+        const now = new Date();
+        const upcoming = meetings.filter(m => m.status === 'Scheduled' && new Date(m.scheduledDate) >= now).length;
+        const scheduled = meetings.filter(m => m.status === 'Scheduled').length;
+        const completed = meetings.filter(m => m.status === 'Completed').length;
+        return { total, upcoming, scheduled, completed };
+    }, [meetings]);
+
+    // Filter staff list in attendee modal
+    const filteredStaff = useMemo(() => {
+        if (!attendeeSearch.trim()) return staffList;
+        const q = attendeeSearch.toLowerCase();
+        return staffList.filter(s =>
+            (s.name || '').toLowerCase().includes(q) ||
+            (s.staffId || '').toLowerCase().includes(q) ||
+            (s.staffPosition || s.facultyPosition || '').toLowerCase().includes(q) ||
+            (s.staffDepartment || s.department || '').toLowerCase().includes(q)
+        );
+    }, [staffList, attendeeSearch]);
+
     return (
-        <div className="p-6 space-y-6">
-            <div className="bg-gradient-to-r from-cyan-600 via-teal-600 to-emerald-700 rounded-3xl p-8 text-white shadow-xl">
-                <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-                    <div>
-                        <span className="text-xs font-black uppercase tracking-widest text-cyan-200">Administrative Officer</span>
-                        <h1 className="text-3xl font-black tracking-tight mt-1">Meeting Schedule</h1>
-                        <p className="text-cyan-100 text-sm mt-1">Schedule staff meetings, set agendas, invite attendees, and record minutes.</p>
+        <div className="p-4 sm:p-6 space-y-6 max-w-7xl mx-auto bg-slate-50/50 min-h-screen">
+            {/* Standard ERP Header */}
+            <AdminPageHeader
+                category="ADMINISTRATIVE OFFICER"
+                title="Meeting Schedule"
+                description="Coordinate administrative council and committee meetings, notify staff attendees, and record minutes."
+                actions={
+                    <>
+                        <button
+                            type="button"
+                            onClick={fetchMeetings}
+                            disabled={loading}
+                            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors shadow-sm disabled:opacity-50"
+                        >
+                            <FaSync className={loading ? 'animate-spin' : ''} />
+                            <span>Refresh</span>
+                        </button>
+                        <button
+                            type="button"
+                            onClick={openCreate}
+                            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg shadow-sm transition-colors"
+                        >
+                            <FaPlus />
+                            <span>Schedule Meeting</span>
+                        </button>
+                    </>
+                }
+            />
+
+            {/* KPI Statistics Strip */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4">
+                <AdminMetricCard
+                    title="Total Meetings"
+                    value={metrics.total}
+                    subtitle="Recorded sessions"
+                    icon={FaCalendarAlt}
+                />
+                <AdminMetricCard
+                    title="Upcoming"
+                    value={metrics.upcoming}
+                    subtitle="Future scheduled dates"
+                    icon={FaClock}
+                    accentColor="text-blue-700"
+                />
+                <AdminMetricCard
+                    title="Scheduled"
+                    value={metrics.scheduled}
+                    subtitle="Active appointments"
+                    icon={FaUsers}
+                    accentColor="text-sky-700"
+                />
+                <AdminMetricCard
+                    title="Completed"
+                    value={metrics.completed}
+                    subtitle="With minutes filed"
+                    icon={FaCheckCircle}
+                    accentColor="text-emerald-700"
+                />
+            </div>
+
+            {/* Compact Filter Toolbar */}
+            <div className="bg-white p-3.5 rounded-xl border border-slate-200/80 shadow-sm flex flex-col sm:flex-row gap-3 items-stretch sm:items-center justify-between">
+                <div className="flex flex-1 flex-col sm:flex-row gap-2.5 items-center">
+                    <div className="relative w-full sm:w-64">
+                        <FaSearch className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-xs" />
+                        <input
+                            type="text"
+                            placeholder="Search meetings by title, venue..."
+                            value={searchQuery}
+                            onChange={(e) => setSearchQuery(e.target.value)}
+                            className="w-full pl-8 pr-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-blue-500 focus:bg-white text-slate-800 placeholder-slate-400"
+                        />
                     </div>
-                    <div className="flex gap-2">
-                        <button onClick={fetchMeetings} className="flex items-center gap-2 px-5 py-3 bg-white/10 hover:bg-white/20 border border-white/20 rounded-2xl text-sm font-bold transition-all">
-                            <FaSync className={loading ? 'animate-spin' : ''} /> Refresh
-                        </button>
-                        <button onClick={openCreate} className="flex items-center gap-2 px-5 py-3 bg-white text-teal-700 hover:bg-teal-50 rounded-2xl text-sm font-bold transition-all shadow">
-                            <FaPlus /> Schedule Meeting
-                        </button>
+
+                    <div className="flex flex-wrap gap-2 w-full sm:w-auto">
+                        <select
+                            value={statusFilter}
+                            onChange={(e) => setStatusFilter(e.target.value)}
+                            className="px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-700 font-medium focus:outline-none focus:ring-1 focus:ring-blue-500"
+                        >
+                            <option value="">All Status</option>
+                            <option value="Scheduled">Scheduled</option>
+                            <option value="Completed">Completed</option>
+                            <option value="Cancelled">Cancelled</option>
+                        </select>
+
+                        <select
+                            value={periodFilter}
+                            onChange={(e) => setPeriodFilter(e.target.value)}
+                            className="px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-700 font-medium focus:outline-none focus:ring-1 focus:ring-blue-500"
+                        >
+                            <option value="">All Periods</option>
+                            <option value="upcoming">Upcoming</option>
+                            <option value="today">Today</option>
+                            <option value="past">Past</option>
+                        </select>
                     </div>
                 </div>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mt-6 pt-6 border-t border-white/10">
-                    <Stat label="Total Meetings" value={meetings.length} />
-                    <Stat label="Upcoming" value={meetings.filter(m => m.status === 'Scheduled' && new Date(m.scheduledDate) >= new Date()).length} />
-                    <Stat label="Scheduled" value={meetings.filter(m => m.status === 'Scheduled').length} />
-                    <Stat label="Completed" value={meetings.filter(m => m.status === 'Completed').length} />
+
+                <div className="text-right text-[11px] text-slate-500 font-medium whitespace-nowrap self-end sm:self-center">
+                    Showing <span className="font-bold text-slate-800">{filteredMeetings.length}</span> of {meetings.length} meetings
                 </div>
             </div>
 
-            <div className="bg-white rounded-2xl p-4 shadow-sm border border-gray-100">
-                <select value={status} onChange={(e) => setStatus(e.target.value)} className="px-4 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs font-bold text-gray-700">
-                    <option value="">All Status</option>
-                    <option>Scheduled</option><option>Completed</option><option>Cancelled</option><option>Rescheduled</option>
-                </select>
+            {/* Primary Table View */}
+            <div className="bg-white border border-slate-200/80 rounded-xl shadow-sm overflow-hidden">
+                {loading ? (
+                    <div className="p-12 text-center text-slate-500">
+                        <div className="w-8 h-8 border-2 border-blue-600 border-t-transparent rounded-full animate-spin mx-auto mb-3" />
+                        <p className="text-xs font-semibold">Loading meeting schedules...</p>
+                    </div>
+                ) : filteredMeetings.length === 0 ? (
+                    <div className="p-12 text-center text-slate-500">
+                        <FaCalendarAlt className="mx-auto text-3xl text-slate-300 mb-2" />
+                        <p className="text-sm font-semibold text-slate-700">No meetings found</p>
+                        <p className="text-xs text-slate-400 mt-0.5">Adjust filter selections or schedule a new meeting session.</p>
+                    </div>
+                ) : (
+                    <div className="overflow-x-auto">
+                        <table className="w-full text-left text-xs border-collapse">
+                            <thead>
+                                <tr className="bg-slate-50/80 border-b border-slate-200/80 text-[11px] font-bold text-slate-500 uppercase tracking-wider">
+                                    <th className="py-3 px-4">Meeting</th>
+                                    <th className="py-3 px-3">Date & Time</th>
+                                    <th className="py-3 px-3">Venue</th>
+                                    <th className="py-3 px-3">Attendees</th>
+                                    <th className="py-3 px-3">Status</th>
+                                    <th className="py-3 px-4 text-right">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody className="divide-y divide-slate-100">
+                                {filteredMeetings.map(m => {
+                                    const dateObj = new Date(m.scheduledDate);
+                                    const dateStr = dateObj.toLocaleDateString('en-IN', {
+                                        day: '2-digit', month: 'short', year: 'numeric'
+                                    });
+                                    const timeStr = m.startTime
+                                        ? `${m.startTime}${m.endTime ? ` – ${m.endTime}` : ''}`
+                                        : 'Full day';
+
+                                    const isEditable = m.status === 'Scheduled';
+
+                                    return (
+                                        <tr key={m._id} className="hover:bg-slate-50/70 transition-colors">
+                                            {/* Meeting Title & Agenda snippet */}
+                                            <td className="py-3 px-4 max-w-xs sm:max-w-sm">
+                                                <div className="font-bold text-slate-800 text-sm leading-snug">
+                                                    {m.title}
+                                                </div>
+                                                {m.agenda && (
+                                                    <div className="text-[11px] text-slate-500 line-clamp-1 mt-0.5">
+                                                        {m.agenda}
+                                                    </div>
+                                                )}
+                                                {m.meetingLink && (
+                                                    <div className="mt-1">
+                                                        <a
+                                                            href={m.meetingLink}
+                                                            target="_blank"
+                                                            rel="noreferrer"
+                                                            className="inline-flex items-center gap-1 text-[11px] font-semibold text-blue-600 hover:underline"
+                                                        >
+                                                            <FaVideo className="text-[10px]" /> Join Video Call
+                                                        </a>
+                                                    </div>
+                                                )}
+                                            </td>
+
+                                            {/* Date & Time */}
+                                            <td className="py-3 px-3 whitespace-nowrap">
+                                                <div className="font-semibold text-slate-700">{dateStr}</div>
+                                                <div className="text-[11px] text-slate-400 font-normal">{timeStr}</div>
+                                            </td>
+
+                                            {/* Venue */}
+                                            <td className="py-3 px-3 whitespace-nowrap">
+                                                <div className="flex items-center gap-1 text-slate-700 font-medium">
+                                                    <FaMapMarkerAlt className="text-slate-400 text-[11px] shrink-0" />
+                                                    <span>{m.venue || 'TBD / Virtual'}</span>
+                                                </div>
+                                            </td>
+
+                                            {/* Attendees */}
+                                            <td className="py-3 px-3 whitespace-nowrap">
+                                                <div className="flex items-center gap-1.5">
+                                                    <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold bg-slate-100 text-slate-700 border border-slate-200">
+                                                        <FaUsers className="mr-1 text-[10px] text-slate-400" />
+                                                        {m.attendees?.length || 0} attendees
+                                                    </span>
+                                                </div>
+                                                {m.attendees?.length > 0 && (
+                                                    <div className="text-[10px] text-slate-400 mt-0.5 truncate max-w-[140px]">
+                                                        {m.attendees.map(a => a.name).filter(Boolean).slice(0, 2).join(', ')}
+                                                        {m.attendees.length > 2 ? ` +${m.attendees.length - 2}` : ''}
+                                                    </div>
+                                                )}
+                                            </td>
+
+                                            {/* Status */}
+                                            <td className="py-3 px-3 whitespace-nowrap">
+                                                <span className={`inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-bold border ${STATUS_STYLES[m.status] || STATUS_STYLES.Scheduled}`}>
+                                                    {m.status}
+                                                </span>
+                                            </td>
+
+                                            {/* Actions */}
+                                            <td className="py-3 px-4 whitespace-nowrap text-right">
+                                                <div className="inline-flex items-center gap-1">
+                                                    {/* View Details - Eye Icon Only */}
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => setViewing(m)}
+                                                        title="View meeting details"
+                                                        aria-label="View meeting details"
+                                                        className="p-1.5 text-slate-500 hover:text-blue-600 hover:bg-blue-50 rounded-md transition-colors"
+                                                    >
+                                                        <FaEye className="text-xs" />
+                                                    </button>
+
+                                                    {/* Complete Action (if Scheduled) */}
+                                                    {isEditable && (
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => openStatusModal(m)}
+                                                            title="Complete meeting & record minutes"
+                                                            aria-label="Complete meeting"
+                                                            className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 rounded-md transition-colors"
+                                                        >
+                                                            <FaCheckCircle className="text-[10px]" />
+                                                            <span>Complete</span>
+                                                        </button>
+                                                    )}
+
+                                                    {/* Cancel Action (if Scheduled) */}
+                                                    {isEditable && (
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => applyStatus(m, 'Cancelled')}
+                                                            title="Cancel meeting"
+                                                            aria-label="Cancel meeting"
+                                                            className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-md transition-colors"
+                                                        >
+                                                            <FaBan className="text-xs" />
+                                                        </button>
+                                                    )}
+
+                                                    {/* Edit (if Scheduled) */}
+                                                    {isEditable && (
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => openEdit(m)}
+                                                            title="Edit meeting"
+                                                            aria-label="Edit meeting"
+                                                            className="p-1.5 text-slate-500 hover:text-amber-600 hover:bg-amber-50 rounded-md transition-colors"
+                                                        >
+                                                            <FaEdit className="text-xs" />
+                                                        </button>
+                                                    )}
+
+                                                    {/* Delete */}
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => remove(m)}
+                                                        title="Delete meeting"
+                                                        aria-label="Delete meeting"
+                                                        className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-md transition-colors"
+                                                    >
+                                                        <FaTrash className="text-xs" />
+                                                    </button>
+                                                </div>
+                                            </td>
+                                        </tr>
+                                    );
+                                })}
+                            </tbody>
+                        </table>
+                    </div>
+                )}
             </div>
 
-            {loading ? (
-                <div className="flex justify-center items-center py-20">
-                    <div className="animate-spin rounded-full h-10 w-10 border-4 border-teal-600 border-t-transparent"></div>
-                </div>
-            ) : meetings.length === 0 ? (
-                <div className="bg-white rounded-3xl p-12 text-center border border-gray-100 shadow-sm">
-                    <div className="w-16 h-16 bg-teal-50 text-teal-600 rounded-full flex items-center justify-center mx-auto mb-4"><FaCalendarAlt size={28} /></div>
-                    <h3 className="text-lg font-black text-gray-800">No Meetings Scheduled</h3>
-                    <p className="text-gray-500 text-sm mt-1">Schedule a meeting to coordinate staff and committees.</p>
-                </div>
-            ) : (
-                <div className="space-y-4">
-                    {meetings.map(m => (
-                        <div key={m._id} className="bg-white rounded-2xl p-5 border border-gray-100 shadow-sm hover:shadow-md transition-all">
-                            <div className="flex flex-col md:flex-row md:items-start justify-between gap-4">
-                                <div className="flex items-start gap-4">
-                                    <div className="w-11 h-11 rounded-2xl bg-gradient-to-tr from-cyan-600 to-teal-500 text-white flex items-center justify-center shrink-0">
-                                        <FaCalendarAlt />
-                                    </div>
+            {/* Read-Only Details Modal */}
+            <AdminModal
+                isOpen={!!viewing}
+                onClose={() => setViewing(null)}
+                title={viewing?.title || 'Meeting Details'}
+                subtitle={`Status: ${viewing?.status || 'Scheduled'} • ${viewing?.venue || 'Venue TBD'}`}
+                icon={FaCalendarAlt}
+                maxWidth="max-w-2xl"
+                footer={
+                    <div className="flex items-center justify-between w-full">
+                        <div className="flex items-center gap-2">
+                            {viewing?.meetingLink && (
+                                <a
+                                    href={viewing.meetingLink}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg shadow-sm"
+                                >
+                                    <FaVideo className="text-xs" />
+                                    <span>Join Video Link</span>
+                                </a>
+                            )}
+                        </div>
+                        <div className="flex items-center gap-2">
+                            {viewing?.status === 'Scheduled' && (
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        const m = viewing;
+                                        setViewing(null);
+                                        openEdit(m);
+                                    }}
+                                    className="px-3 py-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 shadow-sm"
+                                >
+                                    Edit Session
+                                </button>
+                            )}
+                            <button
+                                type="button"
+                                onClick={() => setViewing(null)}
+                                className="px-3.5 py-1.5 text-xs font-semibold text-white bg-slate-800 hover:bg-slate-900 rounded-lg shadow-sm"
+                            >
+                                Close
+                            </button>
+                        </div>
+                    </div>
+                }
+            >
+                {viewing && (
+                    <div className="space-y-4">
+                        {/* Meta Grid */}
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 bg-slate-50 p-3 rounded-lg border border-slate-200/80 text-xs">
+                            <div>
+                                <div className="text-[10px] uppercase font-bold text-slate-400">Date</div>
+                                <div className="font-semibold text-slate-800 mt-0.5">
+                                    {new Date(viewing.scheduledDate).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}
+                                </div>
+                            </div>
+                            <div>
+                                <div className="text-[10px] uppercase font-bold text-slate-400">Time</div>
+                                <div className="font-semibold text-slate-800 mt-0.5">
+                                    {viewing.startTime ? `${viewing.startTime}${viewing.endTime ? ` – ${viewing.endTime}` : ''}` : 'Full Day'}
+                                </div>
+                            </div>
+                            <div>
+                                <div className="text-[10px] uppercase font-bold text-slate-400">Venue</div>
+                                <div className="font-semibold text-slate-800 mt-0.5">{viewing.venue || 'TBD'}</div>
+                            </div>
+                            <div>
+                                <div className="text-[10px] uppercase font-bold text-slate-400">Status</div>
+                                <div className="font-semibold text-slate-800 mt-0.5">{viewing.status}</div>
+                            </div>
+                            <div>
+                                <div className="text-[10px] uppercase font-bold text-slate-400">Organizer</div>
+                                <div className="font-semibold text-slate-800 mt-0.5">{viewing.createdByName || 'Administrative Officer'}</div>
+                            </div>
+                            <div>
+                                <div className="text-[10px] uppercase font-bold text-slate-400">Attendees Count</div>
+                                <div className="font-semibold text-slate-800 mt-0.5">{viewing.attendees?.length || 0} staff members</div>
+                            </div>
+                            <div>
+                                <div className="text-[10px] uppercase font-bold text-slate-400">Created On</div>
+                                <div className="font-semibold text-slate-800 mt-0.5">
+                                    {new Date(viewing.createdAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}
+                                </div>
+                            </div>
+                            <div>
+                                <div className="text-[10px] uppercase font-bold text-slate-400">Video Link</div>
+                                <div className="font-semibold text-slate-800 mt-0.5 truncate">
+                                    {viewing.meetingLink ? 'Configured' : 'None'}
+                                </div>
+                            </div>
+                        </div>
+
+                        {/* Agenda */}
+                        {viewing.agenda && (
+                            <div>
+                                <label className="text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1.5 block">Meeting Agenda</label>
+                                <div className="bg-white p-3.5 rounded-lg border border-slate-200 text-xs text-slate-800 whitespace-pre-wrap leading-relaxed shadow-sm">
+                                    {viewing.agenda}
+                                </div>
+                            </div>
+                        )}
+
+                        {/* Attendees Roster */}
+                        <div>
+                            <div className="flex items-center justify-between mb-1.5">
+                                <label className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                                    Invited Attendees ({viewing.attendees?.length || 0})
+                                </label>
+                            </div>
+                            {(!viewing.attendees || viewing.attendees.length === 0) ? (
+                                <p className="text-xs text-slate-400 italic">No specific attendees linked to this meeting.</p>
+                            ) : (
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-40 overflow-y-auto bg-slate-50 p-2.5 rounded-lg border border-slate-200">
+                                    {viewing.attendees.map(a => (
+                                        <div key={a._id || a} className="flex items-center justify-between bg-white px-2.5 py-1.5 rounded-md border border-slate-100 text-xs">
+                                            <div className="font-semibold text-slate-800">{a.name || 'Staff Member'}</div>
+                                            <div className="text-[10px] text-slate-500 font-medium">
+                                                {a.staffPosition || a.facultyPosition || (a.staffId ? `ID: ${a.staffId}` : '')}
+                                            </div>
+                                        </div>
+                                    ))}
+                                </div>
+                            )}
+                        </div>
+
+                        {/* Minutes & Follow-up if completed */}
+                        {viewing.status === 'Completed' && (viewing.minutes || viewing.followUp) && (
+                            <div className="bg-emerald-50/60 border border-emerald-200/80 rounded-lg p-3 space-y-2 text-xs">
+                                {viewing.minutes && (
                                     <div>
-                                        <div className="flex flex-wrap items-center gap-2">
-                                            <h3 className="font-black text-gray-900">{m.title}</h3>
-                                            <span className={`px-2.5 py-1 rounded-full text-[10px] font-black border ${STATUS_STYLES[m.status] || STATUS_STYLES.Scheduled}`}>{m.status}</span>
-                                        </div>
-                                        <p className="text-xs font-semibold text-gray-400 mt-1">
-                                            {new Date(m.scheduledDate).toLocaleString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}
-                                            {m.startTime ? ` • ${m.startTime}` : ''}{m.endTime ? `—${m.endTime}` : ''}
-                                        </p>
-                                        {m.agenda && <p className="text-sm text-gray-700 mt-2 leading-relaxed line-clamp-2">{m.agenda}</p>}
-                                        <div className="flex flex-wrap gap-4 mt-3 text-xs font-medium text-gray-500">
-                                            {m.venue && <span className="flex items-center gap-1.5"><FaMapMarkerAlt className="text-teal-600" /> {m.venue}</span>}
-                                            {m.meetingLink && <a href={m.meetingLink} target="_blank" rel="noreferrer" className="flex items-center gap-1.5 text-teal-700 font-bold hover:underline"><FaVideo /> Join Link</a>}
-                                            <span className="flex items-center gap-1.5"><FaUsers className="text-teal-600" /> {m.attendees?.length || 0} attendees</span>
-                                        </div>
-                                        {m.attendees?.length > 0 && (
-                                            <div className="flex flex-wrap gap-1.5 mt-2">
-                                                {m.attendees.slice(0, 6).map(a => (
-                                                    <span key={a._id} className="px-2 py-0.5 bg-gray-100 rounded-full text-[10px] font-bold text-gray-600">{a.name}</span>
-                                                ))}
-                                                {m.attendees.length > 6 && <span className="px-2 py-0.5 bg-gray-100 rounded-full text-[10px] font-bold text-gray-500">+{m.attendees.length - 6} more</span>}
-                                            </div>
-                                        )}
-                                        {m.status === 'Completed' && (m.minutes || m.followUp) && (
-                                            <div className="mt-3 bg-emerald-50 border border-emerald-100 rounded-xl p-3 text-xs">
-                                                {m.minutes && <p className="font-semibold text-emerald-900"><span className="font-black">Minutes:</span> {m.minutes}</p>}
-                                                {m.followUp && <p className="font-semibold text-emerald-900 mt-1"><span className="font-black">Follow-up:</span> {m.followUp}</p>}
-                                            </div>
-                                        )}
+                                        <span className="font-bold text-emerald-900 block mb-0.5">Meeting Minutes:</span>
+                                        <p className="text-emerald-800 whitespace-pre-wrap leading-relaxed">{viewing.minutes}</p>
                                     </div>
-                                </div>
-                                <div className="flex items-center gap-2 md:flex-col md:items-end shrink-0">
-                                    {m.status === 'Scheduled' && (
-                                        <>
-                                            <button onClick={() => applyStatus(m, 'Cancelled')} className="flex items-center gap-1.5 px-3 py-2 bg-gray-100 hover:bg-rose-50 text-gray-600 hover:text-rose-700 rounded-xl text-xs font-black transition-all">
-                                                <FaBan size={11} /> Cancel
-                                            </button>
-                                            <button onClick={() => openStatusModal(m)} className="flex items-center gap-1.5 px-3 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-black transition-all">
-                                                <FaCheckCircle size={11} /> Complete
-                                            </button>
-                                        </>
-                                    )}
-                                    <div className="flex gap-2">
-                                        <button onClick={() => openEdit(m)} className="p-2 bg-gray-50 hover:bg-teal-50 text-gray-600 hover:text-teal-700 rounded-lg transition-all"><FaEdit size={12} /></button>
-                                        <button onClick={() => remove(m)} className="p-2 bg-gray-50 hover:bg-rose-50 text-gray-500 hover:text-rose-600 rounded-lg transition-all"><FaTrash size={12} /></button>
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
-                    ))}
-                </div>
-            )}
-
-            {formOpen && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-gray-900/60 backdrop-blur-sm">
-                    <div className="bg-white w-full max-w-2xl rounded-3xl shadow-2xl overflow-hidden max-h-[90vh] flex flex-col">
-                        <div className="p-6 bg-gradient-to-r from-cyan-600 to-teal-700 text-white flex justify-between items-center shrink-0">
-                            <div className="flex items-center gap-3">
-                                <div className="p-2.5 bg-white/10 rounded-2xl"><FaCalendarAlt className="text-xl" /></div>
-                                <div>
-                                    <h3 className="text-lg font-black">{editing ? 'Edit Meeting' : 'Schedule Meeting'}</h3>
-                                    <p className="text-xs text-cyan-100">Invite attendees and set agenda details</p>
-                                </div>
-                            </div>
-                            <button onClick={() => setFormOpen(false)} className="p-2 text-white/80 hover:text-white hover:bg-white/10 rounded-xl"><FaTimes size={16} /></button>
-                        </div>
-                        <form onSubmit={submit} className="p-6 overflow-y-auto space-y-4">
-                            <div>
-                                <label className="block text-xs font-bold uppercase text-gray-500 mb-1">Meeting Title *</label>
-                                <input type="text" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} className="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm font-medium focus:border-teal-400 outline-none" placeholder="e.g. Monthly Administrative Council Meeting" />
-                            </div>
-                            <div>
-                                <label className="block text-xs font-bold uppercase text-gray-500 mb-1">Agenda</label>
-                                <textarea value={form.agenda} onChange={(e) => setForm({ ...form, agenda: e.target.value })} rows={3} className="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm font-medium focus:border-teal-400 outline-none" placeholder="Points to be discussed..." />
-                            </div>
-                            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                                <div>
-                                    <label className="block text-xs font-bold uppercase text-gray-500 mb-1">Date *</label>
-                                    <input type="date" value={form.scheduledDate} onChange={(e) => setForm({ ...form, scheduledDate: e.target.value })} className="w-full px-3 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm font-medium focus:border-teal-400 outline-none" />
-                                </div>
-                                <div>
-                                    <label className="block text-xs font-bold uppercase text-gray-500 mb-1">Start</label>
-                                    <input type="time" value={form.startTime} onChange={(e) => setForm({ ...form, startTime: e.target.value })} className="w-full px-3 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm font-medium focus:border-teal-400 outline-none" />
-                                </div>
-                                <div>
-                                    <label className="block text-xs font-bold uppercase text-gray-500 mb-1">End</label>
-                                    <input type="time" value={form.endTime} onChange={(e) => setForm({ ...form, endTime: e.target.value })} className="w-full px-3 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm font-medium focus:border-teal-400 outline-none" />
-                                </div>
-                                <div>
-                                    <label className="block text-xs font-bold uppercase text-gray-500 mb-1">Venue</label>
-                                    <input type="text" value={form.venue} onChange={(e) => setForm({ ...form, venue: e.target.value })} className="w-full px-3 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm font-medium focus:border-teal-400 outline-none" placeholder="e.g. Council Room" />
-                                </div>
-                            </div>
-                            <div>
-                                <label className="block text-xs font-bold uppercase text-gray-500 mb-1">Video Meeting Link (optional)</label>
-                                <input type="url" value={form.meetingLink} onChange={(e) => setForm({ ...form, meetingLink: e.target.value })} className="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm font-medium focus:border-teal-400 outline-none" placeholder="https://meet.example.com/..." />
-                            </div>
-                            <div>
-                                <label className="block text-xs font-bold uppercase text-gray-500 mb-2">Attendees</label>
-                                {staffList.length === 0 ? (
-                                    <p className="text-xs text-gray-400">No staff records available.</p>
-                                ) : (
-                                    <div className="grid grid-cols-1 sm:grid-cols-2 max-h-48 overflow-y-auto gap-1.5 bg-gray-50 border border-gray-100 rounded-2xl p-3">
-                                        {staffList.map(s => (
-                                            <label key={s._id} className="flex items-center gap-2.5 px-2.5 py-1.5 rounded-xl cursor-pointer hover:bg-white transition-all">
-                                                <input
-                                                    type="checkbox"
-                                                    checked={form.attendees.includes(s._id)}
-                                                    onChange={() => toggleAttendee(s._id)}
-                                                    className="accent-teal-600"
-                                                />
-                                                <span className="text-xs font-bold text-gray-700">{s.name}</span>
-                                                <span className="ml-auto text-[10px] font-semibold text-gray-400">{s.staffPosition || s.facultyPosition}</span>
-                                            </label>
-                                        ))}
+                                )}
+                                {viewing.followUp && (
+                                    <div className="pt-2 border-t border-emerald-100">
+                                        <span className="font-bold text-emerald-900 block mb-0.5">Follow-up Action Items:</span>
+                                        <p className="text-emerald-800 whitespace-pre-wrap leading-relaxed">{viewing.followUp}</p>
                                     </div>
                                 )}
                             </div>
-                            <div className="flex justify-end gap-3 pt-4 border-t border-gray-100">
-                                <button type="button" onClick={() => setFormOpen(false)} className="px-5 py-2.5 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-xl text-xs font-bold">Cancel</button>
-                                <button type="submit" disabled={saving} className="px-6 py-2.5 bg-teal-600 hover:bg-teal-700 text-white rounded-xl text-xs font-black shadow-md">
-                                    {saving ? 'Saving...' : editing ? 'Save Changes' : 'Schedule Meeting'}
-                                </button>
-                            </div>
-                        </form>
+                        )}
                     </div>
-                </div>
-            )}
+                )}
+            </AdminModal>
 
-            {statusTarget && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-gray-900/60 backdrop-blur-sm">
-                    <div className="bg-white w-full max-w-lg rounded-3xl shadow-2xl overflow-hidden max-h-[90vh] flex flex-col">
-                        <div className="p-6 bg-gradient-to-r from-emerald-600 to-teal-700 text-white flex justify-between items-center shrink-0">
-                            <div className="flex items-center gap-3">
-                                <div className="p-2.5 bg-white/10 rounded-2xl"><FaCheckCircle className="text-xl" /></div>
-                                <div>
-                                    <h3 className="text-lg font-black">Complete Meeting</h3>
-                                    <p className="text-xs text-emerald-100">{statusTarget.title}</p>
-                                </div>
-                            </div>
-                            <button onClick={() => setStatusTarget(null)} className="p-2 text-white/80 hover:text-white hover:bg-white/10 rounded-xl"><FaTimes size={16} /></button>
-                        </div>
-                        <form onSubmit={submitStatus} className="p-6 space-y-4">
-                            <div>
-                                <label className="block text-xs font-bold uppercase text-gray-500 mb-1">Meeting Minutes</label>
-                                <textarea value={minutesForm.minutes} onChange={(e) => setMinutesForm({ ...minutesForm, minutes: e.target.value })} rows={4} className="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm font-medium focus:border-emerald-400 outline-none" placeholder="Summary of what was discussed and decided..." />
-                            </div>
-                            <div>
-                                <label className="block text-xs font-bold uppercase text-gray-500 mb-1">Follow-up Action</label>
-                                <textarea value={minutesForm.followUp} onChange={(e) => setMinutesForm({ ...minutesForm, followUp: e.target.value })} rows={2} className="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm font-medium focus:border-emerald-400 outline-none" placeholder="Assigned tasks / next steps..." />
-                            </div>
-                            <div className="flex justify-end gap-3 pt-4 border-t border-gray-100">
-                                <button type="button" onClick={() => setStatusTarget(null)} className="px-5 py-2.5 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-xl text-xs font-bold">Cancel</button>
-                                <button type="submit" disabled={saving} className="px-6 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-black shadow-md">
-                                    {saving ? 'Saving...' : 'Mark Completed'}
-                                </button>
-                            </div>
-                        </form>
+            {/* Schedule / Edit Modal */}
+            <AdminModal
+                isOpen={formOpen}
+                onClose={() => setFormOpen(false)}
+                title={editing ? 'Edit Meeting Details' : 'Schedule Staff Meeting'}
+                subtitle="Specify meeting timing, venue, agenda items, and invite staff attendees."
+                icon={FaCalendarAlt}
+                maxWidth="max-w-2xl"
+                footer={
+                    <div className="flex items-center justify-end gap-2 w-full">
+                        <button
+                            type="button"
+                            onClick={() => setFormOpen(false)}
+                            className="px-3.5 py-2 text-xs font-semibold text-slate-600 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors shadow-sm"
+                        >
+                            Cancel
+                        </button>
+                        <button
+                            type="button"
+                            onClick={submit}
+                            disabled={saving}
+                            className="px-4 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg shadow-sm transition-colors disabled:opacity-50"
+                        >
+                            {saving ? 'Saving...' : editing ? 'Save Changes' : 'Confirm & Schedule'}
+                        </button>
                     </div>
-                </div>
-            )}
+                }
+            >
+                <form onSubmit={submit} className="space-y-3.5">
+                    <div>
+                        <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+                            Meeting Title <span className="text-rose-500">*</span>
+                        </label>
+                        <input
+                            type="text"
+                            value={form.title}
+                            onChange={(e) => setForm({ ...form, title: e.target.value })}
+                            placeholder="e.g. Academic Council Quarterly Review"
+                            className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-blue-500 focus:bg-white text-slate-800"
+                        />
+                    </div>
+
+                    <div>
+                        <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+                            Agenda & Discussion Points
+                        </label>
+                        <textarea
+                            rows={3}
+                            value={form.agenda}
+                            onChange={(e) => setForm({ ...form, agenda: e.target.value })}
+                            placeholder="Key discussion topics, reports to review, or decisions required..."
+                            className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-blue-500 focus:bg-white text-slate-800"
+                        />
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                        <div className="sm:col-span-2">
+                            <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+                                Date <span className="text-rose-500">*</span>
+                            </label>
+                            <input
+                                type="date"
+                                value={form.scheduledDate}
+                                onChange={(e) => setForm({ ...form, scheduledDate: e.target.value })}
+                                className="w-full px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-800 focus:outline-none focus:ring-1 focus:ring-blue-500 focus:bg-white"
+                            />
+                        </div>
+
+                        <div>
+                            <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+                                Start Time
+                            </label>
+                            <input
+                                type="time"
+                                value={form.startTime}
+                                onChange={(e) => setForm({ ...form, startTime: e.target.value })}
+                                className="w-full px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-800 focus:outline-none focus:ring-1 focus:ring-blue-500 focus:bg-white"
+                            />
+                        </div>
+
+                        <div>
+                            <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+                                End Time
+                            </label>
+                            <input
+                                type="time"
+                                value={form.endTime}
+                                onChange={(e) => setForm({ ...form, endTime: e.target.value })}
+                                className="w-full px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-800 focus:outline-none focus:ring-1 focus:ring-blue-500 focus:bg-white"
+                            />
+                        </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                            <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+                                Venue / Conference Room
+                            </label>
+                            <input
+                                type="text"
+                                value={form.venue}
+                                onChange={(e) => setForm({ ...form, venue: e.target.value })}
+                                placeholder="e.g. Conference Room A, Administrative Block"
+                                className="w-full px-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-blue-500 focus:bg-white text-slate-800"
+                            />
+                        </div>
+
+                        <div>
+                            <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+                                Video Meeting Link (Optional)
+                            </label>
+                            <input
+                                type="url"
+                                value={form.meetingLink}
+                                onChange={(e) => setForm({ ...form, meetingLink: e.target.value })}
+                                placeholder="https://meet.google.com/..."
+                                className="w-full px-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-blue-500 focus:bg-white text-slate-800"
+                            />
+                        </div>
+                    </div>
+
+                    {/* Attendee Selector */}
+                    <div>
+                        <div className="flex items-center justify-between mb-1.5">
+                            <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                                Attendees ({form.attendees.length} selected)
+                            </label>
+                            {form.attendees.length > 0 && (
+                                <button
+                                    type="button"
+                                    onClick={() => setForm(prev => ({ ...prev, attendees: [] }))}
+                                    className="text-[11px] text-rose-600 hover:text-rose-800 font-medium"
+                                >
+                                    Clear all
+                                </button>
+                            )}
+                        </div>
+
+                        <div className="relative mb-2">
+                            <FaSearch className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-xs" />
+                            <input
+                                type="text"
+                                placeholder="Search staff by name, position, or ID..."
+                                value={attendeeSearch}
+                                onChange={(e) => setAttendeeSearch(e.target.value)}
+                                className="w-full pl-8 pr-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-blue-500 focus:bg-white text-slate-800"
+                            />
+                        </div>
+
+                        {staffList.length === 0 ? (
+                            <div className="p-3 text-center text-xs text-slate-400 bg-slate-50 rounded-lg border border-slate-200">
+                                Loading staff directory...
+                            </div>
+                        ) : (
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-44 overflow-y-auto bg-slate-50/80 p-2 rounded-lg border border-slate-200/80">
+                                {filteredStaff.map(s => {
+                                    const isSelected = form.attendees.includes(s._id);
+                                    const pos = s.staffPosition || s.facultyPosition || s.role;
+                                    const dept = s.staffDepartment || s.department;
+
+                                    return (
+                                        <label
+                                            key={s._id}
+                                            className={`flex items-center gap-2 px-2.5 py-1.5 rounded-md cursor-pointer text-xs transition-colors border ${
+                                                isSelected
+                                                    ? 'bg-blue-50/80 border-blue-200 text-blue-900'
+                                                    : 'bg-white border-slate-200/60 hover:border-slate-300 text-slate-800'
+                                            }`}
+                                        >
+                                            <input
+                                                type="checkbox"
+                                                checked={isSelected}
+                                                onChange={() => toggleAttendee(s._id)}
+                                                className="w-3.5 h-3.5 text-blue-600 rounded border-slate-300 focus:ring-blue-500"
+                                            />
+                                            <div className="min-w-0 flex-1">
+                                                <div className="font-semibold truncate">
+                                                    {s.name}
+                                                    {s.staffId ? <span className="text-[10px] text-slate-400 font-normal ml-1">({s.staffId})</span> : null}
+                                                </div>
+                                                <div className="text-[10px] text-slate-500 truncate">
+                                                    {pos} {dept ? `• ${dept}` : ''}
+                                                </div>
+                                            </div>
+                                        </label>
+                                    );
+                                })}
+                            </div>
+                        )}
+                    </div>
+                </form>
+            </AdminModal>
+
+            {/* Complete Meeting Modal */}
+            <AdminModal
+                isOpen={!!statusTarget}
+                onClose={() => setStatusTarget(null)}
+                title="Complete Meeting"
+                subtitle={statusTarget?.title || 'Record meeting proceedings'}
+                icon={FaCheckCircle}
+                maxWidth="max-w-lg"
+                footer={
+                    <div className="flex items-center justify-end gap-2 w-full">
+                        <button
+                            type="button"
+                            onClick={() => setStatusTarget(null)}
+                            className="px-3.5 py-2 text-xs font-semibold text-slate-600 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors shadow-sm"
+                        >
+                            Cancel
+                        </button>
+                        <button
+                            type="button"
+                            onClick={submitStatus}
+                            disabled={saving}
+                            className="px-4 py-2 text-xs font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg shadow-sm transition-colors disabled:opacity-50"
+                        >
+                            {saving ? 'Saving...' : 'Mark as Completed'}
+                        </button>
+                    </div>
+                }
+            >
+                <form onSubmit={submitStatus} className="space-y-3.5">
+                    <div>
+                        <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+                            Meeting Minutes
+                        </label>
+                        <textarea
+                            rows={4}
+                            value={minutesForm.minutes}
+                            onChange={(e) => setMinutesForm({ ...minutesForm, minutes: e.target.value })}
+                            placeholder="Summary of decisions, topics addressed, and agreed outcomes..."
+                            className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-emerald-500 focus:bg-white text-slate-800"
+                        />
+                    </div>
+
+                    <div>
+                        <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+                            Follow-Up Action Items & Assignments
+                        </label>
+                        <textarea
+                            rows={2}
+                            value={minutesForm.followUp}
+                            onChange={(e) => setMinutesForm({ ...minutesForm, followUp: e.target.value })}
+                            placeholder="Next steps, deadlines, and assigned staff leads..."
+                            className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-emerald-500 focus:bg-white text-slate-800"
+                        />
+                    </div>
+                </form>
+            </AdminModal>
         </div>
     );
 };
-
-const Stat = ({ label, value }) => (
-    <div className="bg-white/10 backdrop-blur-md rounded-2xl p-4">
-        <p className="text-xs font-bold uppercase tracking-wider text-cyan-100">{label}</p>
-        <p className="text-2xl font-black mt-0.5">{value}</p>
-    </div>
-);
 
 export default MeetingSchedule;

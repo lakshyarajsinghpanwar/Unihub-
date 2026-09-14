@@ -1,161 +1,258 @@
-import { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import axios from 'axios';
 import { toast } from 'react-toastify';
 import {
-    FaSync, FaBullhorn, FaTimes, FaPlus, FaTrash, FaExclamationTriangle, FaClock
+    FaPlus, FaTimes, FaBullhorn, FaTrash, FaInfoCircle
 } from 'react-icons/fa';
-
-const API = 'http://localhost:5001';
+import {
+    HOSTEL_API,
+    HostelPageHeader,
+    HostelEmptyState,
+    HostelLoadingState,
+    HostelErrorState,
+    useAuthConfig,
+    inputCls,
+    labelCls,
+    btnPrimary,
+    btnSecondary,
+    btnDanger,
+    modalBackdrop,
+    modalPanel
+} from './HostelShared';
 
 const HostelAnnouncements = () => {
     const [announcements, setAnnouncements] = useState([]);
     const [loading, setLoading] = useState(true);
+    const [refreshing, setRefreshing] = useState(false);
     const [error, setError] = useState(null);
-    const [unauthorized, setUnauthorized] = useState(false);
-    const [formOpen, setFormOpen] = useState(false);
-    const [form, setForm] = useState({ title: '', message: '' });
-    const [saving, setSaving] = useState(false);
 
-    const token = localStorage.getItem('token');
-    const config = { headers: { Authorization: `Bearer ${token}` } };
+    // Modal state
+    const [modalOpen, setModalOpen] = useState(false);
+    const [title, setTitle] = useState('');
+    const [message, setMessage] = useState('');
+    const [submitting, setSubmitting] = useState(false);
 
-    const fetchAnnouncements = useCallback(async () => {
-        setLoading(true);
+    const config = useAuthConfig();
+
+    const fetchAnnouncements = useCallback(async (isManual = false) => {
+        if (isManual) setRefreshing(true);
+        else setLoading(true);
         setError(null);
-        setUnauthorized(false);
+
         try {
-            const res = await axios.get(`${API}/api/hostel/announcements`, config);
+            const res = await axios.get(`${HOSTEL_API}/announcements`, config);
             setAnnouncements(res.data);
         } catch (e) {
-            if (e.response?.status === 403) { setUnauthorized(true); setError('Not authorized'); }
-            else setError(e.response?.data?.message || 'Failed to load announcements.');
+            setError(e.response?.data?.message || 'Failed to load announcements.');
         } finally {
             setLoading(false);
+            setRefreshing(false);
         }
     }, []);
 
-    useEffect(() => { fetchAnnouncements(); }, [fetchAnnouncements]);
+    useEffect(() => {
+        fetchAnnouncements();
+    }, [fetchAnnouncements]);
 
-    const submit = async (e) => {
+    const handleCreateAnnouncement = async (e) => {
         e.preventDefault();
-        setSaving(true);
+        const trimmedTitle = title.trim();
+        const trimmedMessage = message.trim();
+
+        if (!trimmedTitle || !trimmedMessage) {
+            toast.error('Title and message cannot be empty');
+            return;
+        }
+
+        setSubmitting(true);
         try {
-            await axios.post(`${API}/api/hostel/announcements`, form, config);
-            toast.success('Announcement published');
-            setFormOpen(false);
-            setForm({ title: '', message: '' });
-            fetchAnnouncements();
+            await axios.post(`${HOSTEL_API}/announcements`, {
+                title: trimmedTitle,
+                message: trimmedMessage
+            }, config);
+
+            toast.success('Announcement published to assigned floors');
+            setModalOpen(false);
+            setTitle('');
+            setMessage('');
+            fetchAnnouncements(false);
         } catch (err) {
             toast.error(err.response?.data?.message || 'Failed to publish announcement');
         } finally {
-            setSaving(false);
+            setSubmitting(false);
         }
     };
 
-    const remove = async (a) => {
-        if (!window.confirm('Delete this announcement?')) return;
+    const handleDelete = async (announcementId) => {
+        if (!window.confirm('Are you sure you want to delete this announcement?')) return;
         try {
-            await axios.delete(`${API}/api/hostel/announcements/${a._id}`, config);
-            toast.success('Announcement deleted');
-            fetchAnnouncements();
-        } catch (e) {
-            toast.error(e.response?.data?.message || 'Delete failed');
+            await axios.delete(`${HOSTEL_API}/announcements/${announcementId}`, config);
+            toast.success('Announcement removed');
+            fetchAnnouncements(false);
+        } catch (err) {
+            toast.error(err.response?.data?.message || 'Failed to delete announcement');
         }
     };
 
     return (
-        <div className="space-y-6">
-            <div className="bg-gradient-to-r from-blue-700 via-indigo-700 to-indigo-900 rounded-3xl p-8 text-white shadow-xl">
-                <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-                    <div>
-                        <span className="text-xs font-black uppercase tracking-widest text-blue-200">Hostel Warden</span>
-                        <h1 className="text-3xl font-black tracking-tight mt-1">Announcements</h1>
-                        <p className="text-blue-100 text-sm mt-1">Publish notices to all hostel residents.</p>
-                    </div>
-                    <div className="flex gap-2">
-                        <button onClick={fetchAnnouncements} className="flex items-center gap-2 px-5 py-3 bg-white/10 hover:bg-white/20 backdrop-blur-md border border-white/20 rounded-2xl text-sm font-bold transition-all">
-                            <FaSync className={loading ? 'animate-spin' : ''} /> Refresh
-                        </button>
-                        <button onClick={() => setFormOpen(true)} className="flex items-center gap-2 px-5 py-3 bg-white text-blue-700 hover:bg-blue-50 rounded-2xl text-sm font-bold transition-all shadow">
-                            <FaPlus /> New Announcement
-                        </button>
-                    </div>
+        <div className="space-y-4">
+            {/* Compact Header with + New Announcement Button */}
+            <HostelPageHeader
+                title="Hostel Announcements"
+                subtitle="Publish notices to residents within your authorized hostel/floor scope."
+                section="Hostel Management"
+                actions={
+                    <button
+                        onClick={() => setModalOpen(true)}
+                        className={btnPrimary}
+                    >
+                        <FaPlus className="text-xs" />
+                        <span>New Announcement</span>
+                    </button>
+                }
+                onRefresh={() => fetchAnnouncements(true)}
+                refreshing={refreshing}
+            />
+
+            {/* Scope Information Callout */}
+            <div className="p-3 bg-blue-50/60 rounded-lg border border-blue-100 flex items-start gap-2.5 text-xs text-blue-900">
+                <FaInfoCircle className="text-blue-600 mt-0.5 shrink-0" />
+                <div>
+                    <span className="font-semibold">Scoped Audience: </span>
+                    Notices published here are strictly delivered to residents allocated to your assigned floors (Floor 5 &amp; Floor 6). They will appear on their student dashboard.
                 </div>
             </div>
 
-            {unauthorized ? (
-                <div className="bg-red-50 border border-red-200 rounded-2xl p-12 text-center">
-                    <FaExclamationTriangle className="mx-auto text-4xl text-red-400 mb-3" />
-                    <h3 className="text-xl font-bold text-red-800">Access Forbidden</h3>
-                </div>
-            ) : error && loading === false ? (
-                <div className="bg-white rounded-2xl p-12 text-center text-red-500 font-bold">{error}</div>
-            ) : (
-                <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
-                    <div className="p-5 border-b border-gray-100">
-                        <h2 className="text-base font-black text-gray-900">Published ({announcements.length})</h2>
+            {/* Announcements Table Panel */}
+            <div className="bg-white rounded-lg border border-gray-200 overflow-hidden shadow-2xs">
+                <div className="px-4 py-2.5 border-b border-gray-200 bg-gray-50/70 flex items-center justify-between">
+                    <div>
+                        <h2 className="text-xs font-bold text-gray-800 uppercase tracking-wide">
+                            Published Announcements ({announcements.length})
+                        </h2>
+                        <p className="text-[11px] text-gray-500">
+                            Active circulars and floor-level notices
+                        </p>
                     </div>
-                    {loading ? (
-                        <div className="p-16 text-center text-gray-400">
-                            <div className="w-10 h-10 border-4 border-blue-500 border-t-transparent rounded-full animate-spin mx-auto mb-4" />
-                            <p className="text-sm font-bold">Loading...</p>
-                        </div>
-                    ) : announcements.length === 0 ? (
-                        <div className="p-16 text-center text-gray-400">
-                            <FaBullhorn className="mx-auto text-4xl mb-3 text-gray-300" />
-                            <p className="text-base font-bold text-gray-700">No Announcements</p>
-                            <p className="text-xs text-gray-400 mt-1">Publish your first notice.</p>
-                        </div>
-                    ) : (
-                        <div className="divide-y divide-gray-100">
-                            {announcements.map((a) => (
-                                <div key={a._id} className="p-5 flex items-start justify-between gap-4 hover:bg-blue-50/40 transition-all">
-                                    <div className="flex items-start gap-3">
-                                        <span className="w-10 h-10 rounded-xl bg-blue-100 text-blue-700 flex items-center justify-center shrink-0"><FaBullhorn /></span>
-                                        <div>
-                                            <div className="font-black text-gray-900">{a.title}</div>
-                                            <p className="text-sm text-gray-600 mt-0.5">{a.message}</p>
-                                            <div className="text-[11px] text-gray-400 mt-2 flex items-center gap-1"><FaClock /> {new Date(a.createdAt).toLocaleString()}</div>
-                                        </div>
-                                    </div>
-                                    <button onClick={() => remove(a)} className="p-2 text-red-400 hover:bg-red-50 hover:text-red-600 rounded-lg transition-all" title="Delete">
-                                        <FaTrash size={15} />
-                                    </button>
-                                </div>
-                            ))}
-                        </div>
-                    )}
                 </div>
-            )}
 
-            {formOpen && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-gray-900/60 backdrop-blur-sm">
-                    <div className="bg-white w-full max-w-lg rounded-3xl shadow-2xl overflow-hidden">
-                        <div className="p-5 bg-gradient-to-r from-blue-600 to-indigo-700 text-white flex justify-between items-center">
-                            <div>
-                                <span className="text-[10px] font-black uppercase tracking-widest text-blue-100">Hostel Announcement</span>
-                                <h3 className="text-lg font-black mt-0.5">Publish New Notice</h3>
+                {loading ? (
+                    <HostelLoadingState message="Loading hostel announcements..." />
+                ) : error ? (
+                    <HostelErrorState message={error} onRetry={() => fetchAnnouncements(true)} />
+                ) : announcements.length === 0 ? (
+                    <HostelEmptyState
+                        icon={<FaBullhorn className="mx-auto text-3xl text-gray-300 mb-2" />}
+                        title="No announcements published"
+                        message="No notices have been published for your assigned residents. Click '+ New Announcement' to issue a notice."
+                    />
+                ) : (
+                    <div className="divide-y divide-gray-100">
+                        {announcements.map((a) => (
+                            <div key={a._id} className="p-4 hover:bg-gray-50 transition-colors flex items-start justify-between gap-4">
+                                <div className="space-y-1 min-w-0 flex-1">
+                                    <div className="flex items-center gap-2">
+                                        <h3 className="text-xs font-bold text-gray-900">{a.title}</h3>
+                                        <span className="px-1.5 py-0.2 rounded text-[10px] font-bold bg-blue-50 text-blue-700 border border-blue-200">
+                                            Floors {a.floorIds?.length ? a.floorIds.length : 'Assigned'}
+                                        </span>
+                                    </div>
+                                    <p className="text-xs text-gray-600 leading-relaxed whitespace-pre-line">
+                                        {a.message}
+                                    </p>
+                                    <div className="text-[10px] text-gray-400 flex items-center gap-2 pt-0.5">
+                                        <span>Published by {a.createdBy?.name || 'Hostel Warden'}</span>
+                                        <span>•</span>
+                                        <span>{new Date(a.createdAt).toLocaleDateString()} at {new Date(a.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
+                                    </div>
+                                </div>
+                                <button
+                                    onClick={() => handleDelete(a._id)}
+                                    className="text-gray-400 hover:text-rose-600 p-1.5 rounded-md hover:bg-rose-50 transition-colors shrink-0"
+                                    title="Delete announcement"
+                                    aria-label="Delete announcement"
+                                >
+                                    <FaTrash size={12} />
+                                </button>
                             </div>
-                            <button onClick={() => setFormOpen(false)} className="p-2 text-white/80 hover:text-white hover:bg-white/10 rounded-xl transition-all"><FaTimes size={16} /></button>
+                        ))}
+                    </div>
+                )}
+            </div>
+
+            {/* New Announcement Modal */}
+            {modalOpen && (
+                <div className={modalBackdrop}>
+                    <div className={modalPanel}>
+                        <div className="px-5 py-3.5 border-b border-gray-200 bg-gray-50/70 flex items-center justify-between">
+                            <div>
+                                <h3 className="text-sm font-bold text-gray-900">
+                                    Publish New Announcement
+                                </h3>
+                                <p className="text-xs text-gray-500">
+                                    Deliver a notice to residents on your assigned floors
+                                </p>
+                            </div>
+                            <button
+                                onClick={() => setModalOpen(false)}
+                                className="text-gray-400 hover:text-gray-600 p-1 rounded-md"
+                            >
+                                <FaTimes />
+                            </button>
                         </div>
-                        <form onSubmit={submit} className="p-6 bg-gray-50/50 space-y-4">
+
+                        <form onSubmit={handleCreateAnnouncement} className="p-5 space-y-4">
+                            {/* Read-Only Scope Details */}
+                            <div className="p-2.5 bg-gray-50 rounded-lg border border-gray-200 text-xs">
+                                <span className="text-[10px] font-bold text-gray-400 uppercase block mb-1">
+                                    Target Audience (Read-Only)
+                                </span>
+                                <span className="font-semibold text-gray-800">
+                                    Assigned floors (Floor 5, Floor 6) and their residents only
+                                </span>
+                            </div>
+
                             <div>
-                                <label className="block text-[11px] font-bold uppercase text-gray-400 mb-1">Title *</label>
-                                <input value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} required placeholder="e.g. Mess timing change"
-                                    className="w-full px-3 py-2 bg-white border border-gray-200 rounded-lg text-sm font-semibold text-gray-700" />
+                                <label className={labelCls}>Notice Title *</label>
+                                <input
+                                    type="text"
+                                    value={title}
+                                    onChange={(e) => setTitle(e.target.value)}
+                                    placeholder="e.g., Washroom Maintenance Schedule / Power Outage"
+                                    className={inputCls}
+                                    required
+                                    maxLength={100}
+                                />
                             </div>
+
                             <div>
-                                <label className="block text-[11px] font-bold uppercase text-gray-400 mb-1">Message *</label>
-                                <textarea value={form.message} onChange={(e) => setForm({ ...form, message: e.target.value })} required rows={4} placeholder="Enter announcement details..."
-                                    className="w-full px-3 py-2 bg-white border border-gray-200 rounded-lg text-sm font-semibold text-gray-700" />
+                                <label className={labelCls}>Message Details *</label>
+                                <textarea
+                                    rows={4}
+                                    value={message}
+                                    onChange={(e) => setMessage(e.target.value)}
+                                    placeholder="Type complete notice instructions for resident students..."
+                                    className={inputCls}
+                                    required
+                                />
                             </div>
-                            <div className="p-3 bg-blue-50 border border-blue-100 rounded-xl">
-                                <p className="text-[11px] text-blue-700">This notice is scoped to the floors assigned to you and publishes to those residents only.</p>
-                            </div>
-                            <div className="flex justify-end gap-2 pt-2">
-                                <button type="button" onClick={() => setFormOpen(false)} className="px-4 py-2 bg-gray-200 hover:bg-gray-300 text-gray-700 rounded-xl text-xs font-bold transition-all">Cancel</button>
-                                <button type="submit" disabled={saving} className="flex items-center gap-2 px-5 py-2 bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white rounded-xl text-xs font-bold transition-all">
-                                    <FaBullhorn size={12} /> {saving ? 'Publishing...' : 'Publish'}
+
+                            {/* Actions */}
+                            <div className="flex items-center justify-end gap-2 pt-3 border-t border-gray-200">
+                                <button
+                                    type="button"
+                                    onClick={() => setModalOpen(false)}
+                                    className={btnSecondary}
+                                    disabled={submitting}
+                                >
+                                    Cancel
+                                </button>
+                                <button
+                                    type="submit"
+                                    className={btnPrimary}
+                                    disabled={submitting}
+                                >
+                                    {submitting ? 'Publishing Notice...' : 'Publish Announcement'}
                                 </button>
                             </div>
                         </form>

@@ -148,16 +148,22 @@ const createProfileRequest = async (req, res) => {
         await notifyUser(req.user._id, {
             title: `Profile Correction Request Submitted (${requestId})`,
             message: `Your request to correct '${field}' has been received and routed to ${authority.authorityName} for verification.`,
-            source: 'system',
+            source: 'profile',
+            targetType: 'profile',
+            targetId: requestId,
+            actionLabel: 'View Profile',
             createdBy: req.user._id
         });
 
         // 2. Notify the resolved authority
         if (authority.notifyFn) {
             await authority.notifyFn({
-                title: `New Profile Correction Request: ${requestId}`,
-                message: `${req.user.name} (${req.user.role?.toUpperCase()}) submitted a request to correct '${field}' in ${req.user.department || 'University'}.`,
-                source: 'system',
+                title: `Profile Correction Request (${requestId})`,
+                message: `${req.user.name} (${req.user.role?.toUpperCase()}) requested correction for ${field}.`,
+                source: 'profile_request',
+                targetType: 'profile_request',
+                targetId: requestId,
+                actionLabel: 'Review Request',
                 createdBy: req.user._id
             });
         }
@@ -307,7 +313,10 @@ const updateProfileRequestStatus = async (req, res) => {
             await notifyUser(request.user, {
                 title: `Profile Correction ${request.requestId}: ${status.replace(/_/g, ' ')}`,
                 message: notificationMsg,
-                source: 'system',
+                source: 'profile',
+                targetType: 'profile',
+                targetId: request.requestId,
+                actionLabel: 'View Profile',
                 createdBy: caller._id
             });
         }

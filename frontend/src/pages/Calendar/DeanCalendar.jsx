@@ -2,28 +2,34 @@ import React, { useState, useEffect, useCallback } from 'react';
 import axios from 'axios';
 import { toast } from 'react-toastify';
 import {
-    FaGavel, FaCheck, FaTimes, FaEye, FaHistory,
+    FaGavel, FaCheck, FaTimes, FaEye, FaUndo,
     FaSpinner, FaCheckCircle, FaExclamationTriangle,
     FaArrowLeft, FaCalendarAlt, FaBuilding, FaUserTie,
-    FaClock, FaRedo, FaUndo
+    FaClock, FaRedo
 } from 'react-icons/fa';
 import useAuth from '../../hooks/useAuth';
+import { getCategoryStyle } from '../../components/Calendar/calendarConstants';
 
 const API = 'http://localhost:5001/api/calendar';
 
-const CATEGORY_COLORS = {
-    University: '#2563eb',
-    Department: '#1e3a8a',
-    Examination: '#dc2626',
-    Faculty: '#10b981',
-    Placement: '#f97316',
-    Holiday: '#eab308',
-    Hostel: '#ec4899',
-    Transport: '#6366f1',
-    Library: '#0891b2',
-    Finance: '#0d9488',
-    Other: '#6b7280'
-};
+function StatusBadge({ status }) {
+    let classes = 'bg-slate-100 text-slate-700 border-slate-200';
+    if (status === 'Under Review' || status === 'Pending Review' || status === 'Draft') {
+        classes = 'bg-amber-50 text-amber-800 border-amber-200';
+    } else if (status === 'Published' || status === 'Approved') {
+        classes = 'bg-emerald-50 text-emerald-800 border-emerald-200';
+    } else if (status === 'Rejected') {
+        classes = 'bg-rose-50 text-rose-800 border-rose-200';
+    } else if (status === 'Changes Requested' || status === 'Revision Requested') {
+        classes = 'bg-orange-50 text-orange-800 border-orange-200';
+    }
+
+    return (
+        <span className={`inline-flex items-center px-2 py-0.5 rounded text-[11px] font-bold border ${classes}`}>
+            {status}
+        </span>
+    );
+}
 
 export default function DeanCalendar() {
     const { user } = useAuth();
@@ -98,141 +104,64 @@ export default function DeanCalendar() {
 
             await axios.post(`${API}/semesters/${endpoints[type]}`, payload);
 
-            const successMsg = {
-                approve: `Academic Calendar for ${plan.department || ''} ${plan.semesterName} approved and published!`,
-                reject: `Academic Calendar for ${plan.semesterName} rejected`,
-                request: `Revisions requested for ${plan.department || ''} ${plan.semesterName}`
-            };
+            toast.success(
+                type === 'approve' ? 'Calendar plan approved & published' :
+                type === 'reject' ? 'Calendar plan rejected' :
+                'Revision request sent to HOD'
+            );
 
-            toast.success(successMsg[type]);
             setActionModal(null);
             setComment('');
-            setViewMode('list');
+            if (viewMode === 'preview') setViewMode('list');
             fetchData();
         } catch (err) {
-            toast.error(err.response?.data?.message || 'Operation failed');
+            toast.error(err.response?.data?.message || 'Action failed');
         } finally {
             setProcessing(false);
         }
     };
 
-    const StatusBadge = ({ status }) => {
-        const map = {
-            Draft: { bg: '#f1f5f9', color: '#475569', border: '#cbd5e1', label: 'Draft' },
-            'Under Review': { bg: '#eff6ff', color: '#1d4ed8', border: '#bfdbfe', label: 'Pending Dean Review' },
-            Approved: { bg: '#ecfdf5', color: '#047857', border: '#a7f3d0', label: 'Approved' },
-            Published: { bg: '#ecfdf5', color: '#047857', border: '#a7f3d0', label: 'Published & Active' },
-            Rejected: { bg: '#fef2f2', color: '#b91c1c', border: '#fecaca', label: 'Rejected' },
-            'Changes-Requested': { bg: '#fffbeb', color: '#b45309', border: '#fde68a', label: 'Needs Revision' }
-        };
-        const s = map[status] || map.Draft;
-        return (
-            <span style={{
-                background: s.bg,
-                color: s.color,
-                border: `1px solid ${s.border}`,
-                fontSize: 11,
-                fontWeight: 700,
-                padding: '3px 9px',
-                borderRadius: 20,
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 4,
-                whiteSpace: 'nowrap'
-            }}>
-                <span style={{ width: 6, height: 6, borderRadius: '50%', background: s.color }}></span>
-                {s.label}
-            </span>
-        );
-    };
-
     return (
-        <div style={{ fontFamily: 'Inter, -apple-system, BlinkMacSystemFont, sans-serif', color: '#0f172a', maxWidth: 1400, margin: '0 auto', paddingBottom: 40 }}>
-            <style>{`
-                @keyframes spin { to { transform: rotate(360deg); } }
-                .adm-btn {
-                    transition: all 0.15s ease;
-                    border-radius: 8px;
-                    cursor: pointer;
-                    font-weight: 600;
-                    font-size: 12.5px;
-                    display: inline-flex;
-                    align-items: center;
-                    justify-content: center;
-                    gap: 6px;
-                    border: none;
-                    line-height: 1;
-                }
-                .adm-btn:hover {
-                    transform: translateY(-1px);
-                    box-shadow: 0 2px 5px rgba(0,0,0,0.08);
-                }
-                .adm-btn:active {
-                    transform: translateY(0);
-                }
-                .approval-row {
-                    background: #ffffff;
-                    border: 1px solid #e2e8f0;
-                    border-radius: 14px;
-                    padding: 16px 20px;
-                    box-shadow: 0 1px 3px rgba(0,0,0,0.03);
-                    display: flex;
-                    align-items: center;
-                    justify-content: space-between;
-                    gap: 20px;
-                    transition: border-color 0.2s, box-shadow 0.2s;
-                }
-                .approval-row:hover {
-                    border-color: #cbd5e1;
-                    box-shadow: 0 4px 12px rgba(0,0,0,0.04);
-                }
-                @media (max-width: 960px) {
-                    .approval-row {
-                        flex-direction: column;
-                        align-items: flex-start;
-                        gap: 16px;
-                    }
-                    .approval-right {
-                        width: 100%;
-                        justify-content: space-between;
-                    }
-                }
-            `}</style>
-
+        <div className="w-full max-w-7xl mx-auto space-y-4 pb-16">
             {/* ─── LIST VIEW ─── */}
             {viewMode === 'list' && (
                 <>
                     {/* Header */}
-                    <div style={{ marginBottom: 20, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
-                        <div>
-                            <h1 style={{ fontSize: 22, fontWeight: 800, margin: 0, display: 'flex', alignItems: 'center', gap: 10, color: '#0f172a', letterSpacing: '-0.3px' }}>
-                                <FaGavel style={{ color: '#2563eb' }} /> Academic Calendar Approvals
-                            </h1>
-                            <p style={{ margin: '3px 0 0', color: '#64748b', fontSize: 13, fontWeight: 500 }}>
-                                Dean Office • {user?.name || 'Khushal Patil'} • {user?.department || 'Computer Science & Engineering'}
-                            </p>
+                    <div className="bg-white border border-slate-200 rounded-lg p-4 shadow-xs flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                        <div className="flex items-center gap-3">
+                            <div className="w-9 h-9 rounded-md bg-blue-50 border border-blue-200 text-blue-600 flex items-center justify-center shrink-0">
+                                <FaGavel size={16} />
+                            </div>
+                            <div>
+                                <h1 className="text-lg sm:text-xl font-bold text-slate-900 tracking-tight leading-tight">
+                                    Academic Calendar Approvals
+                                </h1>
+                                <p className="text-xs text-slate-500 font-medium">
+                                    Dean Office · {user?.name || 'Dean'} {user?.department ? `· ${user.department}` : ''}
+                                </p>
+                            </div>
                         </div>
+
                         <button
+                            type="button"
                             onClick={fetchData}
-                            className="adm-btn"
-                            style={{ background: '#ffffff', color: '#475569', padding: '8px 14px', border: '1px solid #e2e8f0' }}
-                            title="Refresh Data"
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-700 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-md transition cursor-pointer shadow-2xs self-start sm:self-auto"
                         >
-                            <FaRedo size={11} /> Refresh
+                            <FaRedo size={10} /> Refresh
                         </button>
                     </div>
 
                     {/* Error State */}
                     {error && (
-                        <div style={{ background: '#fef2f2', border: '1px solid #fecaca', borderRadius: 10, padding: '14px 18px', marginBottom: 18, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: 10, color: '#991b1b', fontSize: 13, fontWeight: 600 }}>
-                                <FaExclamationTriangle size={16} />
+                        <div className="p-3.5 bg-rose-50 border border-rose-200 rounded-lg text-rose-800 text-xs flex items-center justify-between">
+                            <div className="flex items-center gap-2 font-semibold">
+                                <FaExclamationTriangle size={14} className="text-rose-600" />
                                 {error}
                             </div>
                             <button
+                                type="button"
                                 onClick={fetchData}
-                                className="adm-btn"
-                                style={{ background: '#dc2626', color: '#ffffff', padding: '6px 12px', fontSize: 12 }}
+                                className="px-2.5 py-1 bg-rose-600 text-white rounded font-bold hover:bg-rose-700 transition"
                             >
                                 Retry
                             </button>
@@ -241,179 +170,137 @@ export default function DeanCalendar() {
 
                     {/* Loading State */}
                     {loading ? (
-                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '35vh', flexDirection: 'column', gap: 12 }}>
-                            <FaSpinner style={{ fontSize: 28, color: '#2563eb', animation: 'spin 1s linear infinite' }} />
-                            <span style={{ color: '#64748b', fontSize: 13, fontWeight: 500 }}>Loading Academic Calendar approvals...</span>
+                        <div className="bg-white border border-slate-200 rounded-lg p-16 text-center shadow-xs">
+                            <FaSpinner className="animate-spin text-blue-600 text-2xl mx-auto mb-2.5" />
+                            <p className="text-xs font-semibold text-slate-600">
+                                Loading academic calendar approvals…
+                            </p>
                         </div>
                     ) : (
                         <>
-                            {/* PENDING APPROVALS SECTION */}
-                            <div style={{ marginBottom: 28 }}>
-                                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
-                                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                                        <h2 style={{ fontSize: 15, fontWeight: 700, margin: 0, color: '#1e293b', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
-                                            Pending Academic Calendars for Review
+                            {/* PENDING FOR REVIEW SECTION */}
+                            <div className="space-y-2.5">
+                                <div className="flex items-center justify-between">
+                                    <div className="flex items-center gap-2">
+                                        <h2 className="text-xs font-bold uppercase tracking-wider text-slate-700">
+                                            Pending For Review
                                         </h2>
-                                        <span style={{ background: '#dbeafe', color: '#1e40af', fontSize: 11, fontWeight: 700, padding: '1px 8px', borderRadius: 12 }}>
+                                        <span className="px-2 py-0.2 rounded-full text-[10px] font-black bg-blue-100 text-blue-800 border border-blue-200">
                                             {data.pending?.length || 0}
                                         </span>
                                     </div>
                                 </div>
 
                                 {data.pending?.length === 0 ? (
-                                    <div style={{ textAlign: 'center', padding: '36px 20px', background: '#ffffff', borderRadius: 12, border: '1px dashed #cbd5e1', color: '#64748b' }}>
-                                        <FaCheckCircle style={{ fontSize: 28, marginBottom: 8, color: '#059669' }} />
-                                        <div style={{ fontSize: 14, fontWeight: 700, color: '#1e293b' }}>All caught up! No pending academic calendars.</div>
-                                        <p style={{ margin: '3px 0 0', fontSize: 12, color: '#94a3b8' }}>
-                                            Department calendars submitted by HODs will appear here for review and decision.
+                                    <div className="p-8 text-center bg-white border border-slate-200 rounded-lg shadow-xs">
+                                        <FaCheckCircle className="text-emerald-500 text-2xl mx-auto mb-2" />
+                                        <div className="text-sm font-bold text-slate-800">
+                                            All caught up! No pending academic calendars.
+                                        </div>
+                                        <p className="text-xs text-slate-500 mt-0.5">
+                                            Department calendars submitted by HODs will appear here for formal review and approval.
                                         </p>
                                     </div>
                                 ) : (
-                                    <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                                    <div className="space-y-2.5">
                                         {data.pending.map((p, idx) => (
-                                            <div key={idx} className="approval-row">
-                                                {/* LEFT: Department & Academic Year • Semester */}
-                                                <div style={{ display: 'flex', alignItems: 'center', gap: 14, minWidth: 260 }}>
-                                                    <div style={{
-                                                        width: 42,
-                                                        height: 42,
-                                                        borderRadius: 10,
-                                                        background: '#eff6ff',
-                                                        border: '1px solid #bfdbfe',
-                                                        color: '#1d4ed8',
-                                                        display: 'flex',
-                                                        alignItems: 'center',
-                                                        justifyContent: 'center',
-                                                        fontSize: 18,
-                                                        flexShrink: 0
-                                                    }}>
+                                            <div
+                                                key={idx}
+                                                className="p-4 bg-white border border-slate-200 rounded-lg shadow-xs hover:border-slate-300 transition flex flex-col lg:flex-row lg:items-center justify-between gap-4"
+                                            >
+                                                {/* Left: Department, Year & Semester */}
+                                                <div className="flex items-center gap-3 min-w-[220px]">
+                                                    <div className="w-10 h-10 rounded-lg bg-blue-50 border border-blue-200 text-blue-700 flex items-center justify-center shrink-0 text-base">
                                                         <FaBuilding />
                                                     </div>
                                                     <div>
-                                                        <div style={{ fontWeight: 800, fontSize: 15, color: '#0f172a', letterSpacing: '-0.2px' }}>
+                                                        <h3 className="font-bold text-sm text-slate-900 leading-tight">
                                                             {p.department || 'Department Calendar'}
-                                                        </div>
-                                                        <div style={{ fontSize: 12.5, fontWeight: 600, color: '#64748b', marginTop: 2, display: 'flex', alignItems: 'center', gap: 6 }}>
+                                                        </h3>
+                                                        <div className="text-xs text-slate-500 font-medium mt-0.5 flex items-center gap-1.5">
                                                             <span>{p.academicYearLabel}</span>
-                                                            <span style={{ color: '#cbd5e1' }}>•</span>
-                                                            <span style={{ color: '#2563eb' }}>{p.semesterName}</span>
+                                                            <span className="text-slate-300">•</span>
+                                                            <span className="text-blue-700 font-semibold">{p.semesterName}</span>
                                                         </div>
                                                     </div>
                                                 </div>
 
-                                                {/* MIDDLE: 3 Data Columns (Submitted By, Submitted On, Events) */}
-                                                <div style={{
-                                                    display: 'flex',
-                                                    alignItems: 'center',
-                                                    gap: 32,
-                                                    flex: 1,
-                                                    justifyContent: 'flex-start',
-                                                    borderLeft: '1px solid #f1f5f9',
-                                                    borderRight: '1px solid #f1f5f9',
-                                                    padding: '0 24px',
-                                                    flexWrap: 'wrap'
-                                                }}>
+                                                {/* Middle: Submitted By, Submitted On, Event Count */}
+                                                <div className="grid grid-cols-3 gap-4 border-y lg:border-y-0 lg:border-x border-slate-100 py-3 lg:py-0 lg:px-6 flex-1 text-xs">
                                                     <div>
-                                                        <div style={{ fontSize: 10.5, fontWeight: 700, color: '#94a3b8', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
+                                                        <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">
                                                             Submitted By
-                                                        </div>
-                                                        <div style={{ fontSize: 13, fontWeight: 600, color: '#1e293b', marginTop: 2, display: 'flex', alignItems: 'center', gap: 6 }}>
-                                                            <FaUserTie size={11} style={{ color: '#64748b' }} />
-                                                            <span>{p.submittedByName || 'HOD'}</span>
+                                                        </span>
+                                                        <div className="flex items-center gap-1.5 font-semibold text-slate-800 mt-0.5 truncate">
+                                                            <FaUserTie size={10} className="text-slate-400 shrink-0" />
+                                                            <span className="truncate">{p.submittedByName || 'HOD'}</span>
                                                         </div>
                                                     </div>
 
                                                     <div>
-                                                        <div style={{ fontSize: 10.5, fontWeight: 700, color: '#94a3b8', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
+                                                        <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">
                                                             Submitted On
-                                                        </div>
-                                                        <div style={{ fontSize: 13, fontWeight: 600, color: '#475569', marginTop: 2, display: 'flex', alignItems: 'center', gap: 6 }}>
-                                                            <FaClock size={11} style={{ color: '#94a3b8' }} />
-                                                            <span>{p.submittedAt ? new Date(p.submittedAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—'}</span>
+                                                        </span>
+                                                        <div className="flex items-center gap-1.5 font-semibold text-slate-700 mt-0.5">
+                                                            <FaClock size={10} className="text-slate-400 shrink-0" />
+                                                            <span>
+                                                                {p.submittedAt ? new Date(p.submittedAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—'}
+                                                            </span>
                                                         </div>
                                                     </div>
 
                                                     <div>
-                                                        <div style={{ fontSize: 10.5, fontWeight: 700, color: '#94a3b8', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
-                                                            Events Scheduled
-                                                        </div>
-                                                        <div style={{ fontSize: 13, fontWeight: 700, color: '#0f172a', marginTop: 2, display: 'flex', alignItems: 'center', gap: 6 }}>
-                                                            <FaCalendarAlt size={11} style={{ color: '#2563eb' }} />
-                                                            <span>{p.totalEvents} {p.totalEvents === 1 ? 'event' : 'events'}</span>
+                                                        <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">
+                                                            Events
+                                                        </span>
+                                                        <div className="flex items-center gap-1.5 font-bold text-slate-900 mt-0.5">
+                                                            <FaCalendarAlt size={10} className="text-blue-600 shrink-0" />
+                                                            <span>{p.totalEvents || 0} scheduled</span>
                                                         </div>
                                                     </div>
                                                 </div>
 
-                                                {/* RIGHT: Status Badge & Actions */}
-                                                <div className="approval-right" style={{ display: 'flex', alignItems: 'center', gap: 12, flexShrink: 0 }}>
+                                                {/* Right: Status & Action Buttons */}
+                                                <div className="flex items-center justify-between lg:justify-end gap-2.5 shrink-0">
                                                     <StatusBadge status={p.status} />
 
-                                                    <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                                                        {/* Review: Icon ONLY */}
+                                                    <div className="flex items-center gap-1.5">
+                                                        {/* View / Review: Eye icon ONLY */}
                                                         <button
+                                                            type="button"
                                                             onClick={() => loadPreviewEvents(p)}
-                                                            className="adm-btn"
                                                             title="Review Calendar"
                                                             aria-label="Review Calendar"
-                                                            style={{
-                                                                background: '#f8fafc',
-                                                                color: '#334155',
-                                                                border: '1px solid #cbd5e1',
-                                                                width: 34,
-                                                                height: 34,
-                                                                padding: 0
-                                                            }}
+                                                            className="p-2 text-slate-600 hover:text-slate-900 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-md transition cursor-pointer"
                                                         >
-                                                            <FaEye size={14} />
+                                                            <FaEye size={13} />
                                                         </button>
 
-                                                        {/* Approve: Check icon + "Approve" */}
+                                                        {/* Approve */}
                                                         <button
+                                                            type="button"
                                                             onClick={() => setActionModal({ type: 'approve', plan: p })}
-                                                            className="adm-btn"
-                                                            title="Approve Calendar"
-                                                            style={{
-                                                                background: '#059669',
-                                                                color: '#ffffff',
-                                                                padding: '8px 14px',
-                                                                height: 34
-                                                            }}
+                                                            className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-md transition shadow-2xs cursor-pointer"
                                                         >
-                                                            <FaCheck size={11} /> Approve
+                                                            <FaCheck size={10} /> Approve
                                                         </button>
 
-                                                        {/* Send Back: Undo icon + "Send Back" */}
+                                                        {/* Send Back */}
                                                         <button
+                                                            type="button"
                                                             onClick={() => setActionModal({ type: 'request', plan: p })}
-                                                            className="adm-btn"
-                                                            title="Send Back with Revision Notes"
-                                                            style={{
-                                                                background: '#fef3c7',
-                                                                color: '#92400e',
-                                                                border: '1px solid #fde68a',
-                                                                padding: '8px 13px',
-                                                                height: 34
-                                                            }}
+                                                            className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-bold text-amber-900 bg-amber-50 hover:bg-amber-100 border border-amber-300 rounded-md transition cursor-pointer"
                                                         >
-                                                            <FaUndo size={11} /> Send Back
+                                                            <FaUndo size={10} /> Send Back
                                                         </button>
 
-                                                        {/* Reject: Icon ONLY */}
+                                                        {/* Reject */}
                                                         <button
+                                                            type="button"
                                                             onClick={() => setActionModal({ type: 'reject', plan: p })}
-                                                            className="adm-btn"
-                                                            title="Reject"
-                                                            aria-label="Reject"
-                                                            style={{
-                                                                background: '#fee2e2',
-                                                                color: '#dc2626',
-                                                                border: '1px solid #fecaca',
-                                                                width: 34,
-                                                                height: 34,
-                                                                padding: 0
-                                                            }}
+                                                            className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-bold text-rose-700 bg-rose-50 hover:bg-rose-100 border border-rose-200 rounded-md transition cursor-pointer"
                                                         >
-                                                            <FaTimes size={13} />
+                                                            <FaTimes size={10} /> Reject
                                                         </button>
                                                     </div>
                                                 </div>
@@ -423,133 +310,81 @@ export default function DeanCalendar() {
                                 )}
                             </div>
 
-                            {/* PUBLISHED & COMPLETED WORKFLOW HISTORY */}
-                            <div>
-                                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
-                                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                                        <h2 style={{ fontSize: 15, fontWeight: 700, margin: 0, color: '#1e293b', textTransform: 'uppercase', letterSpacing: '0.4px' }}>
-                                            Published & Completed Workflow History
-                                        </h2>
-                                        <span style={{ background: '#f1f5f9', color: '#475569', fontSize: 11, fontWeight: 700, padding: '1px 8px', borderRadius: 12 }}>
-                                            {[...(data.published || []), ...(data.rejected || [])].length}
-                                        </span>
-                                    </div>
+                            {/* DECISION HISTORY SECTION */}
+                            <div className="space-y-2.5 pt-4">
+                                <div className="flex items-center justify-between">
+                                    <h2 className="text-xs font-bold uppercase tracking-wider text-slate-700">
+                                        Decision History
+                                    </h2>
                                 </div>
 
-                                {[...(data.published || []), ...(data.rejected || [])].length === 0 ? (
-                                    <div style={{ color: '#94a3b8', fontSize: 13, textAlign: 'center', padding: '24px 0', background: '#ffffff', borderRadius: 12, border: '1px solid #e2e8f0' }}>
-                                        No historical workflow records found.
+                                <div className="bg-white border border-slate-200 rounded-lg overflow-hidden shadow-xs">
+                                    <div className="overflow-x-auto">
+                                        <table className="w-full text-left border-collapse text-xs">
+                                            <thead>
+                                                <tr className="bg-slate-50/90 border-b border-slate-200 text-slate-500 font-bold uppercase tracking-wider text-[10px]">
+                                                    <th className="p-3">Department</th>
+                                                    <th className="p-3">Academic Period</th>
+                                                    <th className="p-3">Status</th>
+                                                    <th className="p-3">Decision / Notes</th>
+                                                    <th className="p-3">Date</th>
+                                                    <th className="p-3 text-right">Action</th>
+                                                </tr>
+                                            </thead>
+                                            <tbody className="divide-y divide-slate-100">
+                                                {[...(data.published || []), ...(data.rejected || [])].length === 0 ? (
+                                                    <tr>
+                                                        <td colSpan={6} className="p-6 text-center text-slate-400">
+                                                            No decision history recorded yet.
+                                                        </td>
+                                                    </tr>
+                                                ) : (
+                                                    [...(data.published || []), ...(data.rejected || [])].map((p, idx) => (
+                                                        <tr key={idx} className="hover:bg-slate-50/60 transition-colors">
+                                                            <td className="p-3 font-bold text-slate-900">
+                                                                <div className="flex items-center gap-2">
+                                                                    <FaBuilding size={11} className="text-blue-600 shrink-0" />
+                                                                    <span>{p.department || 'Department'}</span>
+                                                                </div>
+                                                            </td>
+                                                            <td className="p-3 font-semibold text-slate-700">
+                                                                {p.academicYearLabel} · {p.semesterName}
+                                                                <span className="text-[10px] text-slate-400 font-normal ml-1">
+                                                                    ({p.totalEvents} events)
+                                                                </span>
+                                                            </td>
+                                                            <td className="p-3">
+                                                                <StatusBadge status={p.status} />
+                                                            </td>
+                                                            <td className="p-3 max-w-xs truncate text-slate-600">
+                                                                {p.approvedByName ? `Approved by ${p.approvedByName}` : ''}
+                                                                {p.rejectionReason && <span className="text-rose-600 font-medium">Reason: {p.rejectionReason}</span>}
+                                                                {p.changesRequested && <span className="text-amber-700 font-medium">Notes: {p.changesRequested}</span>}
+                                                                {!p.approvedByName && !p.rejectionReason && !p.changesRequested ? '—' : ''}
+                                                            </td>
+                                                            <td className="p-3 text-slate-500 font-mono">
+                                                                {p.approvedAt ? new Date(p.approvedAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) :
+                                                                 p.submittedAt ? new Date(p.submittedAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—'}
+                                                            </td>
+                                                            <td className="p-3 text-right">
+                                                                {/* View action: Eye icon ONLY */}
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => loadPreviewEvents(p)}
+                                                                    title="View Details"
+                                                                    aria-label="View Details"
+                                                                    className="p-1.5 rounded-md text-slate-500 hover:text-slate-800 hover:bg-slate-100 transition cursor-pointer"
+                                                                >
+                                                                    <FaEye size={12} />
+                                                                </button>
+                                                            </td>
+                                                        </tr>
+                                                    ))
+                                                )}
+                                            </tbody>
+                                        </table>
                                     </div>
-                                ) : (
-                                    <div style={{
-                                        background: '#ffffff',
-                                        borderRadius: 12,
-                                        border: '1px solid #e2e8f0',
-                                        overflow: 'hidden',
-                                        boxShadow: '0 1px 3px rgba(0,0,0,0.02)'
-                                    }}>
-                                        {/* Table Header */}
-                                        <div style={{
-                                            display: 'grid',
-                                            gridTemplateColumns: '1.6fr 1.3fr 1fr 1.3fr 1.1fr 70px',
-                                            padding: '10px 18px',
-                                            background: '#f8fafc',
-                                            borderBottom: '1px solid #e2e8f0',
-                                            fontSize: 11,
-                                            fontWeight: 700,
-                                            color: '#64748b',
-                                            textTransform: 'uppercase',
-                                            letterSpacing: '0.5px'
-                                        }}>
-                                            <div>Department</div>
-                                            <div>Academic Period</div>
-                                            <div>Status</div>
-                                            <div>Decision By</div>
-                                            <div>Date</div>
-                                            <div style={{ textAlign: 'right' }}>View</div>
-                                        </div>
-
-                                        {/* History Rows */}
-                                        <div style={{ display: 'flex', flexDirection: 'column' }}>
-                                            {[...(data.published || []), ...(data.rejected || [])].map((p, idx) => (
-                                                <div
-                                                    key={idx}
-                                                    style={{
-                                                        display: 'grid',
-                                                        gridTemplateColumns: '1.6fr 1.3fr 1fr 1.3fr 1.1fr 70px',
-                                                        padding: '13px 18px',
-                                                        alignItems: 'center',
-                                                        borderBottom: idx === ([...(data.published || []), ...(data.rejected || [])].length - 1) ? 'none' : '1px solid #f1f5f9',
-                                                        fontSize: 13,
-                                                        background: idx % 2 === 0 ? '#ffffff' : '#fafafa'
-                                                    }}
-                                                >
-                                                    {/* Department */}
-                                                    <div style={{ fontWeight: 700, color: '#0f172a', display: 'flex', alignItems: 'center', gap: 8 }}>
-                                                        <FaBuilding size={12} style={{ color: '#2563eb', flexShrink: 0 }} />
-                                                        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                                                            {p.department || 'Department Calendar'}
-                                                        </span>
-                                                    </div>
-
-                                                    {/* Academic Period */}
-                                                    <div style={{ color: '#475569', fontWeight: 600 }}>
-                                                        <span>{p.academicYearLabel}</span>
-                                                        <span style={{ color: '#94a3b8', margin: '0 5px' }}>•</span>
-                                                        <span style={{ color: '#0f172a' }}>{p.semesterName}</span>
-                                                        <span style={{ fontSize: 11, color: '#94a3b8', marginLeft: 6 }}>({p.totalEvents})</span>
-                                                    </div>
-
-                                                    {/* Status */}
-                                                    <div>
-                                                        <StatusBadge status={p.status} />
-                                                    </div>
-
-                                                    {/* Decision By */}
-                                                    <div style={{ color: '#334155', fontWeight: 500, fontSize: 12.5 }}>
-                                                        {p.approvedByName ? `Khushal Patil (Dean)` : (p.status === 'Rejected' ? 'Dean Office' : '—')}
-                                                        {p.rejectionReason && (
-                                                            <div style={{ fontSize: 11, color: '#dc2626', marginTop: 2, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                                                                Reason: {p.rejectionReason}
-                                                            </div>
-                                                        )}
-                                                        {p.changesRequested && (
-                                                            <div style={{ fontSize: 11, color: '#b45309', marginTop: 2, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                                                                Notes: {p.changesRequested}
-                                                            </div>
-                                                        )}
-                                                    </div>
-
-                                                    {/* Date */}
-                                                    <div style={{ color: '#64748b', fontSize: 12 }}>
-                                                        {p.approvedAt ? new Date(p.approvedAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) :
-                                                         p.submittedAt ? new Date(p.submittedAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—'}
-                                                    </div>
-
-                                                    {/* View */}
-                                                    <div style={{ textAlign: 'right' }}>
-                                                        <button
-                                                            onClick={() => loadPreviewEvents(p)}
-                                                            className="adm-btn"
-                                                            title="View Details"
-                                                            aria-label="View Details"
-                                                            style={{
-                                                                background: '#ffffff',
-                                                                color: '#475569',
-                                                                border: '1px solid #cbd5e1',
-                                                                width: 30,
-                                                                height: 30,
-                                                                padding: 0
-                                                            }}
-                                                        >
-                                                            <FaEye size={12} />
-                                                        </button>
-                                                    </div>
-                                                </div>
-                                            ))}
-                                        </div>
-                                    </div>
-                                )}
+                                </div>
                             </div>
                         </>
                     )}
@@ -558,93 +393,93 @@ export default function DeanCalendar() {
 
             {/* ─── PREVIEW & REVIEW DECISION VIEW ─── */}
             {viewMode === 'preview' && selectedPlan && (
-                <div>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 18, flexWrap: 'wrap', gap: 12 }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                <div className="space-y-4">
+                    {/* Header */}
+                    <div className="bg-white border border-slate-200 rounded-lg p-4 shadow-xs flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                        <div className="flex items-center gap-3">
                             <button
+                                type="button"
                                 onClick={() => setViewMode('list')}
-                                className="adm-btn"
-                                style={{ background: '#ffffff', border: '1px solid #cbd5e1', color: '#475569', width: 36, height: 36, padding: 0 }}
+                                className="p-2 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-md text-slate-600 hover:text-slate-900 transition cursor-pointer"
                                 title="Back to Approvals List"
                             >
-                                <FaArrowLeft />
+                                <FaArrowLeft size={13} />
                             </button>
                             <div>
-                                <h2 style={{ fontSize: 18, fontWeight: 800, margin: 0, color: '#0f172a' }}>
-                                    Academic Calendar: {selectedPlan.department || 'Department'} • {selectedPlan.academicYearLabel} • {selectedPlan.semesterName}
+                                <h2 className="text-base font-bold text-slate-900">
+                                    {selectedPlan.department || 'Department'} · {selectedPlan.academicYearLabel} · {selectedPlan.semesterName}
                                 </h2>
-                                <p style={{ margin: '2px 0 0', color: '#64748b', fontSize: 12.5 }}>
-                                    Submitted by {selectedPlan.submittedByName || 'HOD'} • Status: <StatusBadge status={selectedPlan.status} />
+                                <p className="text-xs text-slate-500 font-medium mt-0.5 flex items-center gap-2">
+                                    <span>Submitted by {selectedPlan.submittedByName || 'HOD'}</span>
+                                    <span className="text-slate-300">•</span>
+                                    <StatusBadge status={selectedPlan.status} />
                                 </p>
                             </div>
                         </div>
 
+                        {/* Decision actions if under review */}
                         {selectedPlan.status === 'Under Review' && (
-                            <div style={{ display: 'flex', gap: 8 }}>
+                            <div className="flex items-center gap-2 self-start sm:self-auto">
                                 <button
+                                    type="button"
                                     onClick={() => setActionModal({ type: 'approve', plan: selectedPlan })}
-                                    className="adm-btn"
-                                    style={{ background: '#059669', color: '#ffffff', padding: '9px 16px' }}
+                                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-md transition shadow-2xs cursor-pointer"
                                 >
-                                    <FaCheck /> Approve & Publish
+                                    <FaCheck size={11} /> Approve & Publish
                                 </button>
                                 <button
+                                    type="button"
                                     onClick={() => setActionModal({ type: 'request', plan: selectedPlan })}
-                                    className="adm-btn"
-                                    style={{ background: '#fef3c7', color: '#92400e', border: '1px solid #fde68a', padding: '9px 15px' }}
+                                    className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 text-xs font-bold rounded-md transition cursor-pointer"
                                 >
-                                    <FaUndo size={11} /> Send Back
+                                    <FaUndo size={10} /> Send Back
                                 </button>
                                 <button
+                                    type="button"
                                     onClick={() => setActionModal({ type: 'reject', plan: selectedPlan })}
-                                    className="adm-btn"
-                                    style={{ background: '#fee2e2', color: '#dc2626', border: '1px solid #fecaca', padding: '9px 14px' }}
+                                    className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold rounded-md transition cursor-pointer"
                                 >
-                                    <FaTimes /> Reject
+                                    <FaTimes size={10} /> Reject
                                 </button>
                             </div>
                         )}
                     </div>
 
-                    {/* Preview Events details list */}
-                    <div style={{ background: '#ffffff', borderRadius: 14, padding: 20, boxShadow: '0 1px 3px rgba(0,0,0,0.03)', border: '1px solid #e2e8f0' }}>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
-                            <h3 style={{ margin: 0, fontSize: 14, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.4px', color: '#1e293b' }}>
-                                Scheduled Events Timeline ({previewEvents.length} events)
+                    {/* Preview Events List */}
+                    <div className="bg-white border border-slate-200 rounded-lg p-5 shadow-xs">
+                        <div className="flex items-center justify-between pb-3 mb-3 border-b border-slate-100">
+                            <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700">
+                                Scheduled Events ({previewEvents.length})
                             </h3>
                         </div>
 
                         {previewEvents.length === 0 ? (
-                            <div style={{ textAlign: 'center', padding: 36, color: '#94a3b8', fontSize: 13 }}>
+                            <div className="p-8 text-center text-slate-400 text-xs">
                                 No events scheduled in this academic calendar.
                             </div>
                         ) : (
-                            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                                {previewEvents.map((e) => {
-                                    const cColor = CATEGORY_COLORS[e.eventCategory] || '#6b7280';
+                            <div className="space-y-2">
+                                {previewEvents.map((evt) => {
+                                    const style = getCategoryStyle(evt.eventCategory);
                                     return (
                                         <div
-                                            key={e._id}
-                                            style={{
-                                                display: 'flex',
-                                                padding: '11px 16px',
-                                                background: '#f8fafc',
-                                                borderLeft: `4px solid ${cColor}`,
-                                                borderRadius: '0 8px 8px 0',
-                                                alignItems: 'center',
-                                                gap: 14
-                                            }}
+                                            key={evt._id}
+                                            className={`p-3 rounded-md border flex items-center gap-3 ${
+                                                style.bg
+                                            } ${style.border} ${style.borderLeft} border-l-[3px]`}
                                         >
-                                            <div style={{ background: cColor + '18', color: cColor, fontWeight: 800, fontSize: 11.5, padding: '5px 10px', borderRadius: 6, minWidth: 76, textAlign: 'center' }}>
-                                                {new Date(e.startDate).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}
+                                            <div className="px-2.5 py-1 rounded bg-white font-mono font-bold text-xs text-slate-800 border border-slate-200 shrink-0 min-w-[70px] text-center">
+                                                {new Date(evt.startDate).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}
                                             </div>
-                                            <div style={{ flex: 1 }}>
-                                                <div style={{ fontWeight: 700, fontSize: 13.5, color: '#0f172a' }}>{e.title}</div>
-                                                <div style={{ fontSize: 12, color: '#64748b', marginTop: 2 }}>
-                                                    <span style={{ fontWeight: 600, color: cColor }}>{e.eventCategory}</span>
-                                                    {e.eventType && ` • ${e.eventType}`}
-                                                    {e.venue && ` • 📍 ${e.venue}`}
-                                                    {e.description && ` • ${e.description}`}
+                                            <div className="flex-1 min-w-0">
+                                                <div className="text-xs font-bold text-slate-900 truncate">
+                                                    {evt.title}
+                                                </div>
+                                                <div className="text-[11px] text-slate-500 font-medium mt-0.5 truncate">
+                                                    <span className={`font-semibold ${style.text}`}>{evt.eventCategory}</span>
+                                                    {evt.eventType ? ` • ${evt.eventType}` : ''}
+                                                    {evt.venue ? ` • 📍 ${evt.venue}` : ''}
+                                                    {evt.description ? ` • ${evt.description}` : ''}
                                                 </div>
                                             </div>
                                         </div>
@@ -656,65 +491,78 @@ export default function DeanCalendar() {
                 </div>
             )}
 
-            {/* ─── ACTION CONFIRMATION / REASON MODAL ─── */}
+            {/* ─── ACTION REASON CONFIRMATION MODAL ─── */}
             {actionModal && (
-                <div style={{ position: 'fixed', inset: 0, background: 'rgba(15, 23, 42, 0.45)', zIndex: 1000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20, backdropFilter: 'blur(3px)' }}>
-                    <div style={{ background: '#ffffff', borderRadius: 16, width: '100%', maxWidth: 460, padding: 24, boxShadow: '0 20px 40px rgba(0,0,0,0.2)', border: '1px solid #e2e8f0' }}>
-                        <div style={{ marginBottom: 14 }}>
-                            <h3 style={{ margin: '0 0 4px', fontSize: 17, fontWeight: 800, color: '#0f172a' }}>
-                                {actionModal.type === 'approve' && '✅ Approve Academic Calendar'}
-                                {actionModal.type === 'reject' && '❌ Reject Academic Calendar'}
-                                {actionModal.type === 'request' && '🔄 Send Back for Revision'}
+                <div
+                    className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs animate-in fade-in duration-150"
+                    onClick={() => setActionModal(null)}
+                    role="dialog"
+                    aria-modal="true"
+                >
+                    <div
+                        className="bg-white w-full max-w-md rounded-xl shadow-xl border border-slate-200 p-5 space-y-4"
+                        onClick={(e) => e.stopPropagation()}
+                    >
+                        <div>
+                            <h3 className="text-sm font-bold text-slate-900">
+                                {actionModal.type === 'approve' && 'Approve Academic Calendar'}
+                                {actionModal.type === 'reject' && 'Reject Academic Calendar'}
+                                {actionModal.type === 'request' && 'Send Back for Revision'}
                             </h3>
-                            <p style={{ margin: 0, fontSize: 12.5, color: '#64748b' }}>
-                                {actionModal.plan.department || 'Department'} • {actionModal.plan.academicYearLabel} • {actionModal.plan.semesterName}
+                            <p className="text-xs text-slate-500 mt-0.5">
+                                {actionModal.plan.department || 'Department'} · {actionModal.plan.academicYearLabel} · {actionModal.plan.semesterName}
                             </p>
                         </div>
 
                         {actionModal.type === 'approve' ? (
-                            <div style={{ background: '#ecfdf5', color: '#047857', border: '1px solid #a7f3d0', padding: '11px 13px', borderRadius: 8, fontSize: 12.5, marginBottom: 14, lineHeight: 1.5 }}>
-                                <strong>Publication Notice:</strong> Approving this calendar will make all scheduled events visible to faculty, students, and staff as the official calendar.
+                            <div className="p-3 bg-emerald-50/80 border border-emerald-200 rounded-md text-emerald-900 text-xs leading-relaxed font-medium">
+                                <strong>Publication Confirmation:</strong> Approving this calendar will officially publish all scheduled events across faculty, students, and staff timetables.
                             </div>
                         ) : (
-                            <div style={{ background: '#fffbeb', color: '#92400e', border: '1px solid #fde68a', padding: '11px 13px', borderRadius: 8, fontSize: 12.5, marginBottom: 14, lineHeight: 1.5 }}>
+                            <div className="p-3 bg-amber-50/80 border border-amber-200 rounded-md text-amber-900 text-xs leading-relaxed font-medium">
                                 {actionModal.type === 'request'
-                                    ? 'Specify revision instructions for the HOD so they can update and resubmit the calendar.'
-                                    : 'Please provide a clear justification for rejecting this academic calendar submission.'}
+                                    ? 'Specify revision instructions for the HOD so they can make required corrections and resubmit.'
+                                    : 'Please provide a clear justification for rejecting this department calendar submission.'}
                             </div>
                         )}
 
-                        <div style={{ marginBottom: 16 }}>
-                            <label style={{ display: 'block', fontSize: 12, fontWeight: 700, color: '#475569', marginBottom: 6 }}>
-                                {actionModal.type === 'approve' ? 'Comments (Optional)' : 'Instructions / Reason *'}
+                        <div>
+                            <label className="block text-xs font-semibold text-slate-700 mb-1">
+                                {actionModal.type === 'approve' ? 'Comments (Optional)' : 'Instructions / Justification *'}
                             </label>
                             <textarea
                                 value={comment}
-                                onChange={e => setComment(e.target.value)}
-                                placeholder={actionModal.type === 'approve' ? 'Optional remarks for HOD...' : 'Enter mandatory explanation...'}
-                                style={{ width: '100%', padding: '9px 12px', border: '1.5px solid #cbd5e1', borderRadius: 8, fontSize: 13, outline: 'none', height: 85, resize: 'vertical', fontFamily: 'inherit', boxSizing: 'border-box' }}
+                                onChange={(e) => setComment(e.target.value)}
+                                placeholder={actionModal.type === 'approve' ? 'Optional remarks for HOD...' : 'Enter explanation...'}
+                                rows={3}
+                                className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-md text-xs text-slate-800 placeholder-slate-400 focus:bg-white focus:outline-hidden focus:ring-1 focus:ring-blue-500"
                             />
                         </div>
 
-                        <div style={{ display: 'flex', gap: 10 }}>
+                        <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
                             <button
-                                onClick={() => { setActionModal(null); setComment(''); }}
-                                className="adm-btn"
-                                style={{ flex: 1, background: '#f1f5f9', color: '#475569', padding: 10 }}
+                                type="button"
+                                onClick={() => {
+                                    setActionModal(null);
+                                    setComment('');
+                                }}
+                                className="px-3.5 py-1.5 bg-white border border-slate-300 text-slate-700 text-xs font-semibold rounded-md hover:bg-slate-100 transition cursor-pointer"
                             >
                                 Cancel
                             </button>
+
                             <button
+                                type="button"
                                 onClick={handleAction}
                                 disabled={processing || (actionModal.type !== 'approve' && !comment.trim())}
-                                className="adm-btn"
-                                style={{
-                                    flex: 1, padding: 10, color: '#ffffff',
-                                    background: actionModal.type === 'approve' ? '#059669' : actionModal.type === 'reject' ? '#dc2626' : '#d97706',
-                                    opacity: (actionModal.type !== 'approve' && !comment.trim()) ? 0.6 : 1
-                                }}
+                                className={`inline-flex items-center gap-1.5 px-4 py-1.5 text-xs font-bold text-white rounded-md transition shadow-2xs cursor-pointer disabled:opacity-50 ${
+                                    actionModal.type === 'approve' ? 'bg-emerald-600 hover:bg-emerald-700' :
+                                    actionModal.type === 'reject' ? 'bg-rose-600 hover:bg-rose-700' :
+                                    'bg-amber-600 hover:bg-amber-700'
+                                }`}
                             >
-                                {processing ? <FaSpinner style={{ animation: 'spin 1s linear infinite' }} /> : null}
-                                Confirm Action
+                                {processing && <FaSpinner size={10} className="animate-spin" />}
+                                Confirm Decision
                             </button>
                         </div>
                     </div>

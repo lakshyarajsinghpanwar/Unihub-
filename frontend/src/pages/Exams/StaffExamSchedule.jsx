@@ -177,6 +177,19 @@ const StaffExamSchedule = () => {
         return () => document.removeEventListener('mousedown', handleClickOutside);
     }, []);
 
+    // Close modals on Escape key
+    useEffect(() => {
+        const handleKeyDown = (e) => {
+            if (e.key === 'Escape') {
+                if (selectedExam) setSelectedExam(null);
+                else if (showWizard) setShowWizard(false);
+                else if (showSingleForm) setShowSingleForm(false);
+            }
+        };
+        window.addEventListener('keydown', handleKeyDown);
+        return () => window.removeEventListener('keydown', handleKeyDown);
+    }, [selectedExam, showWizard, showSingleForm]);
+
     const loadAcademicYears = async () => {
         try {
             const res = await axios.get(`${CAL_API}/years`, config);
@@ -966,15 +979,14 @@ const StaffExamSchedule = () => {
     return (
         <div className="max-w-7xl mx-auto p-4 sm:p-6 lg:p-8 min-h-screen space-y-6 text-gray-800">
             {/* Header */}
-            <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 pb-2 border-b border-gray-100">
+            {/* Header Section */}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-gray-200">
                 <div>
-                    <h1 className="text-2xl sm:text-3xl font-extrabold text-gray-900 tracking-tight flex items-center gap-2.5">
-                        <span className="p-2.5 bg-emerald-600 text-white rounded-xl shadow-md shadow-emerald-100 inline-flex items-center justify-center">
-                            <FaClipboardList size={18} />
-                        </span>
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-gray-400">Examination Office</div>
+                    <h1 className="text-xl font-bold text-gray-900 tracking-tight mt-0.5">
                         Exam Schedule Management
                     </h1>
-                    <p className="text-xs sm:text-sm text-gray-500 mt-1 font-medium">
+                    <p className="text-xs text-gray-500 mt-0.5 font-medium">
                         {isExamOfficer
                             ? 'Create examination sessions, auto-schedule timetables, and submit for Registrar review.'
                             : isRegistrar
@@ -985,71 +997,71 @@ const StaffExamSchedule = () => {
                 <div className="flex items-center gap-2 w-full sm:w-auto">
                     <button
                         onClick={handleExportCSV}
-                        className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-3.5 py-2 bg-white border border-gray-200 text-gray-700 rounded-xl text-xs font-semibold hover:bg-gray-50 hover:border-gray-300 transition-all shadow-sm"
+                        className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-3 py-1.5 bg-white border border-gray-200 text-gray-700 rounded-md text-xs font-semibold hover:bg-gray-50 transition-colors shadow-xs"
                     >
-                        <FaFileExcel className="text-emerald-600" size={13} /> Export CSV
+                        <FaFileExcel className="text-emerald-600" size={12} /> Export CSV
                     </button>
                     <button
                         onClick={() => window.print()}
-                        className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-3.5 py-2 bg-white border border-gray-200 text-gray-700 rounded-xl text-xs font-semibold hover:bg-gray-50 hover:border-gray-300 transition-all shadow-sm"
+                        className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-3 py-1.5 bg-white border border-gray-200 text-gray-700 rounded-md text-xs font-semibold hover:bg-gray-50 transition-colors shadow-xs"
                     >
-                        <FaFilePdf className="text-rose-600" size={13} /> Print
+                        <FaFilePdf className="text-rose-600" size={12} /> Print
                     </button>
                     <button
                         onClick={openWizardModal}
-                        className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-4 py-2 bg-emerald-600 text-white rounded-xl text-xs font-bold hover:bg-emerald-700 transition-all shadow-md shadow-emerald-200"
+                        className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 bg-blue-600 text-white rounded-md text-xs font-semibold hover:bg-blue-700 transition-colors shadow-xs"
                     >
-                        <FaMagic size={13} /> + Create Exam Session
+                        <FaMagic size={12} /> + Create Exam Session
                     </button>
                 </div>
             </div>
 
-            {/* Statistics Cards (One Row) */}
+            {/* Statistics Metric Strip */}
             {stats && (
-                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
-                    <div className="bg-white p-3.5 rounded-2xl border border-gray-200/70 shadow-sm flex items-center justify-between">
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+                    <div className="bg-white p-3 rounded-lg border border-gray-200 shadow-xs flex items-center justify-between">
                         <div>
-                            <p className="text-[11px] font-bold text-gray-400 uppercase tracking-wider">Total</p>
-                            <p className="text-xl font-extrabold text-gray-900 mt-0.5">{stats.total}</p>
+                            <p className="text-[10px] font-bold text-gray-400 uppercase tracking-wider">Total</p>
+                            <p className="text-lg font-bold text-gray-900 mt-0.5">{stats.total}</p>
                         </div>
-                        <div className="p-2 bg-gray-100 text-gray-600 rounded-xl"><FaLayerGroup size={14} /></div>
+                        <div className="p-1.5 bg-gray-100 text-gray-600 rounded"><FaLayerGroup size={12} /></div>
                     </div>
-                    <div className="bg-white p-3.5 rounded-2xl border border-gray-200/70 shadow-sm flex items-center justify-between">
+                    <div className="bg-white p-3 rounded-lg border border-gray-200 shadow-xs flex items-center justify-between">
                         <div>
-                            <p className="text-[11px] font-bold text-gray-500 uppercase tracking-wider">Draft</p>
-                            <p className="text-xl font-extrabold text-gray-700 mt-0.5">{stats.draft}</p>
+                            <p className="text-[10px] font-bold text-gray-500 uppercase tracking-wider">Draft</p>
+                            <p className="text-lg font-bold text-gray-700 mt-0.5">{stats.draft}</p>
                         </div>
-                        <div className="p-2 bg-gray-100 text-gray-500 rounded-xl"><FaEdit size={14} /></div>
+                        <div className="p-1.5 bg-gray-100 text-gray-500 rounded"><FaEdit size={12} /></div>
                     </div>
-                    <div className="bg-amber-50/60 p-3.5 rounded-2xl border border-amber-200/60 shadow-sm flex items-center justify-between">
+                    <div className="bg-white p-3 rounded-lg border border-gray-200 shadow-xs flex items-center justify-between">
                         <div>
-                            <p className="text-[11px] font-bold text-amber-700 uppercase tracking-wider">Pending Reg.</p>
-                            <p className="text-xl font-extrabold text-amber-800 mt-0.5">{stats.pendingRegistrar || 0}</p>
+                            <p className="text-[10px] font-bold text-amber-700 uppercase tracking-wider">Pending Reg.</p>
+                            <p className="text-lg font-bold text-amber-800 mt-0.5">{stats.pendingRegistrar || 0}</p>
                         </div>
-                        <div className="p-2 bg-amber-100/80 text-amber-700 rounded-xl"><FaPaperPlane size={14} /></div>
+                        <div className="p-1.5 bg-amber-50 text-amber-700 rounded border border-amber-200"><FaPaperPlane size={12} /></div>
                     </div>
                     {isRegistrar && (
-                        <div className="bg-yellow-50/60 p-3.5 rounded-2xl border border-yellow-200/60 shadow-sm flex items-center justify-between">
+                        <div className="bg-white p-3 rounded-lg border border-gray-200 shadow-xs flex items-center justify-between">
                             <div>
-                                <p className="text-[11px] font-bold text-yellow-800 uppercase tracking-wider">Pending Appr.</p>
-                                <p className="text-xl font-extrabold text-yellow-900 mt-0.5">{stats.pendingApproval || 0}</p>
+                                <p className="text-[10px] font-bold text-yellow-800 uppercase tracking-wider">Pending Appr.</p>
+                                <p className="text-lg font-bold text-yellow-900 mt-0.5">{stats.pendingApproval || 0}</p>
                             </div>
-                            <div className="p-2 bg-yellow-100/80 text-yellow-800 rounded-xl"><FaRedo size={14} /></div>
+                            <div className="p-1.5 bg-yellow-50 text-yellow-800 rounded border border-yellow-200"><FaRedo size={12} /></div>
                         </div>
                     )}
-                    <div className="bg-emerald-50/60 p-3.5 rounded-2xl border border-emerald-200/60 shadow-sm flex items-center justify-between">
+                    <div className="bg-white p-3 rounded-lg border border-gray-200 shadow-xs flex items-center justify-between">
                         <div>
-                            <p className="text-[11px] font-bold text-emerald-700 uppercase tracking-wider">Published</p>
-                            <p className="text-xl font-extrabold text-emerald-800 mt-0.5">{stats.published}</p>
+                            <p className="text-[10px] font-bold text-emerald-700 uppercase tracking-wider">Published</p>
+                            <p className="text-lg font-bold text-emerald-800 mt-0.5">{stats.published}</p>
                         </div>
-                        <div className="p-2 bg-emerald-100/80 text-emerald-700 rounded-xl"><FaCheckCircle size={14} /></div>
+                        <div className="p-1.5 bg-emerald-50 text-emerald-700 rounded border border-emerald-200"><FaCheckCircle size={12} /></div>
                     </div>
-                    <div className="bg-slate-50 p-3.5 rounded-2xl border border-slate-200 shadow-sm flex items-center justify-between">
+                    <div className="bg-white p-3 rounded-lg border border-gray-200 shadow-xs flex items-center justify-between">
                         <div>
-                            <p className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Archived</p>
-                            <p className="text-xl font-extrabold text-slate-700 mt-0.5">{stats.archived}</p>
+                            <p className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Archived</p>
+                            <p className="text-lg font-bold text-slate-700 mt-0.5">{stats.archived}</p>
                         </div>
-                        <div className="p-2 bg-slate-200/70 text-slate-600 rounded-xl"><FaArchive size={14} /></div>
+                        <div className="p-1.5 bg-slate-100 text-slate-600 rounded border border-slate-200"><FaArchive size={12} /></div>
                     </div>
                 </div>
             )}
@@ -1412,56 +1424,56 @@ const StaffExamSchedule = () => {
             {/* ── MULTI-STEP EXAM SESSION CREATION WIZARD MODAL ── */}
             {/* ========================================================================= */}
             {showWizard && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-black/70 backdrop-blur-md" onClick={() => setShowWizard(false)}>
-                    <div className="bg-white rounded-3xl w-full max-w-5xl shadow-2xl overflow-hidden max-h-[92vh] flex flex-col" onClick={e => e.stopPropagation()}>
+                <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-gray-900/50 backdrop-blur-xs" onClick={() => setShowWizard(false)}>
+                    <div className="bg-white rounded-xl w-full max-w-5xl shadow-xl overflow-hidden max-h-[88vh] flex flex-col border border-gray-200" onClick={e => e.stopPropagation()}>
                         
                         {/* Wizard Header */}
-                        <div className="bg-gradient-to-r from-emerald-800 to-emerald-700 px-6 py-4 text-white flex justify-between items-center shadow-md">
-                            <div className="flex items-center gap-3">
-                                <div className="p-2 bg-emerald-600/80 rounded-xl">
-                                    <FaMagic size={18} />
+                        <div className="bg-white border-b border-gray-200 px-6 py-3.5 flex justify-between items-center">
+                            <div className="flex items-center gap-2.5">
+                                <div className="p-1.5 bg-blue-50 text-blue-600 rounded-md">
+                                    <FaUniversity size={15} />
                                 </div>
                                 <div>
-                                    <h2 className="text-base sm:text-lg font-extrabold tracking-tight">Create Examination Session</h2>
-                                    <p className="text-[11px] text-emerald-100">Step {wizardStep} of 5 · University ERP Session Builder</p>
+                                    <h2 className="text-sm font-bold text-gray-900">Create Examination Session</h2>
+                                    <p className="text-[11px] text-gray-500">Step {wizardStep} of 5 · University ERP Session Builder</p>
                                 </div>
                             </div>
-                            <button onClick={() => setShowWizard(false)} className="p-1.5 bg-white/10 hover:bg-white/20 rounded-xl transition text-white">
-                                <FaTimes size={14} />
+                            <button onClick={() => setShowWizard(false)} className="p-1.5 text-gray-400 hover:text-gray-700 hover:bg-gray-100 rounded-md transition">
+                                <FaTimes size={13} />
                             </button>
                         </div>
 
                         {/* Wizard Step Indicator Bar */}
-                        <div className="bg-gray-50 border-b border-gray-200/70 px-6 py-3">
+                        <div className="bg-gray-50/80 border-b border-gray-200 px-6 py-2.5">
                             <div className="flex items-center justify-between max-w-3xl mx-auto">
                                 {[
-                                    { step: 1, label: '1. Session Setup' },
-                                    { step: 2, label: '2. Auto Subjects' },
-                                    { step: 3, label: '3. Timetable Builder' },
+                                    { step: 1, label: '1. Setup' },
+                                    { step: 2, label: '2. Subjects' },
+                                    { step: 3, label: '3. Timetable' },
                                     { step: 4, label: '4. Conflicts' },
                                     { step: 5, label: '5. Preview & Save' },
                                 ].map((item, idx) => (
                                     <div key={item.step} className="flex items-center">
                                         <div
                                             onClick={() => { if (item.step < wizardStep) setWizardStep(item.step); }}
-                                            className={`flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold transition cursor-pointer ${
+                                            className={`flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold transition cursor-pointer ${
                                                 wizardStep === item.step
-                                                    ? 'bg-emerald-600 text-white shadow-sm ring-2 ring-emerald-200'
+                                                    ? 'bg-blue-600 text-white shadow-xs'
                                                     : item.step < wizardStep
-                                                        ? 'bg-emerald-100 text-emerald-800 hover:bg-emerald-200'
+                                                        ? 'bg-blue-50 text-blue-700 hover:bg-blue-100'
                                                         : 'bg-gray-200 text-gray-500 cursor-not-allowed'
                                             }`}
                                         >
                                             <span>{item.label}</span>
                                         </div>
-                                        {idx < 4 && <div className={`h-0.5 w-4 sm:w-8 mx-1 ${wizardStep > item.step ? 'bg-emerald-500' : 'bg-gray-200'}`} />}
+                                        {idx < 4 && <div className={`h-0.5 w-4 sm:w-8 mx-1 ${wizardStep > item.step ? 'bg-blue-500' : 'bg-gray-200'}`} />}
                                     </div>
                                 ))}
                             </div>
                         </div>
 
                         {/* Wizard Content Body */}
-                        <div className="p-6 overflow-y-auto flex-1 space-y-6 text-xs">
+                        <div className="p-5 overflow-y-auto flex-1 space-y-4 text-xs">
                             
                             {/* STEP 1: SESSION SETUP */}
                             {wizardStep === 1 && (
@@ -2320,67 +2332,178 @@ const StaffExamSchedule = () => {
 
             {/* Detail View Modal */}
             {selectedExam && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm" onClick={() => setSelectedExam(null)}>
-                    <div className="bg-white rounded-3xl w-full max-w-2xl shadow-2xl overflow-hidden max-h-[90vh] flex flex-col" onClick={e => e.stopPropagation()}>
-                        <div className="bg-gradient-to-br from-emerald-700 to-emerald-600 px-6 py-5 text-white flex justify-between items-start">
+                <div
+                    className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-gray-900/50 backdrop-blur-xs"
+                    onClick={() => setSelectedExam(null)}
+                >
+                    <div
+                        className="bg-white rounded-xl w-full max-w-2xl shadow-xl overflow-hidden max-h-[85vh] border border-gray-200 flex flex-col animate-in fade-in duration-150"
+                        onClick={(e) => e.stopPropagation()}
+                    >
+                        {/* Clean White Institutional Header */}
+                        <div className="p-4 bg-white border-b border-gray-200 flex justify-between items-start">
                             <div>
-                                <h2 className="text-xl font-extrabold">{selectedExam.subject}</h2>
-                                <div className="flex items-center gap-2 mt-2">
+                                <div className="text-[10px] font-bold uppercase tracking-wider text-blue-600">Examination Details</div>
+                                <h3 className="text-base font-bold text-gray-900 mt-0.5">{selectedExam.subject}</h3>
+                                <div className="flex flex-wrap items-center gap-2 mt-1.5 text-xs">
+                                    <span className="font-mono font-semibold text-gray-700 bg-gray-100 px-1.5 py-0.5 rounded text-[11px]">
+                                        {selectedExam.subjectCode || '—'}
+                                    </span>
+                                    <span className="text-gray-300">•</span>
                                     <TypeBadge type={selectedExam.examType} />
                                     <StatusPill status={selectedExam.status} />
                                 </div>
                             </div>
-                            <button onClick={() => setSelectedExam(null)} className="p-1.5 bg-white/10 rounded-xl hover:bg-white/20 text-white transition"><FaTimes size={14} /></button>
+                            <button
+                                onClick={() => setSelectedExam(null)}
+                                className="p-1.5 text-gray-400 hover:text-gray-700 hover:bg-gray-100 rounded-md transition cursor-pointer"
+                                title="Close"
+                                aria-label="Close"
+                            >
+                                <FaTimes size={14} />
+                            </button>
                         </div>
 
-                        <div className="p-6 overflow-y-auto space-y-5 text-xs">
-                            {/* Academic & Schedule Cards Grid */}
-                            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-                                <div className="bg-gray-50 p-3 rounded-xl border border-gray-100">
-                                    <p className="text-[10px] font-bold text-gray-400 uppercase">Department</p>
-                                    <p className="font-bold text-gray-900 mt-0.5">{selectedExam.department}</p>
+                        {/* Structured Sections Body */}
+                        <div className="p-4 overflow-y-auto space-y-4 text-xs bg-gray-50/40">
+                            {/* SECTION 1: EXAMINATION */}
+                            <div className="bg-white p-3 rounded-lg border border-gray-200 space-y-2">
+                                <div className="text-[10px] font-bold uppercase tracking-wider text-gray-500 pb-1 border-b border-gray-100">
+                                    Examination Information
                                 </div>
-                                <div className="bg-gray-50 p-3 rounded-xl border border-gray-100">
-                                    <p className="text-[10px] font-bold text-gray-400 uppercase">Semester / Division</p>
-                                    <p className="font-bold text-gray-900 mt-0.5">Sem {selectedExam.semester} ({selectedExam.division})</p>
-                                </div>
-                                <div className="bg-gray-50 p-3 rounded-xl border border-gray-100">
-                                    <p className="text-[10px] font-bold text-gray-400 uppercase">Subject Code</p>
-                                    <p className="font-bold text-gray-900 font-mono mt-0.5">{selectedExam.subjectCode || '—'}</p>
-                                </div>
-                                <div className="bg-gray-50 p-3 rounded-xl border border-gray-100">
-                                    <p className="text-[10px] font-bold text-gray-400 uppercase">Date</p>
-                                    <p className="font-bold text-gray-900 mt-0.5">{formatDate(selectedExam.examDate)}</p>
-                                </div>
-                                <div className="bg-gray-50 p-3 rounded-xl border border-gray-100">
-                                    <p className="text-[10px] font-bold text-gray-400 uppercase">Time & Duration</p>
-                                    <p className="font-bold text-gray-900 mt-0.5">
-                                        {formatTime(selectedExam.startTime)} - {formatTime(selectedExam.endTime)} ({selectedExam.duration || '—'} min)
-                                    </p>
-                                </div>
-                                <div className="bg-gray-50 p-3 rounded-xl border border-gray-100">
-                                    <p className="text-[10px] font-bold text-gray-400 uppercase">Max / Pass Marks</p>
-                                    <p className="font-bold text-gray-900 mt-0.5">{selectedExam.maxMarks || 100} / {selectedExam.passingMarks || 40}</p>
+                                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                                    <div>
+                                        <span className="text-[10px] font-bold uppercase text-gray-400">Subject</span>
+                                        <div className="font-semibold text-gray-900 mt-0.5">{selectedExam.subject}</div>
+                                    </div>
+                                    <div>
+                                        <span className="text-[10px] font-bold uppercase text-gray-400">Subject Code</span>
+                                        <div className="font-mono font-bold text-blue-700 mt-0.5">{selectedExam.subjectCode || '—'}</div>
+                                    </div>
+                                    <div>
+                                        <span className="text-[10px] font-bold uppercase text-gray-400">Exam Type</span>
+                                        <div className="font-semibold text-gray-800 mt-0.5">{selectedExam.examType}</div>
+                                    </div>
+                                    <div>
+                                        <span className="text-[10px] font-bold uppercase text-gray-400">Academic Year</span>
+                                        <div className="font-semibold text-gray-800 mt-0.5">{selectedExam.academicYear || '—'}</div>
+                                    </div>
                                 </div>
                             </div>
 
-                            {/* Workflow Timeline Details */}
-                            <div className="bg-gray-50/70 rounded-2xl p-4 border border-gray-200/60 space-y-2">
-                                <p className="text-[10px] font-bold text-gray-400 uppercase tracking-wider mb-2">Workflow Information</p>
+                            {/* SECTION 2: SCHEDULE */}
+                            <div className="bg-white p-3 rounded-lg border border-gray-200 space-y-2">
+                                <div className="text-[10px] font-bold uppercase tracking-wider text-gray-500 pb-1 border-b border-gray-100">
+                                    Schedule & Timings
+                                </div>
+                                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                                    <div>
+                                        <span className="text-[10px] font-bold uppercase text-gray-400">Exam Date</span>
+                                        <div className="font-semibold text-gray-900 mt-0.5">{formatDate(selectedExam.examDate)}</div>
+                                    </div>
+                                    <div>
+                                        <span className="text-[10px] font-bold uppercase text-gray-400">Time Window</span>
+                                        <div className="font-semibold text-gray-900 mt-0.5">
+                                            {formatTime(selectedExam.startTime)} – {formatTime(selectedExam.endTime)}
+                                        </div>
+                                    </div>
+                                    <div>
+                                        <span className="text-[10px] font-bold uppercase text-gray-400">Duration</span>
+                                        <div className="font-semibold text-gray-800 mt-0.5">{selectedExam.duration || '—'} minutes</div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            {/* SECTION 3: ACADEMIC SCOPE */}
+                            <div className="bg-white p-3 rounded-lg border border-gray-200 space-y-2">
+                                <div className="text-[10px] font-bold uppercase tracking-wider text-gray-500 pb-1 border-b border-gray-100">
+                                    Academic Scope
+                                </div>
+                                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                                    <div className="col-span-2 sm:col-span-1">
+                                        <span className="text-[10px] font-bold uppercase text-gray-400">Department</span>
+                                        <div className="font-semibold text-gray-900 mt-0.5">{selectedExam.department || 'Not assigned'}</div>
+                                    </div>
+                                    <div>
+                                        <span className="text-[10px] font-bold uppercase text-gray-400">Semester</span>
+                                        <div className="font-semibold text-gray-800 mt-0.5">Semester {selectedExam.semester}</div>
+                                    </div>
+                                    <div>
+                                        <span className="text-[10px] font-bold uppercase text-gray-400">Division</span>
+                                        <div className="font-semibold text-gray-800 mt-0.5">{selectedExam.division || 'Not assigned'}</div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            {/* SECTION 4: MARKING SCHEME */}
+                            <div className="bg-white p-3 rounded-lg border border-gray-200 space-y-2">
+                                <div className="text-[10px] font-bold uppercase tracking-wider text-gray-500 pb-1 border-b border-gray-100">
+                                    Marking Scheme
+                                </div>
+                                <div className="grid grid-cols-2 gap-2.5">
+                                    <div>
+                                        <span className="text-[10px] font-bold uppercase text-gray-400">Maximum Marks</span>
+                                        <div className="font-bold text-gray-900 mt-0.5">{selectedExam.maxMarks || 100}</div>
+                                    </div>
+                                    <div>
+                                        <span className="text-[10px] font-bold uppercase text-gray-400">Passing Marks</span>
+                                        <div className="font-bold text-emerald-700 mt-0.5">{selectedExam.passingMarks || 40}</div>
+                                    </div>
+                                </div>
+                            </div>
+
+                            {/* SECTION 5: WORKFLOW & AUDIT */}
+                            <div className="bg-white p-3 rounded-lg border border-gray-200 space-y-2">
+                                <div className="text-[10px] font-bold uppercase tracking-wider text-gray-500 pb-1 border-b border-gray-100">
+                                    Workflow Details
+                                </div>
                                 <div className="grid grid-cols-2 gap-2 text-gray-700">
-                                    <div><span className="text-gray-400">Created By:</span> <strong className="text-gray-900">{selectedExam.createdBy?.name || '—'}</strong></div>
-                                    <div><span className="text-gray-400">Approved By:</span> <strong className="text-gray-900">{selectedExam.approvedBy?.name || '—'}</strong></div>
-                                    <div><span className="text-gray-400">Academic Year:</span> <strong className="text-gray-900">{selectedExam.academicYear || '—'}</strong></div>
-                                    <div><span className="text-gray-400">Published On:</span> <strong className="text-gray-900">{selectedExam.publishedAt ? formatDate(selectedExam.publishedAt) : '—'}</strong></div>
+                                    <div>
+                                        <span className="text-gray-400">Created By:</span>{' '}
+                                        <strong className="text-gray-900 font-semibold">{selectedExam.createdBy?.name || '—'}</strong>
+                                    </div>
+                                    <div>
+                                        <span className="text-gray-400">Approved By:</span>{' '}
+                                        <strong className="text-gray-900 font-semibold">{selectedExam.approvedBy?.name || '—'}</strong>
+                                    </div>
+                                    <div>
+                                        <span className="text-gray-400">Approved On:</span>{' '}
+                                        <strong className="text-gray-900 font-semibold">
+                                            {selectedExam.approvedAt ? formatDate(selectedExam.approvedAt) : '—'}
+                                        </strong>
+                                    </div>
+                                    <div>
+                                        <span className="text-gray-400">Published On:</span>{' '}
+                                        <strong className="text-gray-900 font-semibold">
+                                            {selectedExam.publishedAt ? formatDate(selectedExam.publishedAt) : '—'}
+                                        </strong>
+                                    </div>
                                 </div>
                             </div>
 
+                            {/* SECTION 6: INSTRUCTIONS (IF ANY) */}
                             {selectedExam.instructions && (
-                                <div className="bg-amber-50/70 p-3.5 rounded-2xl border border-amber-200/60 text-amber-900">
-                                    <p className="text-[10px] font-bold text-amber-700 uppercase mb-1">Instructions</p>
-                                    <p className="text-xs leading-relaxed">{selectedExam.instructions}</p>
+                                <div className="bg-amber-50/70 p-3 rounded-lg border border-amber-200/80 text-amber-900 space-y-1">
+                                    <div className="text-[10px] font-bold uppercase text-amber-700">Instructions</div>
+                                    <p className="text-xs leading-relaxed text-amber-900">{selectedExam.instructions}</p>
                                 </div>
                             )}
+                        </div>
+
+                        {/* Modal Footer */}
+                        <div className="p-3 bg-white border-t border-gray-200 flex justify-between items-center">
+                            <button
+                                onClick={() => window.print()}
+                                className="px-3 py-1.5 bg-white border border-gray-200 hover:bg-gray-50 text-gray-700 rounded-md text-xs font-semibold transition shadow-xs cursor-pointer"
+                            >
+                                Print Entry
+                            </button>
+                            <button
+                                onClick={() => setSelectedExam(null)}
+                                className="px-4 py-1.5 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-md text-xs font-semibold transition cursor-pointer"
+                            >
+                                Close
+                            </button>
                         </div>
                     </div>
                 </div>

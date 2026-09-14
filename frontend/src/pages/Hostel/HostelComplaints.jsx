@@ -1,245 +1,373 @@
-import { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import axios from 'axios';
 import { toast } from 'react-toastify';
 import {
-    FaSync, FaSearch, FaExclamationCircle, FaTimes, FaReply, FaExclamationTriangle
+    FaSearch, FaTimes, FaReply, FaExclamationCircle, FaCheckCircle, FaRobot
 } from 'react-icons/fa';
-
-const API = 'http://localhost:5001';
+import {
+    HOSTEL_API,
+    HostelPageHeader,
+    HostelSummaryStrip,
+    HostelStatusPill,
+    HostelPriorityPill,
+    HostelEmptyState,
+    HostelLoadingState,
+    HostelErrorState,
+    useAuthConfig,
+    inputCls,
+    selectCls,
+    labelCls,
+    btnPrimary,
+    btnSecondary,
+    modalBackdrop,
+    modalPanel
+} from './HostelShared';
 
 const STATUS_OPTIONS = ['Pending', 'In Review', 'In Progress', 'Resolved', 'Rejected'];
-const STATUS_COLORS = {
-    Pending: 'bg-gray-100 text-gray-600',
-    'In Review': 'bg-blue-100 text-blue-700',
-    'In Progress': 'bg-amber-100 text-amber-700',
-    Resolved: 'bg-green-100 text-green-700',
-    Rejected: 'bg-red-100 text-red-700',
-};
-const PRIORITY_COLORS = {
-    High: 'bg-red-100 text-red-700',
-    Medium: 'bg-amber-100 text-amber-700',
-    Low: 'bg-green-100 text-green-700',
-};
 
 const HostelComplaints = () => {
     const [complaints, setComplaints] = useState([]);
     const [loading, setLoading] = useState(true);
+    const [refreshing, setRefreshing] = useState(false);
     const [error, setError] = useState(null);
-    const [unauthorized, setUnauthorized] = useState(false);
     const [search, setSearch] = useState('');
     const [statusFilter, setStatusFilter] = useState('All');
 
-    const [detail, setDetail] = useState(null);
-    const [response, setResponse] = useState('');
+    // Response Modal State
+    const [activeComplaint, setActiveComplaint] = useState(null);
     const [newStatus, setNewStatus] = useState('');
+    const [responseText, setResponseText] = useState('');
     const [saving, setSaving] = useState(false);
 
-    const token = localStorage.getItem('token');
-    const config = { headers: { Authorization: `Bearer ${token}` } };
+    const config = useAuthConfig();
 
-    const fetchComplaints = useCallback(async () => {
-        setLoading(true);
+    const fetchComplaints = useCallback(async (isManual = false) => {
+        if (isManual) setRefreshing(true);
+        else setLoading(true);
         setError(null);
-        setUnauthorized(false);
+
         try {
             const params = {};
             if (search.trim()) params.search = search.trim();
             if (statusFilter !== 'All') params.status = statusFilter;
-            const res = await axios.get(`${API}/api/hostel/complaints`, { ...config, params });
+
+            const res = await axios.get(`${HOSTEL_API}/complaints`, { ...config, params });
             setComplaints(res.data);
         } catch (e) {
-            if (e.response?.status === 403) { setUnauthorized(true); setError('Not authorized'); }
-            else setError(e.response?.data?.message || 'Failed to load complaints.');
+            setError(e.response?.data?.message || 'Failed to load hostel complaints.');
         } finally {
             setLoading(false);
+            setRefreshing(false);
         }
     }, [search, statusFilter]);
 
-    useEffect(() => { fetchComplaints(); }, [fetchComplaints]);
+    useEffect(() => {
+        fetchComplaints();
+    }, [fetchComplaints]);
 
-    const submitUpdate = async (e) => {
+    const openResponseModal = (comp) => {
+        setActiveComplaint(comp);
+        setNewStatus(comp.status || 'In Progress');
+        setResponseText(comp.adminResponse || '');
+    };
+
+    const closeResponseModal = () => {
+        setActiveComplaint(null);
+        setNewStatus('');
+        setResponseText('');
+    };
+
+    const handleSaveResponse = async (e) => {
         e.preventDefault();
+        if (!activeComplaint) return;
         setSaving(true);
+
         try {
-            await axios.put(`${API}/api/complaints/${detail._id}`, {
-                status: newStatus || detail.status,
-                adminResponse: response,
+            await axios.put(`http://localhost:5001/api/complaints/${activeComplaint._id}`, {
+                status: newStatus,
+                adminResponse: responseText.trim()
             }, config);
-            toast.success('Complaint updated');
-            setDetail(null);
-            setResponse('');
-            fetchComplaints();
+
+            toast.success('Complaint response saved successfully');
+            closeResponseModal();
+            fetchComplaints(false);
         } catch (err) {
-            toast.error(err.response?.data?.message || 'Update failed');
+            toast.error(err.response?.data?.message || 'Failed to update complaint response');
         } finally {
             setSaving(false);
         }
     };
 
-    const badge = (val, map) => (
-        <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${map[val] || 'bg-gray-100 text-gray-600'}`}>{val}</span>
-    );
+    const pendingCount = complaints.filter(c => c.status === 'Pending').length;
+    const inProgressCount = complaints.filter(c => c.status === 'In Progress' || c.status === 'In Review').length;
+    const resolvedCount = complaints.filter(c => c.status === 'Resolved').length;
+
+    const summaryItems = [
+        {
+            label: 'Total Issues',
+            value: complaints.length,
+            sub: 'reported',
+            icon: <FaExclamationCircle />,
+            helper: 'Assigned floor issues',
+            helperClass: 'text-gray-500'
+        },
+        {
+            label: 'Pending',
+            value: pendingCount,
+            sub: 'unresolved',
+            icon: <FaExclamationCircle />,
+            helper: 'Requires response',
+            helperClass: 'text-amber-600'
+        },
+        {
+            label: 'In Progress',
+            value: inProgressCount,
+            sub: 'under review',
+            helper: 'Being remediated',
+            helperClass: 'text-blue-600'
+        },
+        {
+            label: 'Resolved',
+            value: resolvedCount,
+            sub: 'closed',
+            icon: <FaCheckCircle />,
+            helper: 'Completed issues',
+            helperClass: 'text-emerald-600'
+        }
+    ];
 
     return (
-        <div className="space-y-6">
-            <div className="bg-gradient-to-r from-blue-700 via-indigo-700 to-indigo-900 rounded-3xl p-8 text-white shadow-xl">
-                <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-                    <div>
-                        <span className="text-xs font-black uppercase tracking-widest text-blue-200">Hostel Warden</span>
-                        <h1 className="text-3xl font-black tracking-tight mt-1">Hostel Complaints</h1>
-                        <p className="text-blue-100 text-sm mt-1">Resolve issues reported by residents (Hostel Issues).</p>
+        <div className="space-y-4">
+            {/* Compact Header */}
+            <HostelPageHeader
+                title="Hostel Complaints"
+                subtitle="Resolve issues reported by residents within your assigned floors."
+                section="Hostel Management"
+                onRefresh={() => fetchComplaints(true)}
+                refreshing={refreshing}
+            />
+
+            {/* Compact Summary Strip */}
+            <HostelSummaryStrip items={summaryItems} />
+
+            {/* Compact Filter Toolbar */}
+            <div className="bg-white p-3 rounded-lg border border-gray-200 shadow-2xs">
+                <form
+                    onSubmit={(e) => { e.preventDefault(); fetchComplaints(); }}
+                    className="flex flex-col sm:flex-row items-center gap-2"
+                >
+                    <div className="relative flex-1 w-full">
+                        <FaSearch className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400 text-xs" />
+                        <input
+                            type="text"
+                            placeholder="Search subject, resident name, enrollment..."
+                            value={search}
+                            onChange={(e) => setSearch(e.target.value)}
+                            className={`${inputCls} pl-8`}
+                        />
                     </div>
-                    <button onClick={fetchComplaints} className="flex items-center gap-2 px-5 py-3 bg-white/10 hover:bg-white/20 backdrop-blur-md border border-white/20 rounded-2xl text-sm font-bold transition-all">
-                        <FaSync className={loading ? 'animate-spin' : ''} /> Refresh
-                    </button>
-                </div>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mt-6 pt-6 border-t border-white/10">
-                    <div className="bg-white/10 backdrop-blur-md rounded-2xl p-4">
-                        <p className="text-xs font-bold text-blue-200 uppercase tracking-wider">Total</p>
-                        <p className="text-2xl font-black mt-1">{complaints.length}</p>
+
+                    <div className="flex items-center gap-2 w-full sm:w-auto">
+                        <select
+                            value={statusFilter}
+                            onChange={(e) => setStatusFilter(e.target.value)}
+                            className={`${selectCls} sm:w-40`}
+                        >
+                            <option value="All">All Statuses</option>
+                            {STATUS_OPTIONS.map(st => (
+                                <option key={st} value={st}>{st}</option>
+                            ))}
+                        </select>
+
+                        <button type="submit" className={btnPrimary}>
+                            Search
+                        </button>
                     </div>
-                    <div className="bg-white/10 backdrop-blur-md rounded-2xl p-4">
-                        <p className="text-xs font-bold text-amber-200 uppercase tracking-wider">Pending</p>
-                        <p className="text-2xl font-black mt-1">{complaints.filter(c => c.status === 'Pending').length}</p>
-                    </div>
-                    <div className="bg-white/10 backdrop-blur-md rounded-2xl p-4">
-                        <p className="text-xs font-bold text-blue-200 uppercase tracking-wider">In Progress</p>
-                        <p className="text-2xl font-black mt-1">{complaints.filter(c => c.status === 'In Progress').length}</p>
-                    </div>
-                    <div className="bg-white/10 backdrop-blur-md rounded-2xl p-4">
-                        <p className="text-xs font-bold text-green-200 uppercase tracking-wider">Resolved</p>
-                        <p className="text-2xl font-black mt-1">{complaints.filter(c => c.status === 'Resolved').length}</p>
-                    </div>
-                </div>
+                </form>
             </div>
 
-            {unauthorized ? (
-                <div className="bg-red-50 border border-red-200 rounded-2xl p-12 text-center">
-                    <FaExclamationTriangle className="mx-auto text-4xl text-red-400 mb-3" />
-                    <h3 className="text-xl font-bold text-red-800">Access Forbidden</h3>
+            {/* Complaints Table */}
+            <div className="bg-white rounded-lg border border-gray-200 overflow-hidden shadow-2xs">
+                <div className="px-4 py-2.5 border-b border-gray-200 bg-gray-50/70 flex items-center justify-between">
+                    <div>
+                        <h2 className="text-xs font-bold text-gray-800 uppercase tracking-wide">
+                            Complaints Log ({complaints.length})
+                        </h2>
+                        <p className="text-[11px] text-gray-500">
+                            Maintenance, electrical, plumbing, and general hostel reports
+                        </p>
+                    </div>
                 </div>
-            ) : (
-                <>
-                    <div className="bg-white rounded-2xl p-6 shadow-sm border border-gray-100">
-                        <form onSubmit={(e) => { e.preventDefault(); fetchComplaints(); }} className="flex flex-col md:flex-row gap-3">
-                            <div className="relative flex-1">
-                                <FaSearch className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400" />
-                                <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search by subject, student, or enrollment..."
-                                    className="w-full pl-11 pr-4 py-3 bg-gray-50 border border-gray-200 rounded-xl text-sm font-medium focus:bg-white focus:border-blue-500 focus:ring-2 focus:ring-blue-100 transition-all" />
-                            </div>
-                            <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="px-4 py-3 bg-gray-50 border border-gray-200 rounded-xl text-sm font-semibold text-gray-700">
-                                <option value="All">All Statuses</option>
-                                {STATUS_OPTIONS.map(s => <option key={s} value={s}>{s}</option>)}
-                            </select>
-                            <button type="submit" className="px-6 py-3 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-sm font-bold transition-all shadow-md shadow-blue-500/20">Search</button>
-                        </form>
-                    </div>
 
-                    <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
-                        <div className="p-5 border-b border-gray-100">
-                            <h2 className="text-base font-black text-gray-900">Complaints ({complaints.length})</h2>
-                        </div>
-                        {loading ? (
-                            <div className="p-16 text-center text-gray-400">
-                                <div className="w-10 h-10 border-4 border-blue-500 border-t-transparent rounded-full animate-spin mx-auto mb-4" />
-                                <p className="text-sm font-bold">Loading...</p>
-                            </div>
-                        ) : error ? (
-                            <div className="p-16 text-center text-red-500 font-bold">{error}</div>
-                        ) : complaints.length === 0 ? (
-                            <div className="p-16 text-center text-gray-400">
-                                <FaExclamationCircle className="mx-auto text-4xl mb-3 text-gray-300" />
-                                <p className="text-base font-bold text-gray-700">No Complaints</p>
-                                <p className="text-xs text-gray-400 mt-1">Resident complaints routed to you will appear here.</p>
-                            </div>
-                        ) : (
-                            <div className="overflow-x-auto">
-                                <table className="w-full text-left text-xs border-collapse">
-                                    <thead>
-                                        <tr className="bg-gray-50/80 text-gray-500 font-black uppercase tracking-wider text-[10px] border-b border-gray-100">
-                                            <th className="py-3.5 px-4">Student</th>
-                                            <th className="py-3.5 px-4">Subject</th>
-                                            <th className="py-3.5 px-4">Category</th>
-                                            <th className="py-3.5 px-4">Priority</th>
-                                            <th className="py-3.5 px-4">Status</th>
-                                            <th className="py-3.5 px-4 text-center">Action</th>
-                                        </tr>
-                                    </thead>
-                                    <tbody className="divide-y divide-gray-100 font-medium text-gray-700">
-                                        {complaints.map((c) => (
-                                            <tr key={c._id} className="hover:bg-blue-50/50">
-                                                <td className="py-3.5 px-4">
-                                                    <div className="font-bold text-gray-900">{c.studentName}</div>
-                                                    <div className="text-[10px] font-mono text-blue-600">{c.enrollmentNo}</div>
-                                                </td>
-                                                <td className="py-3.5 px-4 font-semibold text-gray-800 max-w-[200px] truncate">{c.subject}</td>
-                                                <td className="py-3.5 px-4 text-gray-500">{c.category}</td>
-                                                <td className="py-3.5 px-4">{badge(c.priority, PRIORITY_COLORS)}</td>
-                                                <td className="py-3.5 px-4">{badge(c.status, STATUS_COLORS)}</td>
-                                                <td className="py-3.5 px-4 text-center">
-                                                    <button onClick={() => { setDetail(c); setResponse(''); setNewStatus(c.status); }} className="px-3 py-1 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-[11px] font-bold transition-all">
-                                                        Respond
-                                                    </button>
-                                                </td>
-                                            </tr>
-                                        ))}
-                                    </tbody>
-                                </table>
-                            </div>
-                        )}
+                {loading ? (
+                    <HostelLoadingState message="Loading hostel complaints..." />
+                ) : error ? (
+                    <HostelErrorState message={error} onRetry={() => fetchComplaints(true)} />
+                ) : complaints.length === 0 ? (
+                    <HostelEmptyState
+                        title="No complaints found"
+                        message="No unresolved complaints have been filed by students on your assigned floors."
+                    />
+                ) : (
+                    <div className="overflow-x-auto">
+                        <table className="w-full text-left text-xs border-collapse">
+                            <thead>
+                                <tr className="bg-gray-50/70 text-gray-600 font-semibold border-b border-gray-200">
+                                    <th className="py-2.5 px-3">Resident &amp; Room</th>
+                                    <th className="py-2.5 px-3">Subject</th>
+                                    <th className="py-2.5 px-3">Category</th>
+                                    <th className="py-2.5 px-3">Priority</th>
+                                    <th className="py-2.5 px-3">Status</th>
+                                    <th className="py-2.5 px-3">Logged</th>
+                                    <th className="py-2.5 px-3 text-right">Action</th>
+                                </tr>
+                            </thead>
+                            <tbody className="divide-y divide-gray-100">
+                                {complaints.map((c) => (
+                                    <tr key={c._id} className="hover:bg-gray-50/80 transition-colors">
+                                        <td className="py-2.5 px-3">
+                                            <div className="font-semibold text-gray-900">{c.studentName || c.student?.name}</div>
+                                            <div className="text-[11px] text-gray-500 font-mono">
+                                                {c.enrollmentNo || c.student?.enrollmentNo}
+                                                {(c.roomNumber || c.student?.roomNumber) ? ` · Room ${c.roomNumber || c.student?.roomNumber}` : ''}
+                                            </div>
+                                        </td>
+                                        <td className="py-2.5 px-3">
+                                            <div className="font-semibold text-gray-900 max-w-sm truncate">
+                                                {c.subject}
+                                            </div>
+                                            <div className="text-[11px] text-gray-500 truncate max-w-sm">
+                                                {c.description}
+                                            </div>
+                                        </td>
+                                        <td className="py-2.5 px-3 font-medium text-gray-700">
+                                            {c.category}
+                                        </td>
+                                        <td className="py-2.5 px-3">
+                                            <HostelPriorityPill priority={c.priority} />
+                                        </td>
+                                        <td className="py-2.5 px-3">
+                                            <HostelStatusPill status={c.status} />
+                                        </td>
+                                        <td className="py-2.5 px-3 text-gray-500 font-medium whitespace-nowrap">
+                                            {new Date(c.createdAt).toLocaleDateString()}
+                                        </td>
+                                        <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                                            <button
+                                                onClick={() => openResponseModal(c)}
+                                                className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-md transition-colors"
+                                            >
+                                                <FaReply className="text-[10px]" />
+                                                <span>Respond</span>
+                                            </button>
+                                        </td>
+                                    </tr>
+                                ))}
+                            </tbody>
+                        </table>
                     </div>
-                </>
-            )}
+                )}
+            </div>
 
-            {detail && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-gray-900/60 backdrop-blur-sm">
-                    <div className="bg-white w-full max-w-lg rounded-3xl shadow-2xl overflow-hidden">
-                        <div className="p-5 bg-gradient-to-r from-blue-600 to-indigo-700 text-white flex justify-between items-center">
+            {/* Professional ERP Complaint Response Modal */}
+            {activeComplaint && (
+                <div className={modalBackdrop}>
+                    <div className={modalPanel}>
+                        <div className="px-5 py-3.5 border-b border-gray-200 bg-gray-50/70 flex items-center justify-between">
                             <div>
-                                <span className="text-[10px] font-black uppercase tracking-widest text-blue-100">Respond to Complaint</span>
-                                <h3 className="text-lg font-black mt-0.5">{detail.subject}</h3>
-                                <p className="text-blue-100 text-[11px] mt-0.5">{detail.studentName} · {detail.enrollmentNo}</p>
+                                <h3 className="text-sm font-bold text-gray-900">
+                                    Respond to Complaint
+                                </h3>
+                                <p className="text-xs text-gray-500">
+                                    {activeComplaint.subject}
+                                </p>
                             </div>
-                            <button onClick={() => setDetail(null)} className="p-2 text-white/80 hover:text-white hover:bg-white/10 rounded-xl transition-all"><FaTimes size={16} /></button>
+                            <button
+                                onClick={closeResponseModal}
+                                className="text-gray-400 hover:text-gray-600 p-1 rounded-md"
+                            >
+                                <FaTimes />
+                            </button>
                         </div>
-                        <form onSubmit={submitUpdate} className="p-6 bg-gray-50/50 space-y-4 max-h-[70vh] overflow-y-auto">
-                            <div className="p-3 bg-white rounded-xl border border-gray-100">
-                                <p className="text-[11px] text-gray-600 whitespace-pre-wrap">{detail.description}</p>
-                                {detail.aiClassification && (
-                                    <div className="mt-3 p-3 bg-blue-50/70 border border-blue-100 rounded-lg text-xs space-y-1">
-                                        <div className="flex items-center justify-between">
-                                            <span className="font-bold text-blue-900">🤖 AI Triage: {detail.aiClassification.suggestedPriority} Priority</span>
-                                            {detail.aiClassification.wasOverridden && (
-                                                <span className="text-[10px] text-amber-700 bg-amber-100 px-2 py-0.5 rounded-full font-bold">Overridden</span>
-                                            )}
-                                        </div>
-                                        {detail.aiClassification.aiReason && (
-                                            <p className="text-[11px] text-blue-800">{detail.aiClassification.aiReason}</p>
-                                        )}
+
+                        <form onSubmit={handleSaveResponse} className="p-5 space-y-4">
+                            {/* Resident Info Box */}
+                            <div className="bg-gray-50 p-3 rounded-lg border border-gray-200 text-xs">
+                                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-gray-600">
+                                    <div>
+                                        <span className="text-gray-400 block text-[10px] uppercase font-bold">Resident</span>
+                                        <span className="font-semibold text-gray-900">{activeComplaint.studentName || activeComplaint.student?.name}</span>
+                                    </div>
+                                    <div>
+                                        <span className="text-gray-400 block text-[10px] uppercase font-bold">Enrollment</span>
+                                        <span className="font-mono font-semibold text-gray-900">{activeComplaint.enrollmentNo || activeComplaint.student?.enrollmentNo}</span>
+                                    </div>
+                                    <div>
+                                        <span className="text-gray-400 block text-[10px] uppercase font-bold">Category</span>
+                                        <span className="font-semibold text-gray-900">{activeComplaint.category}</span>
+                                    </div>
+                                    <div>
+                                        <span className="text-gray-400 block text-[10px] uppercase font-bold">Priority</span>
+                                        <HostelPriorityPill priority={activeComplaint.priority} />
+                                    </div>
+                                </div>
+                                <div className="mt-2.5 pt-2.5 border-t border-gray-200 text-gray-700">
+                                    <span className="text-gray-400 block text-[10px] uppercase font-bold mb-0.5">Description</span>
+                                    <p className="leading-relaxed text-xs">{activeComplaint.description}</p>
+                                </div>
+
+                                {activeComplaint.aiClassification?.suggestedPriority && (
+                                    <div className="mt-2 flex items-center gap-1.5 text-[11px] text-indigo-700 bg-indigo-50 p-2 rounded border border-indigo-100">
+                                        <FaRobot className="text-indigo-600" />
+                                        <span>AI Triage Suggested: <strong>{activeComplaint.aiClassification.suggestedPriority}</strong> priority</span>
                                     </div>
                                 )}
-                                {detail.adminResponse && (
-                                    <div className="mt-3 p-3 bg-green-50 border border-green-100 rounded-lg">
-                                        <p className="text-[10px] font-bold uppercase text-green-600">Previous Response</p>
-                                        <p className="text-[11px] text-green-800 mt-1">{detail.adminResponse}</p>
-                                    </div>
-                                )}
                             </div>
+
+                            {/* Status Selector */}
                             <div>
-                                <label className="block text-[11px] font-bold uppercase text-gray-400 mb-1">Status</label>
-                                <select value={newStatus} onChange={(e) => setNewStatus(e.target.value)} className="w-full px-3 py-2 bg-white border border-gray-200 rounded-lg text-sm font-semibold text-gray-700">
-                                    {STATUS_OPTIONS.map(s => <option key={s} value={s}>{s}</option>)}
+                                <label className={labelCls}>Update Complaint Status *</label>
+                                <select
+                                    value={newStatus}
+                                    onChange={(e) => setNewStatus(e.target.value)}
+                                    className={selectCls}
+                                    required
+                                >
+                                    {STATUS_OPTIONS.map(st => (
+                                        <option key={st} value={st}>{st}</option>
+                                    ))}
                                 </select>
                             </div>
+
+                            {/* Response Textarea */}
                             <div>
-                                <label className="block text-[11px] font-bold uppercase text-gray-400 mb-1">Response</label>
-                                <textarea value={response} onChange={(e) => setResponse(e.target.value)} rows={3} placeholder="Write your response..."
-                                    className="w-full px-3 py-2 bg-white border border-gray-200 rounded-lg text-sm font-semibold text-gray-700" />
+                                <label className={labelCls}>Warden Response &amp; Remediation Notes *</label>
+                                <textarea
+                                    rows={3}
+                                    value={responseText}
+                                    onChange={(e) => setResponseText(e.target.value)}
+                                    placeholder="Explain remediation action taken, plumber/electrician visit scheduled, etc..."
+                                    className={inputCls}
+                                    required
+                                />
                             </div>
-                            <div className="flex justify-end gap-2 pt-2">
-                                <button type="button" onClick={() => setDetail(null)} className="px-4 py-2 bg-gray-200 hover:bg-gray-300 text-gray-700 rounded-xl text-xs font-bold transition-all">Cancel</button>
-                                <button type="submit" disabled={saving} className="flex items-center gap-2 px-5 py-2 bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white rounded-xl text-xs font-bold transition-all">
-                                    {saving ? <span>Saving...</span> : <><FaReply size={12} /> Save Response</>}
+
+                            {/* Form Actions */}
+                            <div className="flex items-center justify-end gap-2 pt-3 border-t border-gray-200">
+                                <button
+                                    type="button"
+                                    onClick={closeResponseModal}
+                                    className={btnSecondary}
+                                    disabled={saving}
+                                >
+                                    Cancel
+                                </button>
+                                <button
+                                    type="submit"
+                                    className={btnPrimary}
+                                    disabled={saving}
+                                >
+                                    {saving ? 'Saving Response...' : 'Save Response'}
                                 </button>
                             </div>
                         </form>

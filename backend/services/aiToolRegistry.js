@@ -40,6 +40,7 @@ const AcademicEvent = require('../models/AcademicEvent');
 const CampusLocation = require('../models/CampusLocation');
 const Room = require('../models/Room');
 const Building = require('../models/Building');
+const Floor = require('../models/Floor');
 const CourseAllocation = require('../models/CourseAllocation');
 const Result = require('../models/Result');
 const Subject = require('../models/Subject');
@@ -3192,11 +3193,25 @@ const TOOL_DEFINITIONS = {
     prepareAdminCalendarEvent: async (params, userContext) => {
         const { title, startDate, endDate, eventCategory = 'University', description = '', targetRole = 'all' } = params;
 
-        if (!title || !startDate) {
+        if (!title && !startDate) {
             return {
                 isComplete: false,
-                missingFields: !title ? ['event title'] : ['event start date'],
-                promptMessage: 'Please provide the event title and start date (e.g. "15 September 2026").'
+                missingFields: ['title', 'startDate'],
+                promptMessage: 'To create an Academic Calendar Event, please provide the event title (e.g. "Mid-Term Examination") and the start date (e.g. "20 October 2026").'
+            };
+        }
+        if (!title) {
+            return {
+                isComplete: false,
+                missingFields: ['title'],
+                promptMessage: 'Please provide the title for this academic calendar event.'
+            };
+        }
+        if (!startDate) {
+            return {
+                isComplete: false,
+                missingFields: ['startDate'],
+                promptMessage: `Please provide the start date for "${title}" (e.g. "20 October 2026").`
             };
         }
 
@@ -3261,6 +3276,7 @@ const TOOL_DEFINITIONS = {
             eventId: event._id.toString(),
             title: event.title,
             startDate: formatDateDisplay(parsedStart),
+            event,
             message: `Academic calendar event "${event.title}" published successfully for ${formatDateDisplay(parsedStart)}.`
         };
     },
@@ -4128,6 +4144,476 @@ const TOOL_DEFINITIONS = {
                 overriddenCount: overriddenFeedbacks,
                 accuracyRate: feedbackRecords.length > 0 ? Number(((acceptedFeedbacks / feedbackRecords.length) * 100).toFixed(1)) : 100
             }
+        };
+    },
+
+    // ── Staff Members by Position ────────────────────────────────────
+    getStaffMembersByPosition: async (params, userContext) => {
+        const { staffPosition, position, department } = params || {};
+        const targetPosition = (staffPosition || position || 'Security Officer').trim();
+
+        let regex = new RegExp(targetPosition, 'i');
+        if (/security/i.test(targetPosition)) {
+            regex = /security/i;
+        } else if (/warden/i.test(targetPosition)) {
+            regex = /warden/i;
+        } else if (/librar/i.test(targetPosition)) {
+            regex = /librar/i;
+        } else if (/finance/i.test(targetPosition)) {
+            regex = /finance/i;
+        } else if (/transport/i.test(targetPosition)) {
+            regex = /transport/i;
+        } else if (/placement/i.test(targetPosition)) {
+            regex = /placement/i;
+        } else if (/registrar/i.test(targetPosition)) {
+            regex = /registrar/i;
+        }
+
+        const filter = {
+            role: 'staff',
+            staffPosition: regex
+        };
+        if (department) {
+            filter.staffDepartment = new RegExp(department.trim(), 'i');
+        }
+
+        const staffMembers = await User.find(filter)
+            .select('name email staffId staffPosition staffDepartment staffType phoneNumber')
+            .lean();
+
+        return {
+            success: true,
+            positionQueried: targetPosition,
+            count: staffMembers.length,
+            staff: staffMembers.map(s => ({
+                id: s._id,
+                name: s.name,
+                email: s.email,
+                staffId: s.staffId || 'N/A',
+                position: s.staffPosition,
+                department: s.staffDepartment || 'Administration',
+                staffType: s.staffType || 'Regular'
+            }))
+        };
+    },
+
+    // ── Faculty by Department ────────────────────────────────────────
+    getFacultyByDepartment: async (params, userContext) => {
+        const deptQuery = (params?.department || 'Computer Science & Engineering').trim();
+        let regex = /computer|cse/i;
+        if (deptQuery && !/cse|computer/i.test(deptQuery)) {
+            regex = new RegExp(deptQuery, 'i');
+        }
+
+        const facultyList = await User.find({
+            role: 'faculty',
+            department: regex
+        })
+            .select('name email department facultyPosition designation subjects divisions')
+            .lean();
+
+        return {
+            success: true,
+            department: deptQuery,
+            count: facultyList.length,
+            faculty: facultyList.map(f => ({
+                id: f._id,
+                name: f.name,
+                email: f.email,
+                department: f.department,
+                designation: f.designation || f.facultyPosition || 'Faculty Member',
+                subjects: f.subjects || [],
+                divisions: f.divisions || []
+            }))
+        };
+    },
+
+    // ── Department Timetable ─────────────────────────────────────────
+    getDepartmentTimetable: async (params, userContext) => {
+        const deptQuery = (params?.department || 'Computer Science & Engineering').trim();
+        let regex = /computer|cse/i;
+        if (deptQuery && !/cse|computer/i.test(deptQuery)) {
+            regex = new RegExp(deptQuery, 'i');
+        }
+
+        const filter = { department: regex };
+        if (params?.semester) {
+            filter.semester = Number(params.semester);
+        }
+
+        // Prefer published or active, then most recent
+        let tt = await Timetable.findOne({ ...filter, status: 'published' }).lean();
+        if (!tt) {
+            tt = await Timetable.findOne({ ...filter, isActive: true }).lean();
+        }
+        if (!tt) {
+            tt = await Timetable.findOne(filter).sort({ updatedAt: -1 }).lean();
+        }
+
+        if (!tt) {
+            return {
+                success: false,
+                found: false,
+                message: `No timetable records found for department "${deptQuery}".`
+            };
+        }
+
+        let schedule = tt.publishedSchedule || [];
+        if (!schedule.length && tt.generatedOptions && tt.generatedOptions.length > 0) {
+            const optIdx = (tt.selectedOptionIndex !== null && tt.selectedOptionIndex !== undefined) ? tt.selectedOptionIndex : 0;
+            schedule = tt.generatedOptions[optIdx]?.divisions || [];
+        }
+
+        return {
+            success: true,
+            found: true,
+            department: tt.department,
+            semester: tt.semester,
+            program: tt.program,
+            course: tt.course,
+            status: tt.status,
+            academicYear: tt.academicYear,
+            isPublished: tt.status === 'published',
+            divisionCount: schedule.length,
+            schedule: schedule.map(div => ({
+                division: div.division,
+                days: (div.schedule || []).map(d => ({
+                    day: d.day,
+                    slots: (d.slots || []).filter(s => s && s.subject && !s.isEmpty).map(s => ({
+                        slotNumber: s.slotNumber,
+                        subject: s.subject,
+                        facultyName: s.teachingStaffName || 'Assigned Faculty',
+                        roomName: s.roomName || 'Assigned Room',
+                        isLab: s.isLab
+                    }))
+                }))
+            }))
+        };
+    },
+
+    // ── Campus Building & Facilities Info ────────────────────────────
+    getCampusBuildingInfo: async (params, userContext) => {
+        const q = (params?.buildingQuery || params?.building || params?.name || '').trim();
+        if (!q) {
+            const buildings = await Building.find().select('name code numberOfFloors locationArea description').lean();
+            return {
+                success: true,
+                totalBuildings: buildings.length,
+                buildings
+            };
+        }
+
+        const cleanQ = q.replace(/block|wing|tower/gi, '').trim();
+        const bldg = await Building.findOne({
+            $or: [
+                { name: new RegExp(q, 'i') },
+                { code: new RegExp(`^${cleanQ}$`, 'i') },
+                { code: new RegExp(q, 'i') },
+                { name: new RegExp(cleanQ, 'i') }
+            ]
+        }).lean();
+
+        if (!bldg) {
+            return {
+                success: false,
+                found: false,
+                message: `No building matching "${q}" was found in campus records.`
+            };
+        }
+
+        const floors = await Floor.find({ building: bldg._id }).sort({ floorNumber: 1 }).lean();
+
+        return {
+            success: true,
+            found: true,
+            building: {
+                id: bldg._id,
+                name: bldg.name,
+                code: bldg.code,
+                numberOfFloors: bldg.numberOfFloors,
+                locationArea: bldg.locationArea,
+                status: bldg.status,
+                description: bldg.description || `Campus building ${bldg.name} (${bldg.code})`
+            },
+            floors: floors.map(f => ({
+                floorNumber: f.floorNumber,
+                floorName: f.floorName,
+                description: f.description
+            }))
+        };
+    },
+
+    // ── Document Requirement Creation (Admin) ─────────────────────────
+    prepareAdminDocumentRequirement: async (params, userContext) => {
+        let {
+            name,
+            code,
+            description = '',
+            applicableRole = 'student',
+            verifierRole = 'Registrar',
+            correctionPeriodDays = 7,
+            order = 1,
+            isRequired = true,
+            isActive = true
+        } = params || {};
+
+        if (!name || !name.trim()) {
+            return {
+                isComplete: false,
+                missingFields: ['name', 'code', 'description', 'applicableRole', 'verifierRole', 'correctionPeriodDays', 'order', 'isRequired'],
+                promptMessage: 'To add an institutional document requirement, please provide the required details:\n• **Document Name** (e.g. "Medical Fitness Certificate", "Transfer Certificate")\n• **Code** (e.g. "medical_fitness_cert")\n• **Description**\n• **Applicable Role** (`student`, `faculty`, `staff`, or `all`)\n• **Verifier Role** (`Registrar`, `Admin`, or `Administrative Officer`)\n• **Correction Window** (days, e.g. 7)\n• **Sort Order** (e.g. 1)\n• **Mandatory Status** (Yes/No)'
+            };
+        }
+
+        name = name.trim();
+        if (!code || !code.trim()) {
+            code = name.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+        } else {
+            code = code.toLowerCase().trim().replace(/[^a-z0-9]+/g, '_');
+        }
+
+        const existing = await DocumentRequirement.findOne({ code });
+        if (existing) {
+            return {
+                isComplete: false,
+                error: `A document requirement with code "${code}" already exists ("${existing.name}"). Please specify a distinct name or code.`
+            };
+        }
+
+        const validRoles = ['student', 'faculty', 'staff', 'all'];
+        const normRole = validRoles.includes(String(applicableRole).toLowerCase()) ? String(applicableRole).toLowerCase() : 'student';
+
+        const validVerifiers = ['Registrar', 'Admin', 'Administrative Officer'];
+        let normVerifier = 'Registrar';
+        if (verifierRole) {
+            const foundVerifier = validVerifiers.find(v => v.toLowerCase() === String(verifierRole).toLowerCase());
+            if (foundVerifier) normVerifier = foundVerifier;
+        }
+
+        const normCorrectionDays = Number(correctionPeriodDays) || 7;
+        const normOrder = Number(order) || 1;
+        const normRequired = typeof isRequired === 'boolean' ? isRequired : String(isRequired).toLowerCase() !== 'false' && String(isRequired).toLowerCase() !== 'no';
+        const normActive = typeof isActive === 'boolean' ? isActive : String(isActive).toLowerCase() !== 'false' && String(isActive).toLowerCase() !== 'no';
+
+        return {
+            isComplete: true,
+            requiresConfirmation: true,
+            actionType: 'CREATE_DOCUMENT_REQUIREMENT',
+            summary: {
+                name,
+                code,
+                description: description || `Official document requirement: ${name}`,
+                applicableRole: normRole,
+                verifierRole: normVerifier,
+                correctionPeriodDays: normCorrectionDays,
+                order: normOrder,
+                isRequired: normRequired,
+                isActive: normActive
+            },
+            confirmationMessage: `Please confirm adding document requirement "${name}" (Code: ${code}, Applicable: ${normRole}, Verifier: ${normVerifier}, Window: ${normCorrectionDays} days, Mandatory: ${normRequired ? 'Yes' : 'No'}).`
+        };
+    },
+
+    executeAdminDocumentRequirement: async (params, userContext) => {
+        let {
+            name,
+            code,
+            description = '',
+            applicableRole = 'student',
+            verifierRole = 'Registrar',
+            correctionPeriodDays = 7,
+            order = 1,
+            isRequired = true,
+            isActive = true
+        } = params || {};
+
+        if (!name) {
+            throw new Error('Document requirement name is required.');
+        }
+
+        if (!code) {
+            code = name.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+        }
+
+        const existing = await DocumentRequirement.findOne({ code });
+        if (existing) {
+            throw new Error(`Document requirement with code "${code}" already exists.`);
+        }
+
+        const docReq = await DocumentRequirement.create({
+            name,
+            code,
+            description: description || `Official institutional document requirement: ${name}`,
+            applicableRole,
+            verifierRole,
+            correctionPeriodDays: Number(correctionPeriodDays) || 7,
+            order: Number(order) || 1,
+            isRequired: Boolean(isRequired),
+            isActive: Boolean(isActive),
+            createdBy: userContext.userId
+        });
+
+        return {
+            success: true,
+            message: `Successfully created document requirement "${name}" (Code: \`${code}\`) for ${applicableRole} verified by ${verifierRole}.`,
+            documentRequirement: docReq
+        };
+    },
+
+    // ── Subject Master Creation & Query (Admin) ───────────────────────
+    prepareAdminSubject: async (params, userContext) => {
+        let {
+            program = 'UG',
+            course = 'B.Tech',
+            department = 'Computer Science & Engineering',
+            year = 1,
+            semester = 1,
+            subjectName,
+            subjectCode,
+            credits = 4,
+            isTheory = true,
+            isPractical = false,
+            isLab = false,
+            specialization = 'Core'
+        } = params || {};
+
+        if (!subjectName || !subjectCode) {
+            return {
+                isComplete: false,
+                missingFields: !subjectName && !subjectCode ? ['subjectName', 'subjectCode'] : !subjectName ? ['subjectName'] : ['subjectCode'],
+                promptMessage: 'To create a new Subject in Subject Master, please provide the required fields:\n• **Subject Name** (e.g. "Cloud Computing Fundamentals")\n• **Subject Code** (e.g. "CS501")\n• **Program** (e.g. `UG`, `PG`, `Diploma`)\n• **Course** (e.g. `B.Tech`)\n• **Department** (e.g. `Computer Science & Engineering`)\n• **Year** (1-4) & **Semester** (1-8)\n• **Credits** (e.g. 4)\n• **Type** (Theory / Practical / Lab)'
+            };
+        }
+
+        subjectName = subjectName.trim();
+        subjectCode = subjectCode.toUpperCase().trim();
+
+        // Check if subject code already exists
+        const existing = await Subject.findOne({ subjectCode });
+        if (existing) {
+            return {
+                isComplete: false,
+                error: `A subject with code "${subjectCode}" already exists (${existing.subjectName} for ${existing.department} Sem ${existing.semester}).`
+            };
+        }
+
+        const validPrograms = ['UG', 'PG', 'Doctoral Programs', 'Diploma'];
+        let normProgram = 'UG';
+        if (program) {
+            const foundProg = validPrograms.find(p => p.toLowerCase() === String(program).toLowerCase());
+            if (foundProg) normProgram = foundProg;
+        }
+
+        const normYear = Math.min(4, Math.max(1, Number(year) || 1));
+        const normSem = Math.min(8, Math.max(1, Number(semester) || 1));
+        const normCredits = Math.max(0, Number(credits) || 3);
+        const normTheory = typeof isTheory === 'boolean' ? isTheory : String(isTheory).toLowerCase() !== 'false';
+        const normPractical = typeof isPractical === 'boolean' ? isPractical : String(isPractical).toLowerCase() === 'true';
+        const normLab = typeof isLab === 'boolean' ? isLab : String(isLab).toLowerCase() === 'true';
+
+        return {
+            isComplete: true,
+            requiresConfirmation: true,
+            actionType: 'CREATE_SUBJECT',
+            summary: {
+                program: normProgram,
+                course: course || 'B.Tech',
+                department: department || 'Computer Science & Engineering',
+                specialization: specialization || 'Core',
+                year: normYear,
+                semester: normSem,
+                subjectName,
+                subjectCode,
+                credits: normCredits,
+                isTheory: normTheory,
+                isPractical: normPractical,
+                isLab: normLab
+            },
+            confirmationMessage: `Please confirm adding Subject "${subjectName}" (\`${subjectCode}\`, ${normCredits} credits) to ${normProgram} ${course} ${department} (Year ${normYear}, Sem ${normSem}).`
+        };
+    },
+
+    executeAdminSubject: async (params, userContext) => {
+        const {
+            program = 'UG',
+            course = 'B.Tech',
+            department = 'Computer Science & Engineering',
+            specialization = 'Core',
+            year = 1,
+            semester = 1,
+            subjectName,
+            subjectCode,
+            credits = 4,
+            isTheory = true,
+            isPractical = false,
+            isLab = false
+        } = params || {};
+
+        if (!subjectName || !subjectCode) {
+            throw new Error('Subject name and subject code are required.');
+        }
+
+        const existing = await Subject.findOne({ subjectCode: subjectCode.toUpperCase().trim() });
+        if (existing) {
+            throw new Error(`Subject with code "${subjectCode}" already exists.`);
+        }
+
+        const newSubject = await Subject.create({
+            program,
+            course,
+            department,
+            specialization,
+            year: Number(year) || 1,
+            semester: Number(semester) || 1,
+            subjectName: subjectName.trim(),
+            subjectCode: subjectCode.toUpperCase().trim(),
+            credits: Number(credits) || 0,
+            isTheory: Boolean(isTheory),
+            isPractical: Boolean(isPractical),
+            isLab: Boolean(isLab)
+        });
+
+        return {
+            success: true,
+            message: `Successfully created subject "${subjectName}" (\`${subjectCode}\`) with ${credits} credits for ${department} Sem ${semester}.`,
+            subject: newSubject
+        };
+    },
+
+    getAdminSubjectsQuery: async (params, userContext) => {
+        const { department, course, semester, program, subjectCode, search } = params || {};
+        const query = {};
+        if (department) {
+            query.department = /cse|computer/i.test(department) ? /computer|cse/i : new RegExp(department, 'i');
+        }
+        if (course) query.course = new RegExp(course, 'i');
+        if (semester) query.semester = Number(semester);
+        if (program) query.program = program;
+        if (subjectCode) query.subjectCode = new RegExp(subjectCode, 'i');
+        if (search) {
+            query.$or = [
+                { subjectName: new RegExp(search, 'i') },
+                { subjectCode: new RegExp(search, 'i') }
+            ];
+        }
+
+        const subjects = await Subject.find(query).limit(50).lean();
+        return {
+            success: true,
+            count: subjects.length,
+            subjects: subjects.map(s => ({
+                id: s._id,
+                subjectName: s.subjectName,
+                subjectCode: s.subjectCode,
+                program: s.program,
+                course: s.course,
+                department: s.department,
+                year: s.year,
+                semester: s.semester,
+                credits: s.credits,
+                isTheory: s.isTheory,
+                isLab: s.isLab
+            }))
         };
     }
 };

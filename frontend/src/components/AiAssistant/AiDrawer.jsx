@@ -2,14 +2,16 @@ import { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { 
-    FaTimes, FaPaperPlane, FaRobot, FaUser, FaTrashAlt, FaLightbulb, 
+    FaTimes, FaPaperPlane, FaUser, FaTrashAlt, FaLightbulb, 
     FaShieldAlt, FaSpinner, FaBookOpen, FaGraduationCap, FaCalendarAlt, 
-    FaFileAlt, FaMapMarkerAlt, FaExclamationCircle, FaWalking, FaDirections, FaCompass
+    FaFileAlt, FaMapMarkerAlt, FaExclamationCircle, FaWalking, FaDirections, FaCompass,
+    FaChevronRight
 } from 'react-icons/fa';
 import axios from 'axios';
 import useAuth from '../../hooks/useAuth';
 import { useNavigation } from '../../context/NavigationContext';
 import ActionConfirmationCard from './ActionConfirmationCard';
+import UniHubAIIcon from './UniHubAIIcon';
 
 // Simple Markdown Renderer for clean formatted responses with table support
 const MarkdownMessage = ({ content }) => {
@@ -337,8 +339,11 @@ const getRoleSuggestions = (user) => {
         }
         if (pos === 'Registrar') {
             return [
-                { label: '📋 Enrollment Census', prompt: 'Show total registered students breakdown across departments.' },
-                { label: '📑 Verification Queue', prompt: 'Show pending student document verification statistics.' }
+                { label: '📋 Enrolled Students', prompt: 'Show total registered students breakdown across departments.' },
+                { label: '📑 Verification Queue', prompt: 'Show pending student document verification statistics.' },
+                { label: '✍️ Registration Approvals', prompt: 'Show pending course and semester registration approval requests.' },
+                { label: '📅 Academic Calendar', prompt: 'What are the current semester dates and upcoming calendar events?' },
+                { label: '📝 Exam Schedules', prompt: 'Show upcoming semester examinations and timetable status.' }
             ];
         }
     }
@@ -489,52 +494,58 @@ const AiDrawer = ({ isOpen, onClose }) => {
             {/* AI Drawer Container */}
             <div className="relative w-full max-w-lg bg-white h-full shadow-2xl flex flex-col z-10 animate-in slide-in-from-right duration-300">
                 {/* Header */}
-                <div className="p-5 border-b border-gray-100 bg-gradient-to-r from-blue-900 via-indigo-900 to-slate-900 text-white flex items-center justify-between">
+                <div className="px-5 py-4 border-b border-gray-200 bg-white text-gray-900 flex items-center justify-between shadow-2xs">
                     <div className="flex items-center gap-3">
-                        <div className="w-10 h-10 rounded-2xl bg-white/10 flex items-center justify-center text-blue-300 border border-white/20 shadow-inner">
-                            <FaRobot size={20} />
+                        <div className="w-10 h-10 rounded-xl bg-slate-50 border border-slate-200/80 flex items-center justify-center shadow-2xs shrink-0">
+                            <UniHubAIIcon size="header" />
                         </div>
                         <div>
                             <div className="flex items-center gap-2">
-                                <h3 className="font-black text-base tracking-tight">{meta.title}</h3>
-                                <span className="px-2 py-0.5 bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 text-[10px] font-black rounded-full uppercase tracking-wider">
+                                <h3 className="font-bold text-sm sm:text-base text-gray-900 tracking-tight leading-tight">{meta.title}</h3>
+                                <span className="px-2 py-0.5 bg-blue-50 border border-blue-200 text-blue-700 text-[10px] font-bold rounded-md uppercase tracking-wider">
                                     {meta.badge}
                                 </span>
                             </div>
-                            <p className="text-xs text-blue-200 font-medium">
+                            <p className="text-xs text-gray-500 font-medium line-clamp-1 mt-0.5">
                                 {meta.subtitle}
                             </p>
                         </div>
                     </div>
-                    <div className="flex items-center gap-1">
+                    <div className="flex items-center gap-1.5">
                         <button
+                            type="button"
                             onClick={handleClearHistory}
                             title="Clear conversation"
-                            className="p-2 text-white/70 hover:text-white hover:bg-white/10 rounded-xl transition"
+                            aria-label="Clear conversation"
+                            className="p-2 text-gray-400 hover:text-red-600 hover:bg-gray-100 rounded-lg transition-colors cursor-pointer"
                         >
-                            <FaTrashAlt size={14} />
+                            <FaTrashAlt size={13} />
                         </button>
                         <button
+                            type="button"
                             onClick={onClose}
-                            title="Close drawer"
-                            className="p-2 text-white/70 hover:text-white hover:bg-white/10 rounded-xl transition"
+                            title="Collapse UniHub AI Assistant"
+                            aria-label="Collapse UniHub AI Assistant"
+                            className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-gray-700 hover:text-gray-900 bg-gray-100 hover:bg-gray-200 rounded-lg border border-gray-200 transition-colors cursor-pointer"
                         >
-                            <FaTimes size={16} />
+                            <FaChevronRight size={11} />
+                            <span>Collapse</span>
                         </button>
                     </div>
                 </div>
 
                 {/* Suggestions Bar */}
-                <div className="px-4 py-3 bg-gray-50 border-b border-gray-100 overflow-x-auto whitespace-nowrap custom-scrollbar flex items-center gap-2">
-                    <span className="text-[10px] font-black text-gray-400 uppercase tracking-widest flex items-center gap-1 shrink-0">
+                <div className="px-4 py-2.5 bg-slate-50/70 border-b border-gray-200/80 overflow-x-auto whitespace-nowrap custom-scrollbar flex items-center gap-2">
+                    <span className="text-[10px] font-bold text-gray-400 uppercase tracking-wider flex items-center gap-1 shrink-0">
                         <FaLightbulb className="text-amber-500" /> Prompts:
                     </span>
                     {suggestions.map((s, i) => (
                         <button
                             key={i}
+                            type="button"
                             onClick={() => handleSendMessage(s.prompt)}
                             disabled={loading}
-                            className="px-3 py-1 bg-white border border-gray-200 hover:border-blue-300 hover:bg-blue-50 text-gray-700 hover:text-blue-700 rounded-full text-xs font-bold transition shrink-0 shadow-2xs"
+                            className="px-3 py-1 bg-white border border-gray-200 hover:border-blue-400 hover:bg-blue-50 text-gray-700 hover:text-blue-700 rounded-lg text-xs font-medium transition shrink-0 shadow-2xs cursor-pointer disabled:opacity-50"
                         >
                             {s.label}
                         </button>
@@ -548,8 +559,8 @@ const AiDrawer = ({ isOpen, onClose }) => {
                         return (
                             <div key={msg.id} className={`flex gap-3 ${isUser ? 'justify-end' : 'justify-start'}`}>
                                 {!isUser && (
-                                    <div className="w-8 h-8 rounded-xl bg-blue-600 text-white flex items-center justify-center shrink-0 mt-1 shadow-sm shadow-blue-500/20">
-                                        <FaRobot size={14} />
+                                    <div className="w-8 h-8 rounded-xl bg-slate-50 border border-slate-200/80 flex items-center justify-center shrink-0 mt-1 shadow-2xs">
+                                        <UniHubAIIcon size="small" />
                                     </div>
                                 )}
 
@@ -646,12 +657,13 @@ const AiDrawer = ({ isOpen, onClose }) => {
                     })}
 
                     {loading && (
-                        <div className="flex items-center gap-3 text-gray-400 text-xs font-bold py-2">
-                            <div className="w-8 h-8 rounded-xl bg-blue-600 text-white flex items-center justify-center">
-                                <FaSpinner className="animate-spin" size={14} />
+                        <div className="flex items-center gap-3 text-gray-500 text-xs font-medium py-2">
+                            <div className="w-8 h-8 rounded-xl bg-slate-50 border border-slate-200/80 flex items-center justify-center shrink-0 shadow-2xs">
+                                <UniHubAIIcon size="small" />
                             </div>
-                            <div className="px-4 py-3 bg-white border border-gray-100 rounded-2xl shadow-sm flex items-center gap-2">
-                                <span className="animate-pulse">Retrieving authorized records & analyzing...</span>
+                            <div className="px-4 py-2.5 bg-white border border-gray-200 rounded-xl shadow-2xs flex items-center gap-2">
+                                <FaSpinner className="animate-spin text-blue-600" size={13} />
+                                <span className="text-gray-600">Retrieving authorized records & analyzing...</span>
                             </div>
                         </div>
                     )}
@@ -659,7 +671,7 @@ const AiDrawer = ({ isOpen, onClose }) => {
                 </div>
 
                 {/* Input Area */}
-                <div className="p-4 border-t border-gray-100 bg-white">
+                <div className="p-4 border-t border-gray-200 bg-white">
                     <form 
                         onSubmit={(e) => {
                             e.preventDefault();
@@ -673,19 +685,21 @@ const AiDrawer = ({ isOpen, onClose }) => {
                             value={inputText}
                             onChange={(e) => setInputText(e.target.value)}
                             disabled={loading}
-                            className="flex-1 px-4 py-3 bg-gray-50 border border-gray-200 focus:border-blue-500 focus:bg-white rounded-xl text-sm font-medium text-gray-800 outline-hidden transition placeholder:text-gray-400"
+                            className="flex-1 px-4 py-2.5 bg-gray-50 border border-gray-200 focus:border-blue-500 focus:bg-white rounded-xl text-sm font-medium text-gray-800 outline-hidden transition placeholder:text-gray-400"
                         />
                         <button
                             type="submit"
                             disabled={loading || !inputText.trim()}
-                            className="p-3 bg-blue-600 hover:bg-blue-700 disabled:bg-gray-200 text-white rounded-xl shadow-md shadow-blue-500/20 transition cursor-pointer disabled:cursor-not-allowed"
+                            title="Send Message"
+                            aria-label="Send Message"
+                            className="p-3 bg-blue-600 hover:bg-blue-700 disabled:bg-gray-200 text-white rounded-xl shadow-xs transition cursor-pointer disabled:cursor-not-allowed"
                         >
-                            <FaPaperPlane size={16} />
+                            <FaPaperPlane size={14} />
                         </button>
                     </form>
-                    <div className="flex items-center justify-between mt-2 px-1 text-[10px] text-gray-400 font-bold">
+                    <div className="flex items-center justify-between mt-2.5 px-1 text-[10px] text-gray-400 font-medium">
                         <span className="flex items-center gap-1">
-                            <FaShieldAlt className="text-emerald-500" /> Enterprise Role-Level Authorization Active
+                            <FaShieldAlt className="text-emerald-600" /> Enterprise Role-Level Authorization Active
                         </span>
                         <span>UniHub AI Intelligence</span>
                     </div>

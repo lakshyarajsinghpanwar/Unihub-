@@ -1,14 +1,13 @@
 import { useState, useEffect, useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { 
-    FaMapMarkedAlt, FaExclamationCircle, FaBookOpen, FaBell, FaCalendarAlt, 
-    FaClock, FaUserCheck, FaBus, FaClipboardList, FaAward, FaMoneyBillWave, 
-    FaCommentDots, FaBed, FaTrashAlt, FaChevronRight, FaArrowRight, FaGraduationCap,
-    FaCalendarCheck, FaExclamationTriangle, FaExternalLinkAlt, FaInfoCircle, FaTasks
+    FaBookOpen, FaCalendarAlt, FaArrowRight, FaExternalLinkAlt, FaChevronRight
 } from 'react-icons/fa';
 import axios from 'axios';
-import { toast } from 'react-toastify';
 import useAuth from '../../hooks/useAuth';
+import DashboardModuleGrid from '../../components/Dashboard/DashboardModuleGrid';
+import NotificationPanel from '../../components/Common/NotificationPanel';
+import useNotifications from '../../hooks/useNotifications';
 
 const SLOT_TIMINGS = {
     1: '09:30 - 10:20',
@@ -33,7 +32,6 @@ const StudentDashboard = () => {
     const token = localStorage.getItem('token');
     const authHeaders = useMemo(() => ({ headers: { Authorization: `Bearer ${token}` } }), [token]);
 
-    const [notifications, setNotifications] = useState([]);
     const [recentNotes, setRecentNotes] = useState([]);
     const [timetable, setTimetable] = useState(null);
     const [attendanceRecords, setAttendanceRecords] = useState([]);
@@ -41,17 +39,16 @@ const StudentDashboard = () => {
     const [upcomingExams, setUpcomingExams] = useState([]);
     const [loadingSummary, setLoadingSummary] = useState(true);
 
+    // Shared notification system
+    const notifHook = useNotifications('student');
+
     const todayDayName = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][new Date().getDay()];
 
     useEffect(() => {
         const loadDashboardData = async () => {
             try {
-                // Fetch notifications & academic notes
-                const [notifRes, notesRes] = await Promise.all([
-                    axios.get('http://localhost:5001/api/notifications/student', authHeaders).catch(() => ({ data: [] })),
-                    axios.get('http://localhost:5001/api/academic/notes').catch(() => ({ data: [] }))
-                ]);
-                setNotifications(notifRes.data || []);
+                // Fetch academic notes
+                const notesRes = await axios.get('http://localhost:5001/api/academic/notes').catch(() => ({ data: [] }));
                 setRecentNotes((notesRes.data || []).slice(0, 4));
 
                 // Fetch personalized real academic data in parallel
@@ -78,18 +75,12 @@ const StudentDashboard = () => {
         }
     }, [token, authHeaders]);
 
-    const handleDismissNotification = async (id) => {
-        try {
-            setNotifications(prev => prev.filter(n => n._id !== id));
-            await axios.put(`http://localhost:5001/api/notifications/${id}/dismiss`, {}, authHeaders);
-            toast.success('Notification dismissed');
-        } catch (error) {
-            console.error('Failed to dismiss notification', error);
-            toast.error('Failed to dismiss notification');
-            const res = await axios.get('http://localhost:5001/api/notifications/student', authHeaders).catch(() => ({ data: [] }));
-            setNotifications(res.data || []);
+    // Sync Navbar bell after any notification mutation
+    useEffect(() => {
+        if (typeof window.__refreshNavbarUnreadCount === 'function') {
+            window.__refreshNavbarUnreadCount();
         }
-    };
+    }, [notifHook.unreadCount]);
 
     // Calculate today's classes from real timetable
     const todayClasses = useMemo(() => {
@@ -167,28 +158,7 @@ const StudentDashboard = () => {
         return null;
     }, [fees, upcomingExams]);
 
-    // Helper for contextual notification redirection
-    const getNotificationLink = (notif) => {
-        const titleLower = (notif.title || '').toLowerCase();
-        const msgLower = (notif.message || '').toLowerCase();
-
-        if (notif.hostelOnly || notif.source === 'hostel' || titleLower.includes('hostel') || msgLower.includes('hostel')) {
-            return { path: '/student/hostel', label: 'Open Hostel' };
-        }
-        if (notif.source === 'finance' || titleLower.includes('fee') || msgLower.includes('fee') || titleLower.includes('payment')) {
-            return { path: '/student/fees', label: 'Open My Fees' };
-        }
-        if (notif.source === 'exam' || titleLower.includes('exam') || msgLower.includes('exam')) {
-            return { path: '/student/exams', label: 'Open Exam Schedule' };
-        }
-        if (titleLower.includes('assignment') || msgLower.includes('assignment') || titleLower.includes('coursework')) {
-            return { path: '/student/coursework', label: 'Open Assignments' };
-        }
-        if (titleLower.includes('library') || msgLower.includes('book')) {
-            return { path: '/student/library', label: 'Open Library' };
-        }
-        return null;
-    };
+    // Navigation links are now handled inside NotificationPanel
 
     return (
         <div className="max-w-7xl mx-auto space-y-6 pb-12">
@@ -365,168 +335,7 @@ const StudentDashboard = () => {
             </div>
 
             {/* ── SECTION 2: Quick Access Services Grid ── */}
-            <div>
-                <div className="flex items-center justify-between mb-3.5 px-1">
-                    <h2 className="text-xs font-black text-gray-500 uppercase tracking-widest">
-                        Quick Access
-                    </h2>
-                    <span className="text-[11px] font-medium text-gray-400">All Student Modules</span>
-                </div>
-
-                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 xl:grid-cols-6 2xl:grid-cols-8 gap-3.5 sm:gap-4">
-                    {[
-                        {
-                            title: 'Academics',
-                            desc: 'Notes & Study',
-                            path: '/student/academics',
-                            icon: FaBookOpen,
-                            color: 'text-blue-600 bg-blue-50',
-                            borderColor: 'hover:border-blue-400'
-                        },
-                        {
-                            title: 'Attendance',
-                            desc: 'Track Presence',
-                            path: '/student/attendance',
-                            icon: FaUserCheck,
-                            color: 'text-teal-600 bg-teal-50',
-                            borderColor: 'hover:border-teal-400'
-                        },
-                        {
-                            title: 'Timetable',
-                            desc: 'Class Slots',
-                            path: '/student/timetable',
-                            icon: FaClock,
-                            color: 'text-orange-600 bg-orange-50',
-                            borderColor: 'hover:border-orange-400'
-                        },
-                        {
-                            title: 'Campus Map',
-                            desc: 'Navigation',
-                            path: '/student/map',
-                            icon: FaMapMarkedAlt,
-                            color: 'text-indigo-600 bg-indigo-50',
-                            borderColor: 'hover:border-indigo-400'
-                        },
-                        {
-                            title: 'Calendar',
-                            desc: 'Events & Dates',
-                            path: '/student/calendar',
-                            icon: FaCalendarAlt,
-                            color: 'text-purple-600 bg-purple-50',
-                            borderColor: 'hover:border-purple-400'
-                        },
-                        {
-                            title: 'Exams',
-                            desc: 'Hall Tickets',
-                            path: '/student/exams',
-                            icon: FaClipboardList,
-                            color: 'text-blue-700 bg-blue-50',
-                            borderColor: 'hover:border-blue-400'
-                        },
-                        {
-                            title: 'Results',
-                            desc: 'Grades & CGPA',
-                            path: '/student/results',
-                            icon: FaAward,
-                            color: 'text-pink-600 bg-pink-50',
-                            borderColor: 'hover:border-pink-400'
-                        },
-                        {
-                            title: 'Fees',
-                            desc: 'Dues & Receipts',
-                            path: '/student/fees',
-                            icon: FaMoneyBillWave,
-                            color: 'text-emerald-600 bg-emerald-50',
-                            borderColor: 'hover:border-emerald-400'
-                        },
-                        {
-                            title: 'Transport',
-                            desc: 'Routes & Passes',
-                            path: '/student/transport',
-                            icon: FaBus,
-                            color: 'text-amber-600 bg-amber-50',
-                            borderColor: 'hover:border-amber-400'
-                        },
-                        {
-                            title: 'Hostel',
-                            desc: 'Mess & Outpass',
-                            path: '/student/hostel',
-                            icon: FaBed,
-                            color: 'text-cyan-600 bg-cyan-50',
-                            borderColor: 'hover:border-cyan-400'
-                        },
-                        {
-                            title: 'Library',
-                            desc: 'Books & Loans',
-                            path: '/student/library',
-                            icon: FaBookOpen,
-                            color: 'text-slate-700 bg-slate-100',
-                            borderColor: 'hover:border-slate-400'
-                        },
-                        {
-                            title: 'Verification',
-                            desc: 'Documents',
-                            path: '/student/documents',
-                            icon: FaGraduationCap,
-                            color: 'text-indigo-600 bg-indigo-50',
-                            borderColor: 'hover:border-indigo-400'
-                        },
-                        {
-                            title: 'Placement',
-                            desc: 'Drives & Jobs',
-                            path: '/student/placement',
-                            icon: FaAward,
-                            color: 'text-blue-600 bg-blue-50',
-                            borderColor: 'hover:border-blue-400'
-                        },
-                        {
-                            title: 'Complaints',
-                            desc: 'Grievances',
-                            path: '/student/complaints',
-                            icon: FaExclamationCircle,
-                            color: 'text-rose-600 bg-rose-50',
-                            borderColor: 'hover:border-rose-400'
-                        },
-                        {
-                            title: 'Assignments',
-                            desc: 'Coursework',
-                            path: '/student/coursework',
-                            icon: FaTasks,
-                            color: 'text-violet-600 bg-violet-50',
-                            borderColor: 'hover:border-violet-400'
-                        },
-                        {
-                            title: 'Feedback',
-                            desc: 'Surveys & Rating',
-                            path: '/student/feedback',
-                            icon: FaCommentDots,
-                            color: 'text-amber-600 bg-amber-50',
-                            borderColor: 'hover:border-amber-400'
-                        }
-                    ].map((mod) => {
-                        const Icon = mod.icon;
-                        return (
-                            <Link
-                                key={mod.title}
-                                to={mod.path}
-                                className={`group bg-white p-4 sm:p-4.5 rounded-2xl border border-gray-200/90 ${mod.borderColor} hover:shadow-md transition-all duration-200 flex flex-col items-start justify-between min-h-[126px]`}
-                            >
-                                <div className={`w-11 h-11 rounded-xl flex items-center justify-center mb-3 transition-transform group-hover:scale-105 ${mod.color}`}>
-                                    <Icon size={19} />
-                                </div>
-                                <div className="w-full text-left">
-                                    <h3 className="text-sm font-bold text-gray-900 group-hover:text-blue-600 transition-colors truncate">
-                                        {mod.title}
-                                    </h3>
-                                    <p className="text-xs text-gray-500 font-medium mt-1 truncate">
-                                        {mod.desc}
-                                    </p>
-                                </div>
-                            </Link>
-                        );
-                    })}
-                </div>
-            </div>
+            <DashboardModuleGrid title="Quick Access & Services" />
 
             {/* ── SECTION 3: 2-Column Overview (Academic Resources & Recent Notifications) ── */}
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
@@ -587,80 +396,12 @@ const StudentDashboard = () => {
                 </div>
 
                 {/* Right Column: Recent Notifications Feed */}
-                <div className="bg-white rounded-2xl border border-gray-200/80 shadow-xs overflow-hidden flex flex-col justify-between">
-                    <div>
-                        <div className="px-5 py-3.5 border-b border-gray-100 bg-gray-50/70 flex items-center justify-between">
-                            <div className="flex items-center gap-2 font-black text-gray-900 text-xs sm:text-sm">
-                                <FaBell className="text-amber-500" />
-                                <span>Recent Notifications</span>
-                            </div>
-                            <span className="text-[11px] px-2 py-0.5 rounded-full font-bold bg-amber-50 text-amber-700 border border-amber-100">
-                                {notifications.length} Active
-                            </span>
-                        </div>
-
-                        {notifications.length === 0 ? (
-                            <div className="p-8 text-center text-gray-400 space-y-1">
-                                <FaBell size={24} className="text-gray-300 mx-auto mb-2" />
-                                <p className="text-xs font-semibold text-gray-600">No new notifications</p>
-                                <p className="text-[11px] text-gray-400">You are all caught up on official updates.</p>
-                            </div>
-                        ) : (
-                            <div className="divide-y divide-gray-100 max-h-[380px] overflow-y-auto">
-                                {notifications.slice(0, 5).map(notification => {
-                                    const directLink = getNotificationLink(notification);
-                                    return (
-                                        <div key={notification._id} className="p-3.5 sm:p-4 hover:bg-gray-50/60 transition-colors space-y-1 group">
-                                            <div className="flex items-start justify-between gap-2">
-                                                <div className="flex items-start gap-2 min-w-0">
-                                                    <span className="w-1.5 h-1.5 rounded-full bg-blue-600 shrink-0 mt-1.5" title="Unread Notice" />
-                                                    <h4 className="text-xs sm:text-sm font-bold text-gray-900 truncate">
-                                                        {notification.title}
-                                                    </h4>
-                                                </div>
-                                                <div className="flex items-center gap-2 shrink-0">
-                                                    <span className="text-[10px] text-gray-400 font-medium whitespace-nowrap">
-                                                        {new Date(notification.createdAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}
-                                                    </span>
-                                                    <button
-                                                        onClick={() => handleDismissNotification(notification._id)}
-                                                        className="p-1 text-gray-300 hover:text-rose-600 rounded transition opacity-0 group-hover:opacity-100 cursor-pointer"
-                                                        title="Dismiss"
-                                                        aria-label="Dismiss notification"
-                                                    >
-                                                        <FaTrashAlt size={10} />
-                                                    </button>
-                                                </div>
-                                            </div>
-
-                                            <p className="text-xs text-gray-600 font-normal leading-relaxed line-clamp-2 pl-3.5">
-                                                {notification.message}
-                                            </p>
-
-                                            <div className="flex items-center justify-between pl-3.5 pt-1">
-                                                <span className="text-[9px] font-black uppercase tracking-wider text-gray-400">
-                                                    {notification.targetRole === 'all' ? 'All Campus' : 'Students'}
-                                                </span>
-                                                {directLink && (
-                                                    <Link 
-                                                        to={directLink.path}
-                                                        className="text-[11px] font-bold text-blue-600 hover:text-blue-700 flex items-center gap-1"
-                                                    >
-                                                        <span>{directLink.label}</span>
-                                                        <FaChevronRight size={8} />
-                                                    </Link>
-                                                )}
-                                            </div>
-                                        </div>
-                                    );
-                                })}
-                            </div>
-                        )}
-                    </div>
-
-                    <div className="p-3 bg-gray-50/70 border-t border-gray-100 text-center text-[11px] text-gray-400 font-medium">
-                        Notices are updated in real-time by university departments
-                    </div>
+                <div id="notifications-section" className="outline-none focus:outline-none focus:ring-0 ring-0">
+                    <NotificationPanel
+                        {...notifHook}
+                        userRole="student"
+                        maxVisible={6}
+                    />
                 </div>
             </div>
         </div>

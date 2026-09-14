@@ -233,8 +233,13 @@ const updateSettingsHandler = asyncHandler(async (req, res) => {
 // ─────────────────────────────────────────────────────────────────────────────
 
 const getCatalog = asyncHandler(async (req, res) => {
-    const { search = '', category = '', language = '', availableOnly = 'false', page = 1, perPage = 50 } = req.query;
-    const match = { status: 'Active' };
+    const { search = '', category = '', language = '', status = '', availableOnly = 'false', page = 1, perPage = 50 } = req.query;
+    const match = {};
+    if (status) {
+        match.status = status;
+    } else if (req.user && ['student', 'faculty'].includes(req.user.role)) {
+        match.status = 'Active';
+    }
     if (search && String(search).trim()) {
         match.$or = bookSearchOr(String(search));
     }
@@ -249,8 +254,18 @@ const getCatalog = asyncHandler(async (req, res) => {
     if (String(availableOnly) === 'true') {
         enriched = enriched.filter(b => b.hasAvailable);
     }
-    const categories = await Book.distinct('category').where('status', 'Active');
-    res.json({ books: enriched, total, page: Number(page), perPage: Number(perPage), categories });
+    const categories = await Book.distinct('category');
+
+    // Compute catalog summary for titles matching the filter
+    const summary = enriched.reduce((acc, b) => ({
+        titles: acc.titles + 1,
+        availableCopies: acc.availableCopies + (b.availableCopies || 0),
+        issuedCopies: acc.issuedCopies + (b.issuedCopies || 0),
+        reservedCopies: acc.reservedCopies + (b.reservedCopies || 0),
+        totalCopies: acc.totalCopies + (b.totalCopies || 0)
+    }), { titles: 0, availableCopies: 0, issuedCopies: 0, reservedCopies: 0, totalCopies: 0 });
+
+    res.json({ books: enriched, total, page: Number(page), perPage: Number(perPage), categories, summary });
 });
 
 const getCatalogBookById = asyncHandler(async (req, res) => {
@@ -319,7 +334,8 @@ const createBook = asyncHandler(async (req, res) => {
 });
 
 const createCopiesForBook = async (book, count, opts = {}) => {
-    const max = await BookCopy.find({ book: book._id }).countDocuments();
+    const highest = await BookCopy.findOne({ book: book._id }).sort({ copyNumber: -1 }).select('copyNumber').lean();
+    const max = highest?.copyNumber || 0;
     const docs = [];
     for (let i = 0; i < count; i++) {
         const n = max + i + 1;
@@ -509,6 +525,7 @@ const getLoanHistory = asyncHandler(async (req, res) => {
         .populate('user', 'name email enrollmentNo staffId department role')
         .populate('book', 'bookId title author')
         .populate('copy', 'copyCode copyNumber')
+        .populate('returnedBy', 'name')
         .lean();
     res.json(loans);
 });
@@ -921,8 +938,9 @@ const issueReservation = asyncHandler(async (req, res) => {
 // ─────────────────────────────────────────────────────────────────────────────
 
 const getMembers = asyncHandler(async (req, res) => {
-    const { search = '', status = '' } = req.query;
+    const { search = '', status = '', role = '' } = req.query;
     const userMatch = {};
+    if (role) userMatch.role = role;
     if (search && String(search).trim()) {
         const s = String(search).trim();
         userMatch.$or = [
@@ -936,9 +954,24 @@ const getMembers = asyncHandler(async (req, res) => {
         .sort({ name: 1 }).limit(500).lean();
 
     const ids = users.map(u => u._id);
-    const members = ids.length ? await LibraryMember.find({ user: { $in: ids } }).lean() : [];
+    const [members, activeLoansAgg, outstandingFinesAgg] = await Promise.all([
+        ids.length ? LibraryMember.find({ user: { $in: ids } }).lean() : [],
+        ids.length ? LibraryLoan.aggregate([
+            { $match: { user: { $in: ids }, status: 'Active' } },
+            { $group: { _id: '$user', count: { $sum: 1 } } }
+        ]) : [],
+        ids.length ? LibraryFine.aggregate([
+            { $match: { user: { $in: ids }, status: 'Outstanding' } },
+            { $group: { _id: '$user', total: { $sum: '$amount' } } }
+        ]) : []
+    ]);
+
     const memberMap = {};
     members.forEach(m => { memberMap[String(m.user)] = m; });
+    const loanMap = {};
+    activeLoansAgg.forEach(l => { loanMap[String(l._id)] = l.count; });
+    const fineMap = {};
+    outstandingFinesAgg.forEach(f => { fineMap[String(f._id)] = f.total; });
 
     const list = users
         .filter(u => {
@@ -947,7 +980,13 @@ const getMembers = asyncHandler(async (req, res) => {
         })
         .map(u => {
             const m = memberMap[String(u._id)] || null;
-            return { ...u, membership: m, libraryMember: !!m };
+            return {
+                ...u,
+                membership: m,
+                libraryMember: !!m,
+                activeLoans: loanMap[String(u._id)] || 0,
+                outstandingFine: fineMap[String(u._id)] || 0
+            };
         });
 
     res.json(list);
@@ -1157,52 +1196,76 @@ const getLibraryNotifications = asyncHandler(async (req, res) => {
 const getReports = asyncHandler(async (req, res) => {
     const { from = '', to = '', department = '', userCategory = '', category = '' } = req.query;
     const loanMatch = {};
-    if (from || to) loanMatch.issueDate = {};
-    if (from) loanMatch.issueDate.$gte = new Date(from);
-    if (to) loanMatch.issueDate.$lte = new Date(to + 'T23:59:59.999Z');
+    if (from || to) {
+        loanMatch.issueDate = {};
+        if (from) loanMatch.issueDate.$gte = new Date(from);
+        if (to) loanMatch.issueDate.$lte = new Date(to + 'T23:59:59.999Z');
+    }
 
-    const userMatch = {};
-    if (department) userMatch.department = department;
-    if (userCategory) userMatch.role = userCategory;
+    const fineMatch = {};
+    if (from || to) {
+        fineMatch.createdAt = {};
+        if (from) fineMatch.createdAt.$gte = new Date(from);
+        if (to) fineMatch.createdAt.$lte = new Date(to + 'T23:59:59.999Z');
+    }
 
-    const bookMatch = {};
-    if (category) bookMatch.category = category;
-
-    const [counts, mostBorrowed, byDepartment, byCategory, monthly, copyHealth, memberCount, _wx] = await Promise.all([
+    const [counts, mostBorrowed, byDepartment, byCategory, monthly, copyHealth, memberCount, fineSummaryAgg, fineStats] = await Promise.all([
         (async () => {
-            const activeCopies = await BookCopy.aggregate([
-                { $match: { status: { $ne: 'Retired' } } },
+            const copyAgg = await BookCopy.aggregate([
                 { $group: { _id: null,
-                    total: { $sum: 1 },
+                    allTotal: { $sum: 1 },
+                    activeTotal: { $sum: { $cond: [{ $ne: ['$status', 'Retired'] }, 1, 0] } },
                     available: { $sum: { $cond: [{ $eq: ['$status', 'Available'] }, 1, 0] } },
                     issued: { $sum: { $cond: [{ $eq: ['$status', 'Issued'] }, 1, 0] } },
                     reserved: { $sum: { $cond: [{ $eq: ['$status', 'Reserved'] }, 1, 0] } },
                     damaged: { $sum: { $cond: [{ $eq: ['$status', 'Damaged'] }, 1, 0] } },
-                    lost: { $sum: { $cond: [{ $eq: ['$status', 'Lost'] }, 1, 0] } }
+                    lost: { $sum: { $cond: [{ $eq: ['$status', 'Lost'] }, 1, 0] } },
+                    retired: { $sum: { $cond: [{ $eq: ['$status', 'Retired'] }, 1, 0] } }
                 } }
             ]);
             const books = await Book.countDocuments({ status: { $ne: 'Retired' } });
             const overdueLoans = await LibraryLoan.countDocuments({ ...loanMatch, status: 'Active', dueDate: { $lt: new Date() } });
-            return { books, ...(activeCopies[0] || { total: 0, available: 0, issued: 0, reserved: 0, damaged: 0, lost: 0 }), overdueLoans };
+            const c = copyAgg[0] || { allTotal: 0, activeTotal: 0, available: 0, issued: 0, reserved: 0, damaged: 0, lost: 0, retired: 0 };
+            return {
+                books,
+                total: c.activeTotal,
+                allCopies: c.allTotal,
+                available: c.available,
+                issued: c.issued,
+                reserved: c.reserved,
+                damaged: c.damaged,
+                lost: c.lost,
+                retired: c.retired,
+                overdueLoans
+            };
         })(),
         LibraryLoan.aggregate([
             { $match: loanMatch },
-            { $group: { _id: '$book', count: { $sum: 1 } } },
-            { $sort: { count: -1 } },
-            { $limit: 8 }
-        ]).then(async rows => {
-            const ids = rows.map(r => r._id);
-            const books = ids.length ? await Book.find({ _id: { $in: ids } }).select('bookId title author category').lean() : [];
-            const bookMap = {};
-            books.forEach(b => { bookMap[String(b._id)] = b; });
-            return rows.map(r => ({ book: bookMap[String(r._id)] || {}, count: r.count }));
-        }),
+            { $lookup: { from: 'books', localField: 'book', foreignField: '_id', as: 'b' } },
+            { $unwind: { path: '$b', preserveNullAndEmptyArrays: true } },
+            { $lookup: { from: 'users', localField: 'user', foreignField: '_id', as: 'u' } },
+            { $unwind: { path: '$u', preserveNullAndEmptyArrays: true } },
+            ...(category ? [{ $match: { 'b.category': category } }] : []),
+            ...(department ? [{ $match: { 'u.department': department } }] : []),
+            ...(userCategory ? [{ $match: { 'u.role': userCategory } }] : []),
+            { $group: {
+                _id: '$book',
+                title: { $first: '$b.title' },
+                bookId: { $first: '$b.bookId' },
+                author: { $first: '$b.author' },
+                category: { $first: '$b.category' },
+                count: { $sum: 1 }
+            } },
+            { $sort: { count: -1, title: 1 } },
+            { $limit: 10 }
+        ]).then(rows => rows.map(r => ({ book: { _id: r._id, title: r.title, bookId: r.bookId, author: r.author, category: r.category }, count: r.count }))),
         LibraryLoan.aggregate([
             { $match: loanMatch },
             { $lookup: { from: 'users', localField: 'user', foreignField: '_id', as: 'u' } },
             { $unwind: { path: '$u', preserveNullAndEmptyArrays: true } },
-            { $match: userMatch.role ? { 'u.role': userMatch.role } : {} },
-            { $group: { _id: '$u.department', count: { $sum: 1 } } },
+            ...(department ? [{ $match: { 'u.department': department } }] : []),
+            ...(userCategory ? [{ $match: { 'u.role': userCategory } }] : []),
+            { $group: { _id: { $ifNull: ['$u.department', 'Unassigned'] }, count: { $sum: 1 } } },
             { $sort: { count: -1 } },
             { $limit: 10 }
         ]),
@@ -1210,39 +1273,72 @@ const getReports = asyncHandler(async (req, res) => {
             { $match: loanMatch },
             { $lookup: { from: 'users', localField: 'user', foreignField: '_id', as: 'u' } },
             { $unwind: { path: '$u', preserveNullAndEmptyArrays: true } },
-            { $group: { _id: '$u.role', count: { $sum: 1 } } }
+            ...(department ? [{ $match: { 'u.department': department } }] : []),
+            ...(userCategory ? [{ $match: { 'u.role': userCategory } }] : []),
+            { $group: { _id: { $ifNull: ['$u.role', 'Unassigned'] }, count: { $sum: 1 } } }
         ]),
         LibraryLoan.aggregate([
             { $match: loanMatch },
-            { $group: { _id: { $substr: ['$issueDate', 0, 7] }, count: { $sum: 1 } } },
-            { $sort: { _id: -1 } },
+            { $lookup: { from: 'books', localField: 'book', foreignField: '_id', as: 'b' } },
+            { $unwind: { path: '$b', preserveNullAndEmptyArrays: true } },
+            { $lookup: { from: 'users', localField: 'user', foreignField: '_id', as: 'u' } },
+            { $unwind: { path: '$u', preserveNullAndEmptyArrays: true } },
+            ...(category ? [{ $match: { 'b.category': category } }] : []),
+            ...(department ? [{ $match: { 'u.department': department } }] : []),
+            ...(userCategory ? [{ $match: { 'u.role': userCategory } }] : []),
+            { $group: { _id: { $dateToString: { format: '%Y-%m', date: '$issueDate' } }, count: { $sum: 1 } } },
+            { $sort: { _id: 1 } },
             { $limit: 12 }
         ]),
         BookCopy.aggregate([
-            { $match: { condition: { $in: ['Damaged', 'Lost'] }, status: { $in: ['Damaged', 'Lost'] } } },
+            { $match: { status: { $in: ['Damaged', 'Lost'] } } },
             { $lookup: { from: 'books', localField: 'book', foreignField: '_id', as: 'b' } },
             { $unwind: { path: '$b', preserveNullAndEmptyArrays: true } },
-            { $project: { copyCode: 1, status: 1, condition: 1, title: '$b.title', bookId: '$b.bookId' } },
+            { $project: { copyCode: 1, status: 1, condition: 1, title: '$b.title', bookId: '$b.bookId', updatedAt: 1 } },
             { $sort: { updatedAt: -1 } },
             { $limit: 50 }
         ]),
-        LibraryMember.countDocuments({ status: 'Active' })
+        LibraryMember.countDocuments({ status: 'Active' }),
+        LibraryFine.aggregate([
+            { $match: fineMatch },
+            { $group: {
+                _id: null,
+                outstandingAmount: { $sum: { $cond: [{ $eq: ['$status', 'Outstanding'] }, '$amount', 0] } },
+                paidAmount: { $sum: { $cond: [{ $eq: ['$status', 'Paid'] }, '$amount', 0] } },
+                waivedAmount: { $sum: { $cond: [{ $eq: ['$status', 'Waived'] }, '$amount', 0] } },
+                totalAmount: { $sum: '$amount' },
+                outstandingCount: { $sum: { $cond: [{ $eq: ['$status', 'Outstanding'] }, 1, 0] } },
+                paidCount: { $sum: { $cond: [{ $eq: ['$status', 'Paid'] }, 1, 0] } },
+                waivedCount: { $sum: { $cond: [{ $eq: ['$status', 'Waived'] }, 1, 0] } },
+                totalCount: { $sum: 1 }
+            } }
+        ]),
+        LibraryFine.aggregate([
+            { $match: fineMatch },
+            { $group: { _id: '$status',
+                outstandingAmount: { $sum: { $cond: [{ $eq: ['$status', 'Outstanding'] }, '$amount', 0] } },
+                paidAmount: { $sum: { $cond: [{ $eq: ['$status', 'Paid'] }, '$amount', 0] } },
+                waivedAmount: { $sum: { $cond: [{ $eq: ['$status', 'Waived'] }, '$amount', 0] } },
+                count: { $sum: 1 } } }
+        ])
     ]);
 
-    const fineStats = await LibraryFine.aggregate([
-        { $match: from || to ? { createdAt: { $gte: from ? new Date(from) : new Date('1970-01-01'), $lte: to ? new Date(to + 'T23:59:59.999Z') : new Date() } } : {} },
-        { $group: { _id: '$status',
-            outstandingAmount: { $sum: { $cond: [{ $eq: ['$status', 'Outstanding'] }, '$amount', 0] } },
-            paidAmount: { $sum: { $cond: [{ $eq: ['$status', 'Paid'] }, '$amount', 0] } },
-            waivedAmount: { $sum: { $cond: [{ $eq: ['$status', 'Waived'] }, '$amount', 0] } },
-            count: { $sum: 1 } } }
-    ]);
-
-    const departments = await User.distinct('department').where('role', 'student');
+    const departments = await User.distinct('department').where('department').ne(null).ne('');
     const bookCategories = await Book.distinct('category');
 
+    const fineSummary = fineSummaryAgg[0] || {
+        outstandingAmount: 0,
+        paidAmount: 0,
+        waivedAmount: 0,
+        totalAmount: 0,
+        outstandingCount: 0,
+        paidCount: 0,
+        waivedCount: 0,
+        totalCount: 0
+    };
+
     res.json({
-        counts: { ...counts, activeMembers: memberCount, fineStats },
+        counts: { ...counts, activeMembers: memberCount, fineStats, fineSummary },
         mostBorrowed,
         byDepartment,
         byCategory,

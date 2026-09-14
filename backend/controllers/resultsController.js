@@ -21,15 +21,38 @@ const gradeFor = (pct) => {
 const PASS_PERCENT = 40;
 
 const computeEntry = (record, student) => {
-    const internalMarks = record.midSemMarks ?? 0;
-    const internalMax = record.midSemMaxMarks ?? 0;
-    const examMarks = record.examMarks ?? 0;
-    const examMax = record.examMaxMarks ?? 0;
-    const total = internalMarks + examMarks;
-    const outOf = internalMax + examMax;
-    const percentage = outOf > 0 ? Math.round((total / outOf) * 10000) / 100 : 0;
+    const hasInternal = record && record.midSemMarks != null;
+    const hasExam = record && record.examMarks != null;
+
+    const internalMarks = hasInternal ? record.midSemMarks : null;
+    const internalMax = (record && record.midSemMaxMarks) ? record.midSemMaxMarks : 25;
+    const examMarks = hasExam ? record.examMarks : null;
+    const examMax = (record && record.examMaxMarks) ? record.examMaxMarks : 100;
+
+    let total = 0;
+    let outOf = (internalMax || 0) + (examMax || 0);
+    let percentage = 0;
+    let grade = '—';
+    let result = 'FAIL';
+    let remarks = '';
+
+    if (hasExam) {
+        const intVal = hasInternal ? internalMarks : 0;
+        const intMaxVal = hasInternal ? internalMax : 0;
+        total = intVal + examMarks;
+        outOf = intMaxVal + examMax;
+        percentage = outOf > 0 ? Math.round((total / outOf) * 10000) / 100 : 0;
+        grade = gradeFor(percentage);
+        result = percentage >= PASS_PERCENT ? 'PASS' : 'FAIL';
+        if (!hasInternal) {
+            remarks = 'Internal (mid-sem) marks not entered.';
+        }
+    } else {
+        remarks = 'Exam marks not recorded — sheet cannot be finalized until faculty enters them.';
+    }
+
     return {
-        student: record.student,
+        student: record?.student || student?._id,
         rollNumber: student?.rollNumber || student?.enrollmentNumber || '',
         studentName: student?.name || '',
         internalMarks,
@@ -39,9 +62,10 @@ const computeEntry = (record, student) => {
         total,
         outOf,
         percentage,
-        grade: gradeFor(percentage),
-        result: percentage >= PASS_PERCENT ? 'PASS' : 'FAIL',
-        remarks: outOf === 0 ? 'No component marks recorded' : '',
+        grade,
+        result: hasExam ? result : 'FAIL',
+        remarks,
+        complete: hasExam,
     };
 };
 
@@ -75,31 +99,32 @@ const buildEntries = async (scope) => {
                 student: s._id,
                 rollNumber: s.rollNumber || s.enrollmentNumber || '',
                 studentName: s.name,
-                internalMarks: 0,
-                internalMax: 0,
-                examMarks: 0,
-                examMax: 0,
+                internalMarks: null,
+                internalMax: 25,
+                examMarks: null,
+                examMax: 100,
                 total: 0,
-                outOf: 0,
+                outOf: 125,
                 percentage: 0,
-                grade: 'F',
+                grade: '—',
                 result: 'FAIL',
-                remarks: 'No marks recorded for this student — faculty must enter internal and exam marks.',
+                remarks: 'Internal and examination marks not recorded.',
                 complete: false,
             };
         }
-        const entry = computeEntry(record, s);
-        return {
-            ...entry,
-            complete: record.examMarks != null,
-            remarks: record.examMarks == null
-                ? 'Exam marks not recorded — sheet cannot be finalized until faculty enters them.'
-                : (record.midSemMarks == null ? 'Internal (mid-sem) marks not recorded.' : ''),
-        };
+        return computeEntry(record, s);
     });
 };
 
-const missingMarks = (entries) => entries.filter(e => !e.complete).length;
+const isEntryComplete = (e) => {
+    if (!e) return false;
+    if (e.complete === true) return true;
+    if (e.complete === false) return false;
+    // Fallback for legacy documents where complete was undefined
+    return e.examMarks != null && Number.isFinite(Number(e.examMarks));
+};
+
+const missingMarks = (entries) => (entries || []).filter(e => !isEntryComplete(e)).length;
 
 // ── Internal Marks (Examination Officer view) ─────────────────────────────
 const getInternalMarks = async (req, res) => {
@@ -426,15 +451,11 @@ const finalizeResult = async (req, res) => {
     try {
         const result = await Result.findById(req.params.id);
         if (!result) return res.status(404).json({ message: 'Result not found' });
-        if (result.status === 'published') return res.status(409).json({ message: 'Already published' });
-        // Refresh entries from live mark records before locking. Compute the plain array
-        // first (assigning through the Mongoose subdocument cast would strip non-schema
-        // fields like `complete`), THEN check for missing marks, THEN persist.
-        const refreshed = await buildEntries(result).catch(() => result.entries.map(e => e));
-        const missing = missingMarks(refreshed);
-        if (missing > 0) {
-            return res.status(409).json({ message: `Cannot move to under review: ${missing} roster student(s) have no exam marks recorded. Complete marks entry first.` });
-        }
+        if (result.status === 'published') return res.status(409).json({ message: 'Result is already published' });
+        if (result.status === 'finalized') return res.status(409).json({ message: 'Result is already finalized (Ready to Publish)' });
+        
+        // Refresh entries from live mark records before placing under review
+        const refreshed = await buildEntries(result).catch(() => result.entries);
         result.entries = refreshed;
         result.status = 'under_review';
         await result.save();
@@ -448,11 +469,15 @@ const confirmFinalize = async (req, res) => {
     try {
         const result = await Result.findById(req.params.id);
         if (!result) return res.status(404).json({ message: 'Result not found' });
-        if (result.status === 'published') return res.status(409).json({ message: 'Already published' });
-        const missing = missingMarks(result.entries);
+        if (result.status === 'published') return res.status(409).json({ message: 'Result is already published' });
+        
+        // Refresh entries to ensure all marks are up to date
+        const refreshed = await buildEntries(result).catch(() => result.entries);
+        const missing = missingMarks(refreshed);
         if (missing > 0) {
-            return res.status(409).json({ message: `Cannot finalize: ${missing} roster student(s) have no exam marks recorded.` });
+            return res.status(409).json({ message: `Cannot finalize: ${missing} roster student(s) have no exam marks recorded. Complete marks entry first.` });
         }
+        result.entries = refreshed;
         result.status = 'finalized';
         result.finalizedBy = req.user._id;
         result.finalizedAt = new Date();
@@ -467,7 +492,9 @@ const unfinalizeResult = async (req, res) => {
     try {
         const result = await Result.findById(req.params.id);
         if (!result) return res.status(404).json({ message: 'Result not found' });
-        result.status = 'prepared';
+        
+        const wasPublished = result.status === 'published';
+        result.status = wasPublished ? 'reopened' : 'prepared';
         result.finalizedBy = undefined;
         result.finalizedAt = undefined;
         result.publishedBy = undefined;
@@ -611,35 +638,102 @@ const getResultCandidates = async (req, res) => {
 // ── Exam Reports ───────────────────────────────────────────────────────────
 const getExamReports = async (req, res) => {
     try {
-        const [examByStatus, rooms, seatingCount, internalStats, results] = await Promise.all([
-            ExamSchedule.aggregate([{ $group: { _id: '$status', n: { $sum: 1 } } }]),
-            Room.aggregate([
-                { $group: { _id: null, count: { $sum: 1 }, capacity: { $sum: '$capacity' } } },
-                { $project: { _id: 0 } },
-            ]),
-            ExamSeating.countDocuments({}),
+        const { academicYear, semester, department, division, subject, examType } = req.query;
+        const examFilter = {};
+        if (academicYear) examFilter.academicYear = academicYear;
+        if (semester) examFilter.semester = Number(semester);
+        if (department) examFilter.department = department;
+        if (division) examFilter.division = division;
+        if (subject) examFilter.subject = subject;
+        if (examType) examFilter.examType = examType;
+
+        const resultFilter = {};
+        if (academicYear) resultFilter.academicYear = academicYear;
+        if (semester) resultFilter.semester = Number(semester);
+        if (department) resultFilter.department = department;
+        if (division) resultFilter.division = division;
+        if (subject) resultFilter.subject = subject;
+
+        const [examList, rooms, seatings, internalStats, results] = await Promise.all([
+            ExamSchedule.find(examFilter).lean(),
+            Room.find({ status: 'Active' }).lean(),
+            ExamSeating.find().lean(),
             AcademicRecord.aggregate([
                 { $match: { midSemMarks: { $ne: null } } },
                 { $group: { _id: null, count: { $sum: 1 }, avg: { $avg: '$midSemMarks' } } },
                 { $project: { _id: 0 } },
             ]),
-            Result.find().lean(),
+            Result.find(resultFilter).lean(),
         ]);
 
-        const byExamStatus = {};
-        examByStatus.forEach(e => { byExamStatus[e._id || 'draft'] = e.n; });
+        const byExamStatus = {
+            draft: 0,
+            pending_registrar: 0,
+            pending_approval: 0,
+            approved: 0,
+            scheduled: 0,
+            completed: 0,
+            cancelled: 0,
+            published: 0,
+            archived: 0,
+        };
+        examList.forEach(e => {
+            const st = e.status || 'draft';
+            byExamStatus[st] = (byExamStatus[st] || 0) + 1;
+        });
 
-        const resCount = {};
-        results.forEach(r => { resCount[r.status] = (resCount[r.status] || 0) + 1; });
+        const resCount = {
+            prepared: 0,
+            under_review: 0,
+            finalized: 0,
+            published: 0,
+            reopened: 0,
+            archived: 0,
+        };
+        results.forEach(r => {
+            const st = r.status || 'prepared';
+            resCount[st] = (resCount[st] || 0) + 1;
+        });
+
+        // Facilities and seating computations
+        const totalCapacity = rooms.reduce((acc, r) => acc + (r.capacity || 0), 0);
+        const usedRoomIds = new Set(seatings.map(s => String(s.room)).filter(Boolean));
+        const usedCapacity = rooms
+            .filter(r => usedRoomIds.has(String(r._id)))
+            .reduce((acc, r) => acc + (r.capacity || 0), 0);
+        const totalSeated = seatings.length;
+
+        // Calculate unseated candidates for filtered exams
+        let totalExamCandidates = 0;
+        let seatedInFilteredExams = 0;
+        const examIds = new Set(examList.map(e => String(e._id)));
+        const relevantSeatings = seatings.filter(s => examIds.has(String(s.examination)));
+        seatedInFilteredExams = relevantSeatings.length;
+
+        for (const ex of examList) {
+            totalExamCandidates += (ex.totalStudents || 0);
+        }
+        const unseatedCandidates = Math.max(0, totalExamCandidates - seatedInFilteredExams);
+
+        const publishedResults = results.filter(r => r.status === 'published');
+        const allResultEntries = results.reduce((acc, r) => acc + (r.entries?.length || 0), 0);
+        const allPasses = results.reduce((acc, r) => acc + (r.entries?.filter(e => e.result === 'PASS').length || 0), 0);
 
         res.json({
             exams: byExamStatus,
-            examsTotal: examByStatus.reduce((a, e) => a + e.n, 0),
+            examsTotal: examList.length,
             facilities: {
-                rooms: rooms[0]?.count || 0,
-                totalCapacity: rooms[0]?.capacity || 0,
+                rooms: rooms.length,
+                totalCapacity,
+                usedCapacity,
+                availableCapacity: Math.max(0, totalCapacity - usedCapacity),
+                studentsSeated: totalSeated,
+                unseatedCandidates,
             },
-            seating: { allocated: seatingCount },
+            seating: {
+                allocated: totalSeated,
+                roomsUsed: usedRoomIds.size,
+            },
             internalMarks: {
                 records: internalStats[0]?.count || 0,
                 average: internalStats[0]?.avg ? Math.round(internalStats[0].avg * 100) / 100 : 0,
@@ -647,13 +741,19 @@ const getExamReports = async (req, res) => {
             results: {
                 byStatus: resCount,
                 total: results.length,
-                publishedEntries: results.filter(r => r.status === 'published').reduce((a, r) => a + r.entries.length, 0),
-                passes: results.filter(r => r.status === 'published').reduce((a, r) => a + r.entries.filter(e => e.result === 'PASS').length, 0),
-                passRate: results.filter(r => r.status === 'published').reduce((a, r) => {
-                    const n = r.entries.length; return n ? a + r.entries.filter(e => e.result === 'PASS').length / n : a;
-                }, 0) / Math.max(results.filter(r => r.status === 'published').length, 1) * 100,
-                avgPct: results.filter(r => r.status === 'published').length
-                    ? Math.round(results.filter(r => r.status === 'published').reduce((a, r) => a + (r.entries.reduce((x, e) => x + e.percentage, 0) / Math.max(r.entries.length, 1)), 0) / results.filter(r => r.status === 'published').length * 100) / 100
+                totalEntries: allResultEntries,
+                totalPasses: allPasses,
+                totalFails: Math.max(0, allResultEntries - allPasses),
+                overallPassRate: allResultEntries ? Math.round((allPasses / allResultEntries) * 10000) / 100 : 0,
+                publishedEntries: publishedResults.reduce((a, r) => a + r.entries.length, 0),
+                passes: publishedResults.reduce((a, r) => a + r.entries.filter(e => e.result === 'PASS').length, 0),
+                passRate: publishedResults.length
+                    ? Math.round((publishedResults.reduce((a, r) => {
+                        const n = r.entries.length; return n ? a + r.entries.filter(e => e.result === 'PASS').length / n : a;
+                    }, 0) / publishedResults.length) * 10000) / 100
+                    : 0,
+                avgPct: publishedResults.length
+                    ? Math.round(publishedResults.reduce((a, r) => a + (r.entries.reduce((x, e) => x + e.percentage, 0) / Math.max(r.entries.length, 1)), 0) / publishedResults.length * 100) / 100
                     : 0,
             },
         });
@@ -664,30 +764,203 @@ const getExamReports = async (req, res) => {
 
 const getExamPerformance = async (req, res) => {
     try {
-        const published = await Result.find({ status: 'published' }).lean();
+        const { academicYear, semester, department, division, subject, examType } = req.query;
+        const resultFilter = {};
+        if (academicYear) resultFilter.academicYear = academicYear;
+        if (semester) resultFilter.semester = Number(semester);
+        if (department) resultFilter.department = department;
+        if (division) resultFilter.division = division;
+        if (subject) resultFilter.subject = subject;
 
-        const subjectWise = {};
-        const deptWise = {};
-        const divisionWise = {};
+        const examFilter = {};
+        if (academicYear) examFilter.academicYear = academicYear;
+        if (semester) examFilter.semester = Number(semester);
+        if (department) examFilter.department = department;
+        if (division) examFilter.division = division;
+        if (subject) examFilter.subject = subject;
+        if (examType) examFilter.examType = examType;
 
-        published.forEach(r => {
-            const passes = r.entries.filter(e => e.result === 'PASS').length;
-            const n = r.entries.length || 1;
-            const avg = Math.round(r.entries.reduce((a, e) => a + e.percentage, 0) / n * 100) / 100;
-            const line = { subject: r.subject, subjectCode: r.subjectCode, division: r.division, semester: r.semester, total: r.entries.length, pass: passes, fail: r.entries.length - passes, passRate: Math.round(passes / n * 10000) / 100, average: avg };
-            (subjectWise[r.department + '||' + r.subject] = subjectWise[r.department + '||' + r.subject] || { subject: r.subject, subjectCode: r.subjectCode, department: r.department, sheets: 0, total: 0, pass: 0 })
-            ; const sw = subjectWise[r.department + '||' + r.subject];
-            sw.sheets += 1; sw.total += r.entries.length; sw.pass += passes;
-            (deptWise[r.department] = deptWise[r.department] || { department: r.department, sheets: 0, total: 0, pass: 0 });
-            const dw = deptWise[r.department]; dw.sheets += 1; dw.total += r.entries.length; dw.pass += passes;
-            (divisionWise[r.department + '||' + r.division] = divisionWise[r.department + '||' + r.division] || { department: r.department, division: r.division, sheets: 0, total: 0, pass: 0 });
-            const vw = divisionWise[r.department + '||' + r.division]; vw.sheets += 1; vw.total += r.entries.length; vw.pass += passes;
+        const [results, exams, seatings] = await Promise.all([
+            Result.find(resultFilter).lean(),
+            ExamSchedule.find(examFilter).lean(),
+            ExamSeating.find().lean(),
+        ]);
+
+        // Map exam schedule by subject + department + division + semester
+        const examMap = new Map();
+        exams.forEach(ex => {
+            const key = `${ex.department}||${ex.subject}||${ex.division || ''}||${ex.semester || ''}`;
+            if (!examMap.has(key)) examMap.set(key, ex);
         });
 
+        // Map seatings count by examination ID
+        const seatingsByExam = {};
+        const roomsByDept = {};
+        seatings.forEach(s => {
+            const exId = String(s.examination);
+            seatingsByExam[exId] = (seatingsByExam[exId] || 0) + 1;
+        });
+
+        // 1. Subject-Wise Records
+        const subjectWise = [];
+        // Combine from Result sheets
+        results.forEach(r => {
+            const key = `${r.department}||${r.subject}||${r.division || ''}||${r.semester || ''}`;
+            const matchedExam = examMap.get(key) || {};
+            const passes = r.entries.filter(e => e.result === 'PASS').length;
+            const count = r.entries.length || 0;
+            const totalMarks = r.entries.reduce((a, e) => a + (e.percentage || 0), 0);
+            const avg = count ? Math.round((totalMarks / count) * 100) / 100 : 0;
+            const passRate = count ? Math.round((passes / count) * 10000) / 100 : 0;
+
+            subjectWise.push({
+                _id: r._id,
+                subject: r.subject,
+                subjectCode: r.subjectCode || matchedExam.subjectCode || '—',
+                department: r.department,
+                division: r.division || '—',
+                semester: r.semester || 1,
+                academicYear: r.academicYear || '2026-2027',
+                examDate: matchedExam.examDate || r.preparedAt || null,
+                examType: matchedExam.examType || 'End Semester',
+                students: count,
+                appeared: r.entries.filter(e => e.examMarks != null).length,
+                passed: passes,
+                failed: Math.max(0, count - passes),
+                passRate,
+                averageMarks: avg,
+                resultStatus: r.status || 'prepared',
+            });
+        });
+
+        // If some exams have no result sheets prepared yet, list them too with unresulted status
+        exams.forEach(ex => {
+            const found = results.find(r =>
+                r.subject === ex.subject &&
+                r.department === ex.department &&
+                r.division === ex.division &&
+                r.semester === ex.semester
+            );
+            if (!found) {
+                subjectWise.push({
+                    _id: ex._id,
+                    subject: ex.subject,
+                    subjectCode: ex.subjectCode || '—',
+                    department: ex.department,
+                    division: ex.division || '—',
+                    semester: ex.semester || 1,
+                    academicYear: ex.academicYear || '2026-2027',
+                    examDate: ex.examDate || null,
+                    examType: ex.examType || 'End Semester',
+                    students: ex.totalStudents || 0,
+                    appeared: seatingsByExam[String(ex._id)] || 0,
+                    passed: 0,
+                    failed: 0,
+                    passRate: 0,
+                    averageMarks: 0,
+                    resultStatus: 'Pending Preparation',
+                });
+            }
+        });
+
+        // 2. Department-Wise Aggregation
+        const deptMap = {};
+        // Collect departments from both exams and results
+        const allDepts = new Set([...exams.map(e => e.department), ...results.map(r => r.department)].filter(Boolean));
+        allDepts.forEach(d => {
+            deptMap[d] = {
+                department: d,
+                examEntries: 0,
+                students: 0,
+                hallsUsed: new Set(),
+                seatAllocations: 0,
+                resultSheets: 0,
+                passed: 0,
+                failed: 0,
+                totalEntries: 0,
+            };
+        });
+
+        exams.forEach(ex => {
+            if (deptMap[ex.department]) {
+                deptMap[ex.department].examEntries += 1;
+                deptMap[ex.department].students += (ex.totalStudents || 0);
+                if (ex.room) deptMap[ex.department].hallsUsed.add(String(ex.room));
+            }
+        });
+
+        seatings.forEach(s => {
+            const ex = exams.find(e => String(e._id) === String(s.examination));
+            if (ex && deptMap[ex.department]) {
+                deptMap[ex.department].seatAllocations += 1;
+                if (s.room) deptMap[ex.department].hallsUsed.add(String(s.room));
+            }
+        });
+
+        results.forEach(r => {
+            if (deptMap[r.department]) {
+                deptMap[r.department].resultSheets += 1;
+                const p = r.entries.filter(e => e.result === 'PASS').length;
+                deptMap[r.department].passed += p;
+                deptMap[r.department].failed += (r.entries.length - p);
+                deptMap[r.department].totalEntries += r.entries.length;
+            }
+        });
+
+        const deptWise = Object.values(deptMap).map(d => ({
+            department: d.department,
+            examEntries: d.examEntries,
+            students: d.students || d.totalEntries,
+            hallsUsed: d.hallsUsed.size,
+            seatAllocations: d.seatAllocations,
+            resultSheets: d.resultSheets,
+            passed: d.passed,
+            failed: d.failed,
+            passRate: d.totalEntries ? Math.round((d.passed / d.totalEntries) * 10000) / 100 : 0,
+        }));
+
+        // 3. Division-Wise Aggregation
+        const divMap = {};
+        results.forEach(r => {
+            const key = `${r.department}||${r.division || 'A'}||${r.semester || 1}`;
+            if (!divMap[key]) {
+                divMap[key] = {
+                    department: r.department,
+                    division: r.division || 'A',
+                    semester: r.semester || 1,
+                    students: 0,
+                    examEntries: 0,
+                    passed: 0,
+                    failed: 0,
+                    totalPercentage: 0,
+                    totalEntries: 0,
+                };
+            }
+            const p = r.entries.filter(e => e.result === 'PASS').length;
+            divMap[key].students = Math.max(divMap[key].students, r.entries.length);
+            divMap[key].examEntries += 1;
+            divMap[key].passed += p;
+            divMap[key].failed += (r.entries.length - p);
+            divMap[key].totalEntries += r.entries.length;
+            divMap[key].totalPercentage += r.entries.reduce((acc, e) => acc + (e.percentage || 0), 0);
+        });
+
+        const divisionWise = Object.values(divMap).map(v => ({
+            department: v.department,
+            division: v.division,
+            semester: v.semester,
+            students: v.students,
+            examEntries: v.examEntries,
+            passed: v.passed,
+            failed: v.failed,
+            passRate: v.totalEntries ? Math.round((v.passed / v.totalEntries) * 10000) / 100 : 0,
+            average: v.totalEntries ? Math.round((v.totalPercentage / v.totalEntries) * 100) / 100 : 0,
+        }));
+
         res.json({
-            subjectWise: Object.values(subjectWise).map(x => ({ ...x, passRate: x.total ? Math.round(x.pass / x.total * 10000) / 100 : 0 })),
-            deptWise: Object.values(deptWise).map(x => ({ ...x, passRate: x.total ? Math.round(x.pass / x.total * 10000) / 100 : 0 })),
-            divisionWise: Object.values(divisionWise).map(x => ({ ...x, passRate: x.total ? Math.round(x.pass / x.total * 10000) / 100 : 0 })),
+            subjectWise,
+            deptWise,
+            divisionWise,
         });
     } catch (error) {
         res.status(500).json({ message: error.message });

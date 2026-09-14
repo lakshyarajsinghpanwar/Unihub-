@@ -50,6 +50,7 @@ export const STAFF_FEATURES = {
         { name: 'Book Reservations', path: '/staff/library-reservations', icon: <FaClipboardCheck /> },
         { name: 'Library Members', path: '/staff/library-members', icon: <FaUsers /> },
         { name: 'Library Reports', path: '/staff/library-reports', icon: <FaChartBar /> },
+        { name: 'Request Transport', path: '/staff/transport-request', icon: <FaBus /> },
     ],
     'IT Administrator': [
         { name: 'Manage Users', path: '/staff/manage-users', icon: <FaUsers /> },

@@ -24,6 +24,10 @@ const notifyUser = async (userId, payload) => {
         targetRole: user.role,
         targetUser: userId,
         source: payload.source || 'system',
+        actionUrl: payload.actionUrl,
+        actionLabel: payload.actionLabel,
+        targetType: payload.targetType,
+        targetId: payload.targetId,
         createdBy: payload.createdBy
     });
 };

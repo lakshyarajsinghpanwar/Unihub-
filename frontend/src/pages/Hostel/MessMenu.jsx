@@ -1,39 +1,54 @@
-import { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import axios from 'axios';
 import {
-    FaSync, FaUtensils, FaExclamationTriangle, FaCheckCircle, FaClock
+    FaUtensils, FaCheckCircle, FaClock
 } from 'react-icons/fa';
-
-const API = 'http://localhost:5001';
+import {
+    HOSTEL_API,
+    HostelPageHeader,
+    HostelEmptyState,
+    HostelLoadingState,
+    HostelErrorState,
+    useAuthConfig
+} from './HostelShared';
 
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const MEALS = ['Breakfast', 'Lunch', 'Snacks', 'Dinner'];
 
+const MEAL_TIMINGS = {
+    Breakfast: '07:30 AM – 09:30 AM',
+    Lunch: '12:30 PM – 02:30 PM',
+    Snacks: '05:00 PM – 06:00 PM',
+    Dinner: '07:30 PM – 09:30 PM'
+};
+
 const MessMenu = () => {
     const [menu, setMenu] = useState([]);
     const [loading, setLoading] = useState(true);
+    const [refreshing, setRefreshing] = useState(false);
     const [error, setError] = useState(null);
-    const [unauthorized, setUnauthorized] = useState(false);
 
-    const token = localStorage.getItem('token');
-    const config = { headers: { Authorization: `Bearer ${token}` } };
+    const config = useAuthConfig();
 
-    const fetchMenu = useCallback(async () => {
-        setLoading(true);
+    const fetchMenu = useCallback(async (isManual = false) => {
+        if (isManual) setRefreshing(true);
+        else setLoading(true);
         setError(null);
-        setUnauthorized(false);
+
         try {
-            const res = await axios.get(`${API}/api/hostel/mess`, config);
+            const res = await axios.get(`${HOSTEL_API}/mess`, config);
             setMenu(res.data);
         } catch (e) {
-            if (e.response?.status === 403) { setUnauthorized(true); setError('Not authorized'); }
-            else setError(e.response?.data?.message || 'Failed to load mess menu.');
+            setError(e.response?.data?.message || 'Failed to load mess schedule.');
         } finally {
             setLoading(false);
+            setRefreshing(false);
         }
     }, []);
 
-    useEffect(() => { fetchMenu(); }, [fetchMenu]);
+    useEffect(() => {
+        fetchMenu();
+    }, [fetchMenu]);
 
     const entryFor = (dayOfWeek, meal) =>
         menu.find(m => m.dayOfWeek === dayOfWeek && m.meal === meal);
@@ -41,88 +56,112 @@ const MessMenu = () => {
     const hostels = [...new Set((menu || []).map(m => m.hostel?.name).filter(Boolean))];
 
     return (
-        <div className="space-y-6">
-            <div className="bg-gradient-to-r from-blue-700 via-indigo-700 to-indigo-900 rounded-3xl p-8 text-white shadow-xl">
-                <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-                    <div>
-                        <span className="text-xs font-black uppercase tracking-widest text-blue-200">Hostel Warden</span>
-                        <h1 className="text-3xl font-black tracking-tight mt-1">Mess Menu</h1>
-                        <p className="text-blue-100 text-sm mt-1">
-                            {hostels.length ? `Weekly mess menu · ${hostels.join(', ')}` : 'Weekly mess menu for your assigned hostels (read-only).'}
-                        </p>
-                    </div>
-                    <button onClick={fetchMenu} className="flex items-center gap-2 px-5 py-3 bg-white/10 hover:bg-white/20 backdrop-blur-md border border-white/20 rounded-2xl text-sm font-bold transition-all">
-                        <FaSync className={loading ? 'animate-spin' : ''} /> Refresh
-                    </button>
-                </div>
+        <div className="space-y-4">
+            {/* Compact Header */}
+            <HostelPageHeader
+                title="Hostel Mess Menu"
+                subtitle={hostels.length ? `Weekly dining schedule for ${hostels.join(', ')}.` : 'Weekly dining schedule for your assigned hostels.'}
+                section="Hostel Management"
+                actions={
+                    <span className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold bg-gray-100 text-gray-700 border border-gray-200 rounded-md">
+                        <FaCheckCircle className="text-gray-500 text-[10px]" />
+                        <span>Read-Only</span>
+                    </span>
+                }
+                onRefresh={() => fetchMenu(true)}
+                refreshing={refreshing}
+            />
+
+            {/* Read-Only Notice Bar */}
+            <div className="px-4 py-2.5 bg-gray-50 rounded-lg border border-gray-200 text-xs flex items-center justify-between text-gray-600">
+                <span>
+                    Official mess dining schedule published by the <strong>Administrative Officer</strong>.
+                </span>
+                <span className="text-[11px] text-gray-400 font-medium hidden sm:inline">
+                    7-Day Cycle · 4 Meals Daily
+                </span>
             </div>
 
-            {unauthorized ? (
-                <div className="bg-red-50 border border-red-200 rounded-2xl p-12 text-center">
-                    <FaExclamationTriangle className="mx-auto text-4xl text-red-400 mb-3" />
-                    <h3 className="text-xl font-bold text-red-800">Access Forbidden</h3>
-                </div>
-            ) : error && loading === false ? (
-                <div className="bg-white rounded-2xl p-12 text-center text-red-500 font-bold">{error}</div>
-            ) : (
-                <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
-                    <div className="p-5 border-b border-gray-100 flex items-center justify-between">
-                        <div>
-                            <h2 className="text-base font-black text-gray-900">Weekly Menu</h2>
-                            <p className="text-xs text-gray-500 font-medium">Published by the Administrative Officer. Read-only for Hostel Warden.</p>
-                        </div>
-                        <span className="px-2 py-1 rounded-full text-[10px] font-black bg-blue-100 text-blue-700 flex items-center gap-1"><FaCheckCircle /> Read-only</span>
+            {/* Weekly Schedule Table Panel */}
+            <div className="bg-white rounded-lg border border-gray-200 overflow-hidden shadow-2xs">
+                <div className="px-4 py-2.5 border-b border-gray-200 bg-gray-50/70 flex items-center justify-between">
+                    <div>
+                        <h2 className="text-xs font-bold text-gray-800 uppercase tracking-wide">
+                            Weekly Dining Matrix
+                        </h2>
+                        <p className="text-[11px] text-gray-500">
+                            Daily meal menus and service hours
+                        </p>
                     </div>
-                    {loading ? (
-                        <div className="p-16 text-center text-gray-400">
-                            <div className="w-10 h-10 border-4 border-blue-500 border-t-transparent rounded-full animate-spin mx-auto mb-4" />
-                            <p className="text-sm font-bold">Loading...</p>
-                        </div>
-                    ) : (
-                        <div className="p-5 overflow-x-auto">
-                            <table className="w-full text-left text-xs border-collapse min-w-[760px]">
-                                <thead>
-                                    <tr className="bg-gray-50/80">
-                                        <th className="py-3 px-4 text-gray-500 font-black uppercase tracking-wider text-[10px] border-b border-gray-100">Meal</th>
-                                        {DAYS.map(d => (
-                                            <th key={d} className="py-3 px-4 text-gray-500 font-black uppercase tracking-wider text-[10px] border-b border-gray-100 text-center">{d}</th>
-                                        ))}
-                                    </tr>
-                                </thead>
-                                <tbody className="divide-y divide-gray-100">
-                                    {MEALS.map(meal => (
-                                        <tr key={meal}>
-                                            <td className="py-3 px-4 font-black text-gray-800"><FaUtensils className="inline text-blue-500 mr-1.5" />{meal}</td>
-                                            {DAYS.map((day, di) => {
-                                                const entry = entryFor(di, meal);
-                                                const published = entry && entry.published;
-                                                return (
-                                                    <td key={day} className="py-3 px-2 text-center align-top">
-                                                        <div className={`w-full min-h-[64px] p-2 rounded-xl border text-left ${entry ? (published ? 'bg-blue-50 border-blue-100' : 'bg-gray-50 border-gray-100') : 'bg-gray-50 border-transparent'}`}>
-                                                            {entry && entry.items.length > 0 ? (
-                                                                <div>
-                                                                    {entry.items.slice(0, 4).map((it, i) => (
-                                                                        <div key={i} className="text-[10px] font-semibold text-gray-700 leading-tight">{it}</div>
-                                                                    ))}
-                                                                    {entry.items.length > 4 && <div className="text-[9px] text-gray-400 mt-0.5">+{entry.items.length - 4} more</div>}
-                                                                    {published && <div className="text-[9px] font-bold text-green-600 mt-1 flex items-center gap-0.5"><FaCheckCircle size={8} /> Published</div>}
-                                                                    {!published && <div className="text-[9px] font-bold text-gray-400 mt-1 flex items-center gap-0.5"><FaClock size={8} /> Draft</div>}
-                                                                </div>
-                                                            ) : (
-                                                                <div className="text-[10px] text-gray-400 font-semibold">—</div>
+                </div>
+
+                {loading ? (
+                    <HostelLoadingState message="Loading weekly dining menu..." />
+                ) : error ? (
+                    <HostelErrorState message={error} onRetry={() => fetchMenu(true)} />
+                ) : menu.length === 0 ? (
+                    <HostelEmptyState
+                        icon={<FaUtensils className="mx-auto text-3xl text-gray-300 mb-2" />}
+                        title="No mess menu published"
+                        message="The Administrative Officer has not published the weekly mess menu yet."
+                    />
+                ) : (
+                    <div className="overflow-x-auto">
+                        <table className="w-full text-left text-xs border-collapse min-w-[760px]">
+                            <thead>
+                                <tr className="bg-gray-50/70 text-gray-600 font-semibold border-b border-gray-200">
+                                    <th className="py-2.5 px-3 w-32">Meal &amp; Hours</th>
+                                    {DAYS.map(d => (
+                                        <th key={d} className="py-2.5 px-3 text-center">
+                                            {d}
+                                        </th>
+                                    ))}
+                                </tr>
+                            </thead>
+                            <tbody className="divide-y divide-gray-200">
+                                {MEALS.map(meal => (
+                                    <tr key={meal} className="hover:bg-gray-50/50">
+                                        <td className="py-3 px-3 bg-gray-50/50 border-r border-gray-200 align-top">
+                                            <div className="font-bold text-gray-900 flex items-center gap-1.5">
+                                                <FaUtensils className="text-blue-600 text-[10px]" />
+                                                <span>{meal}</span>
+                                            </div>
+                                            <div className="text-[10px] text-gray-400 mt-1 flex items-center gap-1">
+                                                <FaClock className="text-[9px]" />
+                                                <span>{MEAL_TIMINGS[meal]}</span>
+                                            </div>
+                                        </td>
+                                        {DAYS.map((day, di) => {
+                                            const entry = entryFor(di, meal);
+                                            const items = entry?.items || [];
+                                            return (
+                                                <td key={day} className="py-2.5 px-2.5 align-top border-r border-gray-100 last:border-r-0 text-center">
+                                                    {items.length > 0 ? (
+                                                        <div className="space-y-1">
+                                                            <div className="font-semibold text-gray-800 text-[11px] leading-tight">
+                                                                {items.join(', ')}
+                                                            </div>
+                                                            {entry.specialNote && (
+                                                                <span className="inline-block text-[9px] font-bold text-amber-700 bg-amber-50 px-1 py-0.2 rounded border border-amber-200">
+                                                                    {entry.specialNote}
+                                                                </span>
                                                             )}
                                                         </div>
-                                                    </td>
-                                                );
-                                            })}
-                                        </tr>
-                                    ))}
-                                </tbody>
-                            </table>
-                        </div>
-                    )}
-                </div>
-            )}
+                                                    ) : (
+                                                        <span className="text-[11px] text-gray-300 font-normal">
+                                                            Standard Menu
+                                                        </span>
+                                                    )}
+                                                </td>
+                                            );
+                                        })}
+                                    </tr>
+                                ))}
+                            </tbody>
+                        </table>
+                    </div>
+                )}
+            </div>
         </div>
     );
 };

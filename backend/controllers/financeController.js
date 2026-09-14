@@ -627,6 +627,12 @@ const recordPayment = async (req, res) => {
     const fee = await getFeeByStudent(studentId, academicYear, Number(semester));
     if (!fee) badRequest(res, `No fee account exists for ${student.name} (${academicYear}, Sem ${semester}). Generate student fees first.`);
 
+    const feeDue = Math.max(0, (fee.totalFees || 0) - (fee.paidAmount || 0));
+    if (fee.waived) badRequest(res, 'Cannot record a payment against a waived fee account');
+    if (Number(amount) > feeDue) {
+        badRequest(res, `Payment amount (₹${Number(amount).toLocaleString('en-IN')}) cannot exceed the outstanding balance (₹${feeDue.toLocaleString('en-IN')})`);
+    }
+
     const txnStatus = status === 'failed' ? 'failed' : 'success';
     const feeTransaction = new FeeTransaction({
         student: student._id,
@@ -653,7 +659,6 @@ const recordPayment = async (req, res) => {
     await feeTransaction.save();
 
     if (txnStatus === 'success') {
-        if (fee.waived) badRequest(res, 'Cannot record a payment against a waived fee account');
         await recomputeFeeFromTransactions(fee);
         await fee.save();
         await refreshStoredStatus(fee);
@@ -970,8 +975,18 @@ const getStatistics = async (req, res) => {
         return true;
     });
 
+    const inScopeFeeIds = new Set(inScope.map(f => String(f._id)));
+    const inScopeStudentIds = new Set(inScope.map(f => String(f.student)));
+
     const inTxnScope = (await FeeTransaction.find({ status: 'success' }).lean())
-        .filter(t => !academicYear || t.academicYear === academicYear);
+        .filter(t => {
+            if (academicYear && t.academicYear !== academicYear) return false;
+            if (semester && Number(t.semester) !== Number(semester)) return false;
+            if (t.studentFee) {
+                return inScopeFeeIds.has(String(t.studentFee));
+            }
+            return inScopeStudentIds.has(String(t.student));
+        });
 
     let totalBilled = 0;
     let totalPendingSum = 0;
@@ -994,7 +1009,7 @@ const getStatistics = async (req, res) => {
 
     for (const fee of inScope) {
         const due = Math.max(0, (fee.totalFees || 0) - (fee.paidAmount || 0));
-        const collected = txnByStudent[String(fee.student)] || 0;
+        const collected = fee.paidAmount || 0;
         totalBilled += fee.totalFees || 0;
         if (fee.status === 'Overdue') {
             totalOverdue += due;
@@ -1029,7 +1044,7 @@ const getStatistics = async (req, res) => {
         }
     }
 
-    const totalCollected = inTxnScope.reduce((sum, t) => sum + (t.amount || 0), 0);
+    const totalCollected = inScope.reduce((sum, f) => sum + (Number(f.paidAmount) || 0), 0);
 
     let collectedInRange = totalCollected;
     if (from || to) {
@@ -1148,7 +1163,10 @@ const sendFeeAlerts = async (req, res) => {
 };
 
 const listFeeAlerts = async (req, res) => {
-    const alerts = await FeeAlert.find()
+    // Exclude diagnostic probes / regression test alerts from production alert history
+    const alerts = await FeeAlert.find({
+        title: { $not: /^Guard Probe/i }
+    })
         .populate('createdBy', 'name email')
         .sort({ createdAt: -1 });
     res.json(alerts);

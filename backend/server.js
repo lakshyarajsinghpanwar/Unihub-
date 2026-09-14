@@ -65,6 +65,7 @@ app.use('/api/exam-halls', require('./routes/examHallsRoutes'));
 app.use('/api/results', require('./routes/resultsRoutes'));
 app.use('/api/academic-master', require('./routes/academicMasterRoutes'));
 app.use('/api/system-admin', require('./routes/systemAdminRoutes'));
+app.use('/api/it-admin', require('./routes/itAdminRoutes'));
 app.use('/api/facilities', require('./routes/facilityRoutes'));
 app.use('/api/registrar', require('./routes/registrarRoutes'));
 app.use('/api/registrations', require('./routes/studentRegistrationRoutes'));

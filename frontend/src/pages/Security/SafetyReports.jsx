@@ -1,16 +1,45 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import axios from 'axios';
 import { toast } from 'react-toastify';
 import {
-    FaHardHat, FaPlus, FaSearch, FaFilter, FaExclamationTriangle,
-    FaCheckCircle, FaTimes, FaMapMarkerAlt, FaTools, FaSpinner
+    FaHardHat, FaPlus, FaSearch, FaTimes, FaEye, FaSpinner,
+    FaMapMarkerAlt, FaTools
 } from 'react-icons/fa';
+import {
+    SECURITY_API,
+    HAZARD_TYPES,
+    SEVERITIES,
+    StatusPill,
+    SeverityPill,
+    formatDate,
+    SecurityPageHeader,
+    SummaryStrip,
+    inputCls,
+    selectCls,
+    labelCls,
+    btnPrimary,
+    btnGhost,
+    btnActionEye,
+    modalBackdrop,
+    modalPanel,
+    EmptyState,
+    LoadingState,
+    ErrorState,
+    useAuthConfig
+} from './SecurityShared';
 
-const API_BASE = 'http://localhost:5001/api/security';
+const SAFETY_STATUSES = [
+    'Reported',
+    'Inspection In Progress',
+    'Action Ordered',
+    'Resolved',
+    'False Alarm'
+];
 
 const SafetyReports = () => {
     const [reports, setReports] = useState([]);
     const [loading, setLoading] = useState(true);
+    const [error, setError] = useState(null);
     const [search, setSearch] = useState('');
     const [statusFilter, setStatusFilter] = useState('ALL');
     const [severityFilter, setSeverityFilter] = useState('ALL');
@@ -21,6 +50,7 @@ const SafetyReports = () => {
     const [updateStatus, setUpdateStatus] = useState('');
     const [correctiveAction, setCorrectiveAction] = useState('');
     const [updating, setUpdating] = useState(false);
+    const [submitting, setSubmitting] = useState(false);
 
     const [form, setForm] = useState({
         title: '',
@@ -32,42 +62,58 @@ const SafetyReports = () => {
         recommendedAction: ''
     });
 
-    const token = localStorage.getItem('token');
-    const authConfig = { headers: { Authorization: `Bearer ${token}` } };
+    const authConfig = useAuthConfig();
 
     const fetchReports = useCallback(async () => {
         try {
             setLoading(true);
+            setError(null);
             const params = {};
             if (statusFilter !== 'ALL') params.status = statusFilter;
             if (severityFilter !== 'ALL') params.severity = severityFilter;
             if (hazardFilter !== 'ALL') params.hazardType = hazardFilter;
             if (search) params.search = search;
 
-            const res = await axios.get(`${API_BASE}/safety-reports`, { ...authConfig, params });
+            const res = await axios.get(`${SECURITY_API}/safety-reports`, { ...authConfig, params });
             setReports(res.data);
-        } catch (error) {
-            console.error('Failed to fetch safety reports:', error);
-            toast.error(error.response?.data?.message || 'Failed to load safety reports');
+        } catch (err) {
+            console.error('Failed to fetch safety reports:', err);
+            setError(err.response?.data?.message || 'Failed to load safety reports');
+            toast.error(err.response?.data?.message || 'Failed to load safety reports');
         } finally {
             setLoading(false);
         }
-    }, [statusFilter, severityFilter, hazardFilter, search]);
+    }, [statusFilter, severityFilter, hazardFilter, search, authConfig]);
 
     useEffect(() => {
         fetchReports();
     }, [fetchReports]);
 
+    // Operational summary calculations
+    const summaryItems = useMemo(() => {
+        const total = reports.length;
+        const open = reports.filter(r => ['Reported', 'Inspection In Progress', 'Action Ordered'].includes(r.status)).length;
+        const criticalOrHigh = reports.filter(r => ['Critical', 'High'].includes(r.severity)).length;
+        const resolved = reports.filter(r => r.status === 'Resolved').length;
+        return [
+            { label: 'Total Hazards Logged', value: total, color: 'text-slate-800' },
+            { label: 'Open Hazards', value: open, color: 'text-amber-600' },
+            { label: 'Critical / High Severity', value: criticalOrHigh, color: 'text-rose-600' },
+            { label: 'Resolved / Remediated', value: resolved, color: 'text-emerald-600' }
+        ];
+    }, [reports]);
+
     const handleCreateReport = async (e) => {
         e.preventDefault();
-        if (!form.title || !form.location || !form.description) {
+        if (!form.title.trim() || !form.location.trim() || !form.description.trim()) {
             toast.error('Please fill in title, location, and description');
             return;
         }
 
         try {
-            await axios.post(`${API_BASE}/safety-reports`, form, authConfig);
-            toast.success(`Safety report "${form.title}" submitted successfully`);
+            setSubmitting(true);
+            await axios.post(`${SECURITY_API}/safety-reports`, form, authConfig);
+            toast.success(`Safety hazard report "${form.title}" submitted successfully`);
             setShowModal(false);
             setForm({
                 title: '',
@@ -79,191 +125,179 @@ const SafetyReports = () => {
                 recommendedAction: ''
             });
             fetchReports();
-        } catch (error) {
-            toast.error(error.response?.data?.message || 'Failed to submit safety report');
+        } catch (err) {
+            toast.error(err.response?.data?.message || 'Failed to submit safety report');
+        } finally {
+            setSubmitting(false);
         }
     };
 
     const handleUpdateStatus = async () => {
         if (!updateStatus) return;
+        if (updateStatus === 'Resolved' && (!correctiveAction || correctiveAction.trim().length < 5)) {
+            toast.error('Corrective action details (min 5 characters) are required to mark hazard as resolved');
+            return;
+        }
+
         try {
             setUpdating(true);
-            await axios.patch(`${API_BASE}/safety-reports/${selectedReport._id}`, {
+            await axios.patch(`${SECURITY_API}/safety-reports/${selectedReport._id}`, {
                 status: updateStatus,
-                correctiveActionTaken: correctiveAction
+                correctiveActionTaken: correctiveAction.trim()
             }, authConfig);
             toast.success(`Safety report status updated to ${updateStatus}`);
             setShowUpdateModal(false);
             setCorrectiveAction('');
             fetchReports();
-        } catch (error) {
-            toast.error(error.response?.data?.message || 'Failed to update safety report');
+        } catch (err) {
+            toast.error(err.response?.data?.message || 'Failed to update safety report');
         } finally {
             setUpdating(false);
         }
     };
 
-    const getSeverityBadge = (sev) => {
-        switch (sev) {
-            case 'Critical': return 'bg-red-100 text-red-800 border-red-300';
-            case 'High': return 'bg-orange-100 text-orange-800 border-orange-300';
-            case 'Medium': return 'bg-yellow-100 text-yellow-800 border-yellow-300';
-            case 'Low': return 'bg-green-100 text-green-800 border-green-300';
-            default: return 'bg-gray-100 text-gray-800';
-        }
-    };
-
-    const getStatusBadge = (status) => {
-        switch (status) {
-            case 'Reported': return 'bg-red-100 text-red-800';
-            case 'Inspection In Progress': return 'bg-purple-100 text-purple-800';
-            case 'Action Ordered': return 'bg-amber-100 text-amber-800';
-            case 'Resolved': return 'bg-emerald-100 text-emerald-800';
-            case 'False Alarm': return 'bg-gray-100 text-gray-800';
-            default: return 'bg-gray-100 text-gray-800';
-        }
+    const handleResetFilters = () => {
+        setSearch('');
+        setStatusFilter('ALL');
+        setSeverityFilter('ALL');
+        setHazardFilter('ALL');
     };
 
     return (
-        <div className="p-6 max-w-7xl mx-auto space-y-6">
-            {/* Header */}
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white p-6 rounded-2xl shadow-sm border border-gray-100">
-                <div>
-                    <h1 className="text-2xl font-bold text-gray-900 flex items-center gap-3">
-                        <span className="p-2.5 bg-yellow-50 text-yellow-600 rounded-xl">
-                            <FaHardHat />
-                        </span>
-                        Campus Safety & Hazard Reports
-                    </h1>
-                    <p className="text-gray-500 text-sm mt-1">
-                        Identify, inspect, and track preventive remediation for physical, fire, electrical, and structural hazards.
-                    </p>
-                </div>
-                <button
-                    onClick={() => setShowModal(true)}
-                    className="inline-flex items-center gap-2 px-5 py-2.5 bg-yellow-600 hover:bg-yellow-700 text-white font-semibold rounded-xl shadow-sm transition-all hover:shadow"
-                >
-                    <FaPlus className="text-sm" />
-                    Report Safety Hazard
-                </button>
-            </div>
+        <div className="p-4 sm:p-6 max-w-7xl mx-auto space-y-4">
+            {/* Standard ERP Page Header */}
+            <SecurityPageHeader
+                icon={FaHardHat}
+                title="Campus Safety & Hazard Reports"
+                subtitle="Identify, inspect, and track preventive remediation for physical, fire, electrical, and structural hazards."
+                action={
+                    <button
+                        onClick={() => setShowModal(true)}
+                        className={btnPrimary}
+                    >
+                        <FaPlus className="text-xs" />
+                        Report Safety Hazard
+                    </button>
+                }
+            />
 
-            {/* Filters */}
-            <div className="bg-white p-5 rounded-2xl shadow-sm border border-gray-100 grid grid-cols-1 md:grid-cols-4 gap-4 text-sm">
-                <div className="relative">
-                    <FaSearch className="absolute left-3.5 top-3.5 text-gray-400 text-xs" />
+            {/* Operational Metrics Ribbon */}
+            <SummaryStrip items={summaryItems} />
+
+            {/* Filter Toolbar */}
+            <div className="bg-white p-3 sm:p-4 rounded-xl shadow-2xs border border-slate-200/90 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5 text-xs">
+                <div className="relative sm:col-span-2">
+                    <FaSearch className="absolute left-3 top-2.5 text-slate-400" />
                     <input
                         type="text"
-                        placeholder="Search hazard, location..."
+                        placeholder="Search hazard report #, title, location..."
                         value={search}
                         onChange={(e) => setSearch(e.target.value)}
-                        className="w-full pl-9 pr-3 py-2 bg-gray-50 border border-gray-200 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-yellow-500"
+                        className={`${inputCls} pl-8.5`}
                     />
                 </div>
                 <div>
                     <select
                         value={statusFilter}
                         onChange={(e) => setStatusFilter(e.target.value)}
-                        className="w-full px-3.5 py-2 bg-gray-50 border border-gray-200 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-yellow-500"
+                        className={selectCls}
                     >
                         <option value="ALL">All Statuses</option>
-                        <option value="Reported">Reported</option>
-                        <option value="Inspection In Progress">Inspection In Progress</option>
-                        <option value="Action Ordered">Action Ordered</option>
-                        <option value="Resolved">Resolved</option>
+                        {SAFETY_STATUSES.map(s => (
+                            <option key={s} value={s}>{s}</option>
+                        ))}
                     </select>
                 </div>
                 <div>
                     <select
                         value={severityFilter}
                         onChange={(e) => setSeverityFilter(e.target.value)}
-                        className="w-full px-3.5 py-2 bg-gray-50 border border-gray-200 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-yellow-500"
+                        className={selectCls}
                     >
                         <option value="ALL">All Severities</option>
-                        <option value="Critical">Critical</option>
-                        <option value="High">High</option>
-                        <option value="Medium">Medium</option>
-                        <option value="Low">Low</option>
+                        {SEVERITIES.map(s => (
+                            <option key={s} value={s}>{s}</option>
+                        ))}
                     </select>
                 </div>
-                <div>
+                <div className="flex items-center gap-2">
                     <select
                         value={hazardFilter}
                         onChange={(e) => setHazardFilter(e.target.value)}
-                        className="w-full px-3.5 py-2 bg-gray-50 border border-gray-200 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-yellow-500"
+                        className={`${selectCls} flex-1`}
                     >
-                        <option value="ALL">All Hazard Types</option>
-                        <option value="Fire Hazard / Extinguisher Defect">Fire Hazard</option>
-                        <option value="Electrical Hazard / Exposed Wiring">Electrical Hazard</option>
-                        <option value="Blocked Emergency Exit">Blocked Emergency Exit</option>
-                        <option value="Structural / Ceiling / Glass Damage">Structural Damage</option>
-                        <option value="Slip, Trip or Fall Hazard">Slip/Trip Hazard</option>
-                        <option value="Inadequate Lighting / Dark Zone">Dark Zone / Inadequate Lighting</option>
-                        <option value="Security Vulnerability">Security Vulnerability</option>
+                        <option value="ALL">All Hazard Categories</option>
+                        {HAZARD_TYPES.map(h => (
+                            <option key={h} value={h}>{h}</option>
+                        ))}
                     </select>
+                    {(search || statusFilter !== 'ALL' || severityFilter !== 'ALL' || hazardFilter !== 'ALL') && (
+                        <button
+                            onClick={handleResetFilters}
+                            className={`${btnGhost} shrink-0`}
+                            title="Reset filters"
+                        >
+                            Reset
+                        </button>
+                    )}
                 </div>
             </div>
 
-            {/* Reports List */}
-            <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
+            {/* Safety Hazards Table */}
+            <div className="bg-white rounded-xl shadow-2xs border border-slate-200/90 overflow-hidden">
                 {loading ? (
-                    <div className="p-12 text-center text-gray-500 flex flex-col items-center gap-3">
-                        <FaSpinner className="animate-spin text-2xl text-yellow-600" />
-                        <span>Loading safety reports...</span>
-                    </div>
+                    <LoadingState message="Loading safety reports…" />
+                ) : error ? (
+                    <ErrorState message={error} onRetry={fetchReports} />
                 ) : reports.length === 0 ? (
-                    <div className="p-12 text-center text-gray-500">
-                        <FaHardHat className="text-4xl text-gray-300 mx-auto mb-3" />
-                        <p className="font-medium text-gray-700">No safety reports found</p>
-                        <p className="text-sm text-gray-400 mt-1">All monitored campus zones are currently passing safety criteria.</p>
-                    </div>
+                    <EmptyState
+                        icon={FaHardHat}
+                        title="No safety hazards found"
+                        sub="All inspected campus facilities are currently passing safety compliance standards."
+                    />
                 ) : (
                     <div className="overflow-x-auto">
-                        <table className="w-full text-left text-sm">
-                            <thead className="bg-gray-50 text-gray-600 font-semibold border-b border-gray-100">
+                        <table className="w-full text-left text-xs">
+                            <thead className="bg-slate-50 text-slate-600 font-bold border-b border-slate-200 uppercase tracking-wider text-[10px]">
                                 <tr>
-                                    <th className="py-3.5 px-4">Report #</th>
-                                    <th className="py-3.5 px-4">Hazard & Title</th>
-                                    <th className="py-3.5 px-4">Location</th>
-                                    <th className="py-3.5 px-4">Severity</th>
-                                    <th className="py-3.5 px-4">Status</th>
-                                    <th className="py-3.5 px-4">Logged On</th>
-                                    <th className="py-3.5 px-4 text-right">Action</th>
+                                    <th className="py-2.5 px-3.5">Report #</th>
+                                    <th className="py-2.5 px-3.5">Hazard &amp; Title</th>
+                                    <th className="py-2.5 px-3.5">Location</th>
+                                    <th className="py-2.5 px-3.5">Severity</th>
+                                    <th className="py-2.5 px-3.5">Status</th>
+                                    <th className="py-2.5 px-3.5">Logged On</th>
+                                    <th className="py-2.5 px-3.5 text-right">Actions</th>
                                 </tr>
                             </thead>
-                            <tbody className="divide-y divide-gray-100 text-gray-700">
+                            <tbody className="divide-y divide-slate-100 text-slate-700">
                                 {reports.map((rep) => (
-                                    <tr key={rep._id} className="hover:bg-gray-50 transition-colors">
-                                        <td className="py-3.5 px-4 font-mono font-bold text-yellow-700 text-xs">
+                                    <tr key={rep._id} className="hover:bg-slate-50/75 transition-colors">
+                                        <td className="py-2.5 px-3.5 font-mono font-bold text-amber-800 text-xs">
                                             {rep.reportNumber}
                                         </td>
-                                        <td className="py-3.5 px-4">
-                                            <div className="font-semibold text-gray-900">{rep.title}</div>
-                                            <div className="text-xs text-gray-500">{rep.hazardType}</div>
+                                        <td className="py-2.5 px-3.5 max-w-xs">
+                                            <div className="font-semibold text-slate-900 truncate" title={rep.title}>{rep.title}</div>
+                                            <div className="text-[11px] text-slate-500">{rep.hazardType}</div>
                                         </td>
-                                        <td className="py-3.5 px-4">
-                                            <div className="flex items-center gap-1.5 text-gray-800">
-                                                <FaMapMarkerAlt className="text-gray-400 text-xs flex-shrink-0" />
-                                                <span>{rep.location}</span>
+                                        <td className="py-2.5 px-3.5">
+                                            <div className="flex items-center gap-1.5 text-slate-800">
+                                                <FaMapMarkerAlt className="text-slate-400 text-[10px] shrink-0" />
+                                                <span className="font-medium">{rep.location}</span>
                                             </div>
                                             {rep.locationDetails && (
-                                                <div className="text-xs text-gray-400">{rep.locationDetails}</div>
+                                                <div className="text-[11px] text-slate-400">{rep.locationDetails}</div>
                                             )}
                                         </td>
-                                        <td className="py-3.5 px-4">
-                                            <span className={`inline-block px-2.5 py-0.5 rounded-full text-xs font-bold border ${getSeverityBadge(rep.severity)}`}>
-                                                {rep.severity}
-                                            </span>
+                                        <td className="py-2.5 px-3.5">
+                                            <SeverityPill severity={rep.severity} />
                                         </td>
-                                        <td className="py-3.5 px-4">
-                                            <span className={`inline-block px-2.5 py-0.5 rounded-full text-xs font-semibold ${getStatusBadge(rep.status)}`}>
-                                                {rep.status}
-                                            </span>
+                                        <td className="py-2.5 px-3.5">
+                                            <StatusPill status={rep.status} />
                                         </td>
-                                        <td className="py-3.5 px-4 text-xs text-gray-600">
-                                            {new Date(rep.createdAt).toLocaleDateString('en-IN')}
+                                        <td className="py-2.5 px-3.5 text-[11px] text-slate-600">
+                                            {formatDate(rep.createdAt)}
                                         </td>
-                                        <td className="py-3.5 px-4 text-right">
+                                        <td className="py-2.5 px-3.5 text-right">
                                             <button
                                                 onClick={() => {
                                                     setSelectedReport(rep);
@@ -271,9 +305,11 @@ const SafetyReports = () => {
                                                     setCorrectiveAction(rep.correctiveActionTaken || '');
                                                     setShowUpdateModal(true);
                                                 }}
-                                                className="px-3 py-1.5 bg-gray-100 hover:bg-yellow-50 hover:text-yellow-800 font-semibold rounded-lg text-xs transition-colors"
+                                                className={btnActionEye}
+                                                title="View & Inspect Hazard"
+                                                aria-label="View & Inspect Hazard"
                                             >
-                                                Inspection Details
+                                                <FaEye className="text-xs" />
                                             </button>
                                         </td>
                                     </tr>
@@ -284,123 +320,117 @@ const SafetyReports = () => {
                 )}
             </div>
 
-            {/* Create Safety Report Modal */}
+            {/* Create Safety Hazard Modal */}
             {showModal && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
-                    <div className="bg-white w-full max-w-2xl rounded-2xl shadow-xl overflow-hidden animate-in fade-in zoom-in-95 duration-150 max-h-[90vh] flex flex-col">
-                        <div className="p-6 border-b border-gray-100 flex items-center justify-between bg-yellow-50/50">
-                            <h2 className="text-lg font-bold text-gray-900 flex items-center gap-2">
-                                <FaHardHat className="text-yellow-600" />
+                <div className={modalBackdrop}>
+                    <div className={modalPanel}>
+                        <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between bg-slate-50/75">
+                            <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                                <FaHardHat className="text-amber-600" />
                                 Report Campus Safety Hazard
                             </h2>
                             <button
                                 onClick={() => setShowModal(false)}
-                                className="p-2 text-gray-400 hover:text-gray-600 rounded-lg"
+                                className="p-1 text-slate-400 hover:text-slate-600 rounded"
                             >
-                                <FaTimes />
+                                <FaTimes className="text-xs" />
                             </button>
                         </div>
-                        <form onSubmit={handleCreateReport} className="p-6 space-y-4 overflow-y-auto flex-1 text-sm">
-                            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                                <div className="md:col-span-2">
-                                    <label className="block font-semibold text-gray-700 mb-1">Hazard Title *</label>
+                        <form onSubmit={handleCreateReport} className="p-5 space-y-3.5 overflow-y-auto flex-1 text-xs">
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                                <div className="sm:col-span-2">
+                                    <label className={labelCls}>Hazard Title *</label>
                                     <input
                                         type="text"
                                         required
-                                        placeholder="e.g. Blocked Fire Exit Corridor on 2nd Floor"
+                                        placeholder="e.g. Blocked Fire Exit Corridor on 2nd Floor, Electrical Panel Sparking"
                                         value={form.title}
                                         onChange={(e) => setForm({ ...form, title: e.target.value })}
-                                        className="w-full px-3.5 py-2 border border-gray-300 rounded-xl focus:ring-2 focus:ring-yellow-500 focus:outline-none"
+                                        className={inputCls}
                                     />
                                 </div>
                                 <div>
-                                    <label className="block font-semibold text-gray-700 mb-1">Hazard Category *</label>
+                                    <label className={labelCls}>Hazard Category *</label>
                                     <select
                                         value={form.hazardType}
                                         onChange={(e) => setForm({ ...form, hazardType: e.target.value })}
-                                        className="w-full px-3.5 py-2 border border-gray-300 rounded-xl focus:ring-2 focus:ring-yellow-500 focus:outline-none"
+                                        className={selectCls}
                                     >
-                                        <option value="Fire Hazard / Extinguisher Defect">Fire Hazard / Extinguisher Defect</option>
-                                        <option value="Electrical Hazard / Exposed Wiring">Electrical Hazard / Exposed Wiring</option>
-                                        <option value="Blocked Emergency Exit">Blocked Emergency Exit</option>
-                                        <option value="Structural / Ceiling / Glass Damage">Structural / Ceiling / Glass Damage</option>
-                                        <option value="Slip, Trip or Fall Hazard">Slip, Trip or Fall Hazard</option>
-                                        <option value="Chemical / Lab Spillage">Chemical / Lab Spillage</option>
-                                        <option value="Broken Staircase / Railing">Broken Staircase / Railing</option>
-                                        <option value="Inadequate Lighting / Dark Zone">Inadequate Lighting / Dark Zone</option>
-                                        <option value="Security Vulnerability">Security Vulnerability</option>
-                                        <option value="Other Safety Hazard">Other Safety Hazard</option>
+                                        {HAZARD_TYPES.map(h => (
+                                            <option key={h} value={h}>{h}</option>
+                                        ))}
                                     </select>
                                 </div>
                                 <div>
-                                    <label className="block font-semibold text-gray-700 mb-1">Severity *</label>
+                                    <label className={labelCls}>Severity Level *</label>
                                     <select
                                         value={form.severity}
                                         onChange={(e) => setForm({ ...form, severity: e.target.value })}
-                                        className="w-full px-3.5 py-2 border border-gray-300 rounded-xl focus:ring-2 focus:ring-yellow-500 focus:outline-none font-bold"
+                                        className={selectCls}
                                     >
-                                        <option value="Low">Low</option>
-                                        <option value="Medium">Medium</option>
-                                        <option value="High">High</option>
-                                        <option value="Critical">Critical</option>
+                                        {SEVERITIES.map(s => (
+                                            <option key={s} value={s}>{s}</option>
+                                        ))}
                                     </select>
                                 </div>
                                 <div>
-                                    <label className="block font-semibold text-gray-700 mb-1">Hazard Location *</label>
+                                    <label className={labelCls}>Campus Location *</label>
                                     <input
                                         type="text"
                                         required
-                                        placeholder="e.g. Science Block A, Hostel Mess"
+                                        placeholder="e.g. Sardar Bhawan, Block B"
                                         value={form.location}
                                         onChange={(e) => setForm({ ...form, location: e.target.value })}
-                                        className="w-full px-3.5 py-2 border border-gray-300 rounded-xl focus:ring-2 focus:ring-yellow-500 focus:outline-none"
+                                        className={inputCls}
                                     />
                                 </div>
                                 <div>
-                                    <label className="block font-semibold text-gray-700 mb-1">Specific Location Details</label>
+                                    <label className={labelCls}>Location Details (Room/Corridor)</label>
                                     <input
                                         type="text"
-                                        placeholder="e.g. Near Emergency Staircase 2"
+                                        placeholder="e.g. 2nd Floor East Staircase"
                                         value={form.locationDetails}
                                         onChange={(e) => setForm({ ...form, locationDetails: e.target.value })}
-                                        className="w-full px-3.5 py-2 border border-gray-300 rounded-xl focus:ring-2 focus:ring-yellow-500 focus:outline-none"
+                                        className={inputCls}
                                     />
                                 </div>
-                                <div className="md:col-span-2">
-                                    <label className="block font-semibold text-gray-700 mb-1">Hazard Description *</label>
+                                <div className="sm:col-span-2">
+                                    <label className={labelCls}>Hazard Description * (min 5 characters)</label>
                                     <textarea
                                         required
                                         rows={3}
-                                        placeholder="Describe the dangerous condition, cause, potential risk to students/staff..."
+                                        placeholder="Describe the physical condition, potential risk to students/staff, and any observed damage..."
                                         value={form.description}
                                         onChange={(e) => setForm({ ...form, description: e.target.value })}
-                                        className="w-full px-3.5 py-2 border border-gray-300 rounded-xl focus:ring-2 focus:ring-yellow-500 focus:outline-none"
+                                        className={inputCls}
                                     />
                                 </div>
-                                <div className="md:col-span-2">
-                                    <label className="block font-semibold text-gray-700 mb-1">Recommended Preventive Action</label>
+                                <div className="sm:col-span-2">
+                                    <label className={labelCls}>Recommended Preventive / Corrective Action</label>
                                     <input
                                         type="text"
-                                        placeholder="e.g. Clear boxes from doorway, Electrician repair required"
+                                        placeholder="e.g. Clear obstruction immediately, Dispatch electrician, Replace fire extinguisher"
                                         value={form.recommendedAction}
                                         onChange={(e) => setForm({ ...form, recommendedAction: e.target.value })}
-                                        className="w-full px-3.5 py-2 border border-gray-300 rounded-xl focus:ring-2 focus:ring-yellow-500 focus:outline-none"
+                                        className={inputCls}
                                     />
                                 </div>
                             </div>
-                            <div className="pt-4 flex justify-end gap-3 border-t border-gray-100">
+                            <div className="pt-3 flex justify-end gap-2.5 border-t border-slate-200">
                                 <button
                                     type="button"
                                     onClick={() => setShowModal(false)}
-                                    className="px-5 py-2.5 bg-gray-100 hover:bg-gray-200 text-gray-700 font-semibold rounded-xl"
+                                    className={btnGhost}
                                 >
                                     Cancel
                                 </button>
                                 <button
                                     type="submit"
-                                    className="px-5 py-2.5 bg-yellow-600 hover:bg-yellow-700 text-white font-semibold rounded-xl shadow-sm"
+                                    disabled={submitting}
+                                    className={btnPrimary}
                                 >
-                                    Submit Safety Report
+                                    {submitting && <FaSpinner className="animate-spin text-xs" />}
+                                    Log Safety Report
                                 </button>
                             </div>
                         </form>
@@ -408,85 +438,116 @@ const SafetyReports = () => {
                 </div>
             )}
 
-            {/* Inspection & Remediation Modal */}
+            {/* Inspection & Remediation Details Modal */}
             {showUpdateModal && selectedReport && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
-                    <div className="bg-white w-full max-w-xl rounded-2xl shadow-xl p-6 space-y-4 max-h-[90vh] flex flex-col">
-                        <div className="flex items-center justify-between border-b border-gray-100 pb-3">
+                <div className={modalBackdrop}>
+                    <div className={modalPanel}>
+                        <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between bg-slate-50/75">
                             <div>
-                                <span className="text-xs font-mono font-bold text-yellow-600">{selectedReport.reportNumber}</span>
-                                <h3 className="text-lg font-bold text-gray-900">{selectedReport.title}</h3>
+                                <div className="text-[10px] font-mono font-bold text-amber-800">{selectedReport.reportNumber}</div>
+                                <h2 className="text-sm font-bold text-slate-900">{selectedReport.title}</h2>
                             </div>
                             <button
                                 onClick={() => setShowUpdateModal(false)}
-                                className="text-gray-400 hover:text-gray-600"
+                                className="p-1 text-slate-400 hover:text-slate-600 rounded"
                             >
-                                <FaTimes />
+                                <FaTimes className="text-xs" />
                             </button>
                         </div>
-                        <div className="space-y-3 text-sm overflow-y-auto flex-1 text-gray-700">
-                            <div className="bg-gray-50 p-3 rounded-xl grid grid-cols-2 gap-2 text-xs">
-                                <div><span className="text-gray-400">Hazard:</span> <strong>{selectedReport.hazardType}</strong></div>
-                                <div><span className="text-gray-400">Severity:</span> <span className={`px-2 py-0.5 rounded font-bold border ${getSeverityBadge(selectedReport.severity)}`}>{selectedReport.severity}</span></div>
-                                <div><span className="text-gray-400">Location:</span> {selectedReport.location}</div>
-                                <div><span className="text-gray-400">Reported By:</span> {selectedReport.reportedBy?.name || 'Security Team'}</div>
+                        <div className="p-5 space-y-3.5 overflow-y-auto flex-1 text-xs text-slate-700">
+                            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 bg-slate-50 p-3 rounded-lg border border-slate-200/80">
+                                <div>
+                                    <span className="text-slate-400 text-[10px] uppercase font-bold block">Category</span>
+                                    <span className="font-semibold text-slate-800">{selectedReport.hazardType}</span>
+                                </div>
+                                <div>
+                                    <span className="text-slate-400 text-[10px] uppercase font-bold block">Severity</span>
+                                    <SeverityPill severity={selectedReport.severity} />
+                                </div>
+                                <div>
+                                    <span className="text-slate-400 text-[10px] uppercase font-bold block">Status</span>
+                                    <StatusPill status={selectedReport.status} />
+                                </div>
+                                <div>
+                                    <span className="text-slate-400 text-[10px] uppercase font-bold block">Location</span>
+                                    <span className="font-medium text-slate-800">{selectedReport.location} {selectedReport.locationDetails ? `(${selectedReport.locationDetails})` : ''}</span>
+                                </div>
+                                <div>
+                                    <span className="text-slate-400 text-[10px] uppercase font-bold block">Reported On</span>
+                                    <span className="text-slate-700">{formatDate(selectedReport.createdAt)}</span>
+                                </div>
+                                <div>
+                                    <span className="text-slate-400 text-[10px] uppercase font-bold block">Reported By</span>
+                                    <span className="font-semibold text-slate-800">{selectedReport.reportedBy?.name || 'Security Officer'}</span>
+                                </div>
                             </div>
 
                             <div>
-                                <h4 className="font-semibold text-gray-900 text-xs">Description:</h4>
-                                <p className="bg-gray-50 p-2.5 rounded-xl text-xs">{selectedReport.description}</p>
+                                <h4 className="font-bold text-slate-800 text-[11px] uppercase tracking-wide mb-1">Hazard Condition:</h4>
+                                <p className="bg-slate-50 p-3 rounded-lg border border-slate-200/70 text-slate-800 leading-relaxed whitespace-pre-wrap">{selectedReport.description}</p>
                             </div>
 
                             {selectedReport.recommendedAction && (
                                 <div>
-                                    <h4 className="font-semibold text-gray-900 text-xs">Recommended Action:</h4>
-                                    <p className="bg-yellow-50 text-yellow-900 p-2.5 rounded-xl text-xs border border-yellow-200">{selectedReport.recommendedAction}</p>
+                                    <h4 className="font-bold text-slate-800 text-[11px] uppercase tracking-wide mb-1">Recommended Remediation:</h4>
+                                    <p className="bg-slate-50 p-2.5 rounded-lg border border-slate-200/70 text-slate-700">{selectedReport.recommendedAction}</p>
                                 </div>
                             )}
 
-                            <div className="border-t border-gray-200 pt-3 space-y-3">
+                            {selectedReport.correctiveActionTaken && (
                                 <div>
-                                    <label className="block text-xs font-semibold text-gray-700 mb-1">Update Status</label>
-                                    <select
-                                        value={updateStatus}
-                                        onChange={(e) => setUpdateStatus(e.target.value)}
-                                        className="w-full px-3 py-2 border border-gray-300 rounded-xl focus:ring-2 focus:ring-yellow-500 focus:outline-none"
-                                    >
-                                        <option value="Reported">Reported</option>
-                                        <option value="Inspection In Progress">Inspection In Progress</option>
-                                        <option value="Action Ordered">Action Ordered</option>
-                                        <option value="Resolved">Resolved (Remediated)</option>
-                                        <option value="False Alarm">False Alarm</option>
-                                    </select>
+                                    <h4 className="font-bold text-emerald-800 text-[11px] uppercase tracking-wide mb-1">Remediation Completed:</h4>
+                                    <p className="bg-emerald-50 text-emerald-900 p-2.5 rounded-lg border border-emerald-200">{selectedReport.correctiveActionTaken}</p>
                                 </div>
-                                <div>
-                                    <label className="block text-xs font-semibold text-gray-700 mb-1">Corrective Action Record</label>
-                                    <textarea
-                                        rows={3}
-                                        placeholder="Record maintenance work done, repairs verified, or obstruction cleared..."
-                                        value={correctiveAction}
-                                        onChange={(e) => setCorrectiveAction(e.target.value)}
-                                        className="w-full px-3 py-2 border border-gray-300 rounded-xl focus:ring-2 focus:ring-yellow-500 focus:outline-none text-xs"
-                                    />
+                            )}
+
+                            {/* Inspection Action Form */}
+                            <div className="border-t border-slate-200 pt-3.5 space-y-2.5">
+                                <h4 className="font-bold text-slate-900 text-xs">Update Inspection &amp; Action Status:</h4>
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                                    <div>
+                                        <label className={labelCls}>Status</label>
+                                        <select
+                                            value={updateStatus}
+                                            onChange={(e) => setUpdateStatus(e.target.value)}
+                                            className={selectCls}
+                                        >
+                                            {SAFETY_STATUSES.map(s => (
+                                                <option key={s} value={s}>{s}</option>
+                                            ))}
+                                        </select>
+                                    </div>
+                                    <div>
+                                        <label className={labelCls}>
+                                            Corrective Action Taken {updateStatus === 'Resolved' && <span className="text-rose-600">*</span>}
+                                        </label>
+                                        <input
+                                            type="text"
+                                            placeholder={updateStatus === 'Resolved' ? 'Required for resolution...' : 'e.g. Electrician repaired wiring'}
+                                            value={correctiveAction}
+                                            onChange={(e) => setCorrectiveAction(e.target.value)}
+                                            className={inputCls}
+                                        />
+                                    </div>
                                 </div>
                             </div>
                         </div>
-                        <div className="flex justify-end gap-3 pt-3 border-t border-gray-100">
+                        <div className="px-5 py-3 border-t border-slate-200 flex justify-end gap-2 bg-slate-50/75">
                             <button
                                 type="button"
                                 onClick={() => setShowUpdateModal(false)}
-                                className="px-4 py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-xl text-sm font-semibold"
+                                className={btnGhost}
                             >
                                 Close
                             </button>
                             <button
                                 type="button"
-                                disabled={updating}
+                                disabled={updating || (updateStatus === selectedReport.status && correctiveAction === (selectedReport.correctiveActionTaken || ''))}
                                 onClick={handleUpdateStatus}
-                                className="px-4 py-2 bg-yellow-600 hover:bg-yellow-700 text-white rounded-xl text-sm font-semibold shadow-sm flex items-center gap-2"
+                                className={btnPrimary}
                             >
-                                {updating && <FaSpinner className="animate-spin" />}
-                                Save Remediation
+                                {updating && <FaSpinner className="animate-spin text-xs" />}
+                                Save Inspection Update
                             </button>
                         </div>
                     </div>

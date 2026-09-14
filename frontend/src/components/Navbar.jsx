@@ -1,21 +1,52 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
+import { useNavigate, useLocation } from 'react-router-dom';
 import { 
-    FaUserCircle, FaShieldAlt, FaSignOutAlt, FaUser, FaAngleDown
+    FaUserCircle, FaShieldAlt, FaSignOutAlt, FaUser, FaBell
 } from 'react-icons/fa';
 import useAuth from '../hooks/useAuth';
+import useNotifications from '../hooks/useNotifications';
 import axios from 'axios';
 import GlobalUserProfileModal from './Common/GlobalUserProfileModal';
 
 const Navbar = () => {
     const { user, logout } = useAuth();
+    const { unreadCount } = useNotifications();
+    const navigate = useNavigate();
+    const location = useLocation();
     const [showProfileModal, setShowProfileModal] = useState(false);
     const [profileData, setProfileData] = useState(null);
     const [financeData, setFinanceData] = useState(null);
     const [fetchingProfile, setFetchingProfile] = useState(false);
     const [showAccountMenu, setShowAccountMenu] = useState(false);
 
+    const getDashboardRoute = useCallback((u) => {
+        if (!u) return '/login';
+        if (u.role === 'admin') return '/admin';
+        if (u.role === 'faculty') return '/faculty';
+        if (u.role === 'staff') return '/staff';
+        return '/student';
+    }, []);
+
+    const handleBellClick = useCallback(() => {
+        if (!user) return;
+        const targetDashboard = getDashboardRoute(user);
+        const notifSection = document.getElementById('notifications-section');
+
+        if (location.pathname === targetDashboard) {
+            if (notifSection) {
+                notifSection.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            }
+            return;
+        }
+
+        // Navigate to authenticated role dashboard and focus notifications section
+        navigate(`${targetDashboard}#notifications-section`, {
+            state: { scrollToNotifications: true }
+        });
+    }, [user, location.pathname, getDashboardRoute, navigate]);
+
     // Fetch authoritative live profile data from database
-    const handleOpenProfile = async () => {
+    const handleOpenProfile = useCallback(async () => {
         setShowProfileModal(true);
         setShowAccountMenu(false);
         setFetchingProfile(true);
@@ -41,12 +72,21 @@ const Navbar = () => {
             }
         } catch (err) {
             console.warn('Failed to fetch latest profile state:', err);
-            // Fallback to existing session user
             setProfileData(user);
         } finally {
             setFetchingProfile(false);
         }
-    };
+    }, [user]);
+
+    // Listen for global profile open requests (from notifications and deep links)
+    useEffect(() => {
+        const handleOpenProfileEvent = () => {
+            handleOpenProfile();
+        };
+        window.addEventListener('unihub:open-profile', handleOpenProfileEvent);
+        return () => window.removeEventListener('unihub:open-profile', handleOpenProfileEvent);
+    }, [handleOpenProfile]);
+
 
     if (!user) return null;
 
@@ -71,9 +111,30 @@ const Navbar = () => {
                     </span>
                 </div>
 
-                {/* Right: User Profile Trigger */}
-                <div className="flex items-center gap-3 sm:gap-4 relative">
-                    {/* Top-Right Profile Button */}
+                {/* Right: Bell + User Profile */}
+                <div className="flex items-center gap-2.5 sm:gap-3.5 relative">
+                    {/* Notification Bell with unread badge */}
+                    <div className="relative" title={unreadCount > 0 ? `${unreadCount} unread notification${unreadCount !== 1 ? 's' : ''}` : 'No unread notifications'}>
+                        <button
+                            type="button"
+                            onClick={handleBellClick}
+                            title={unreadCount > 0 ? `${unreadCount} unread notification${unreadCount !== 1 ? 's' : ''} (Click to open notifications)` : 'View Notifications'}
+                            aria-label={unreadCount > 0 ? `${unreadCount} unread notifications` : 'View Notifications'}
+                            className="relative w-10 h-10 flex items-center justify-center rounded-xl border border-gray-200 bg-white hover:bg-gray-50 hover:border-blue-300 transition cursor-pointer"
+                        >
+                            <FaBell size={16} className={unreadCount > 0 ? 'text-blue-600' : 'text-gray-400'} />
+                            {unreadCount > 0 && (
+                                <span
+                                    className="absolute -top-1 -right-1 min-w-[17px] h-[17px] px-0.5 flex items-center justify-center bg-red-600 text-white text-[9px] font-black rounded-full shadow-sm"
+                                    aria-hidden="true"
+                                >
+                                    {unreadCount > 99 ? '99+' : unreadCount}
+                                </span>
+                            )}
+                        </button>
+                    </div>
+
+                    {/* Profile Button */}
                     <button
                         type="button"
                         onClick={handleOpenProfile}

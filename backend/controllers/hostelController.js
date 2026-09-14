@@ -316,9 +316,19 @@ const addVisitor = asyncHandler(async (req, res) => {
     const scope = req.wardenScope;
     const { visitorName, phone, purpose, vehicleNo, relation, studentId, note, hostel, floor } = req.body;
 
-    if (!visitorName || !phone || !purpose) {
+    const trimmedName = visitorName ? String(visitorName).trim() : '';
+    const trimmedPhone = phone ? String(phone).trim() : '';
+    const trimmedPurpose = purpose ? String(purpose).trim() : '';
+
+    if (!trimmedName || !trimmedPhone || !trimmedPurpose) {
         res.status(400);
-        throw new Error('visitorName, phone, and purpose are required');
+        throw new Error('Visitor Name, Phone Number, and Purpose are required');
+    }
+
+    const cleanPhone = trimmedPhone.replace(/[\s\-()]/g, '');
+    if (!/^\d{10}$/.test(cleanPhone)) {
+        res.status(400);
+        throw new Error('Please enter a valid 10-digit mobile number');
     }
 
     let borderAlloc = null;
@@ -338,16 +348,16 @@ const addVisitor = asyncHandler(async (req, res) => {
     }
 
     const visitor = await HostelVisitor.create({
-        visitorName,
-        phone,
-        purpose,
-        vehicleNo: vehicleNo || '',
-        relation: relation || '',
+        visitorName: trimmedName,
+        phone: cleanPhone,
+        purpose: trimmedPurpose,
+        vehicleNo: vehicleNo ? String(vehicleNo).trim().toUpperCase() : '',
+        relation: relation ? String(relation).trim() : '',
         student: studentId && borderAlloc ? studentId : undefined,
         hostel: resolvedHostel,
         floor: resolvedFloor,
-        roomNumber: borderAlloc ? borderAlloc.roomNumber : (req.body.roomNumber || ''),
-        note: note || '',
+        roomNumber: borderAlloc ? borderAlloc.roomNumber : (req.body.roomNumber ? String(req.body.roomNumber).trim() : ''),
+        note: note ? String(note).trim() : '',
         status: 'Checked In',
         enteredBy: req.user._id
     });
@@ -386,10 +396,20 @@ const checkOutVisitor = asyncHandler(async (req, res) => {
 // @route   GET /api/hostel/mess
 const getMessMenu = asyncHandler(async (req, res) => {
     const scope = req.wardenScope;
-    const menus = await MessMenu.find({ hostel: { $in: scope.hostelIds }, published: true })
-        .populate('hostel', 'name code')
-        .sort({ dayOfWeek: 1, meal: 1 });
-    res.json(menus);
+    const rawMenus = await MessMenu.find({
+        published: true,
+        $or: [
+            { hostel: { $in: scope.hostelIds } },
+            { hostels: { $in: scope.hostelIds } },
+            { scope: 'all' }
+        ]
+    })
+    .populate('hostel', 'name code')
+    .populate('hostels', 'name code')
+    .sort({ dayOfWeek: 1, meal: 1 })
+    .lean();
+
+    res.json(rawMenus);
 });
 
 // @desc    Get complaints from students in the warden's floors
@@ -427,15 +447,38 @@ const getHostelComplaints = asyncHandler(async (req, res) => {
 const createAnnouncement = asyncHandler(async (req, res) => {
     const scope = req.wardenScope;
     const { title, message } = req.body;
-    if (!title || !message) {
+    const trimmedTitle = title ? String(title).trim() : '';
+    const trimmedMessage = message ? String(message).trim() : '';
+
+    if (!trimmedTitle || !trimmedMessage) {
         res.status(400);
-        throw new Error('title and message are required');
+        throw new Error('Title and Message are required');
+    }
+
+    if (trimmedTitle.length < 3) {
+        res.status(400);
+        throw new Error('Title must be at least 3 characters');
+    }
+
+    if (trimmedMessage.length < 5) {
+        res.status(400);
+        throw new Error('Message must be at least 5 characters');
+    }
+
+    // Debounce duplicate submissions within 15 seconds
+    const recentDuplicate = await Notification.findOne({
+        title: trimmedTitle,
+        createdBy: req.user._id,
+        createdAt: { $gte: new Date(Date.now() - 15 * 1000) }
+    });
+    if (recentDuplicate) {
+        return res.status(200).json(recentDuplicate);
     }
 
     // audience derived server-side from the warden's assignment; ignores any client-sent target
     const notification = await Notification.create({
-        title,
-        message,
+        title: trimmedTitle,
+        message: trimmedMessage,
         targetRole: 'student',
         hostelOnly: true,
         hostel: scope.hostelIds[0],

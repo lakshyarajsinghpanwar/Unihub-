@@ -193,63 +193,251 @@ const getSummary = asyncHandler(async (req, res) => {
 });
 
 const getStats = asyncHandler(async (req, res) => {
+    const { department, semester, academicYear } = req.query;
+
+    // Student filter cohort
+    const studentQuery = { role: 'student', studentStatus: 'Active' };
+    if (department) studentQuery.department = department;
+    if (semester) studentQuery.semester = Number(semester);
+    if (academicYear) {
+        studentQuery.$or = [
+            { academicYear: academicYear },
+            { year: Number(academicYear) || academicYear },
+            { admissionYear: Number(academicYear) || academicYear }
+        ];
+    }
+
     const [
-        companies, recruitments, internships, applications, offers, drives, visits, resumes, announcements, active
+        matchingStudents,
+        allActiveStudents,
+        totalCompanies,
+        totalRecruitments,
+        totalInternships,
+        totalDrives,
+        totalVisits,
+        totalResumes,
+        totalAnnouncements
     ] = await Promise.all([
+        User.find(studentQuery).select('_id name department semester course academicYear year').lean(),
+        User.find({ role: 'student', studentStatus: 'Active' }).select('_id department semester academicYear year').lean(),
         PlacementCompany.countDocuments(),
         PlacementRecruitment.countDocuments(),
         PlacementInternship.countDocuments(),
-        PlacementApplication.countDocuments(),
-        PlacementOffer.countDocuments(),
         PlacementDrive.countDocuments(),
         PlacementVisit.countDocuments(),
         PlacementResume.countDocuments(),
-        Notification.countDocuments({ source: 'placement' }),
-        countActiveStudents()
+        Notification.countDocuments({ source: 'placement' })
     ]);
 
-    const applicationsByStatus = {};
-    for (const s of ['Applied', 'Shortlisted', 'Selected', 'Rejected', 'Withdrawn']) {
-        applicationsByStatus[s] = await PlacementApplication.countDocuments({ status: s });
+    const matchingStudentIds = matchingStudents.map(s => s._id);
+    const matchingStudentIdStrs = new Set(matchingStudentIds.map(id => String(id)));
+
+    // Calculate eligibility for matching students
+    let eligibleStudentsCount = 0;
+    const studentEligibilityMap = new Map();
+    for (const s of matchingStudents) {
+        const perf = await computeStudentPerformance(s._id);
+        const isEligible = Boolean(perf.hasResults && perf.backlogs === 0);
+        studentEligibilityMap.set(String(s._id), isEligible);
+        if (isEligible) eligibleStudentsCount += 1;
     }
 
-    const offersByStatus = {};
-    for (const s of ['Pending', 'Offered', 'Accepted', 'Declined']) {
-        offersByStatus[s] = await PlacementOffer.countDocuments({ status: s });
+    // Determine query scope for applications and offers
+    const isFiltered = Boolean(department || semester || academicYear);
+    const appQuery = isFiltered ? { student: { $in: matchingStudentIds } } : {};
+    const offerQuery = isFiltered ? { student: { $in: matchingStudentIds } } : {};
+
+    const [allApps, allOffers] = await Promise.all([
+        PlacementApplication.find(appQuery)
+            .sort({ createdAt: -1 })
+            .populate('student', 'name enrollmentNo department semester')
+            .populate('company', 'name')
+            .lean(),
+        PlacementOffer.find(offerQuery)
+            .populate('student', 'name enrollmentNo department')
+            .populate('company', 'name')
+            .lean()
+    ]);
+
+    // Application status counts
+    const applicationsByStatus = { Applied: 0, Shortlisted: 0, Selected: 0, Rejected: 0, Withdrawn: 0 };
+    for (const app of allApps) {
+        if (applicationsByStatus[app.status] !== undefined) {
+            applicationsByStatus[app.status] += 1;
+        }
     }
 
-    const placedStudents = await PlacementOffer.find({ status: 'Accepted' }).distinct('student');
+    // Offers status counts
+    const offersByStatus = { Pending: 0, Offered: 0, Accepted: 0, Declined: 0 };
+    for (const off of allOffers) {
+        if (offersByStatus[off.status] !== undefined) {
+            offersByStatus[off.status] += 1;
+        }
+    }
+
+    // Placed students (distinct students with Accepted offers)
+    const placedStudentIds = new Set(
+        allOffers
+            .filter(o => o.status === 'Accepted')
+            .map(o => String(o.student?._id || o.student))
+    );
+    const placedStudentsCount = placedStudentIds.size;
+
+    // Placement Rate: placed / eligible * 100
+    const placementRate = eligibleStudentsCount > 0
+        ? Math.round((placedStudentsCount / eligibleStudentsCount) * 1000) / 10
+        : 0;
+
+    // Acceptance Rate: accepted / totalOffers * 100
+    const acceptedOffersCount = offersByStatus.Accepted || 0;
+    const acceptanceRate = allOffers.length > 0
+        ? Math.round((acceptedOffersCount / allOffers.length) * 1000) / 10
+        : 0;
+
+    // Application Funnel progression
+    const applicationFunnel = {
+        applied: allApps.length,
+        shortlisted: allApps.filter(a => ['Shortlisted', 'Selected'].includes(a.status)).length,
+        selected: allApps.filter(a => a.status === 'Selected').length,
+        offered: allOffers.length,
+        accepted: acceptedOffersCount
+    };
+
+    // Package stats
+    const offerPackages = allOffers.map(o => Number(o.packageLPA)).filter(p => !isNaN(p) && p > 0);
+    if (offerPackages.length === 0) {
+        const recs = await PlacementRecruitment.find().select('packageLPA').lean();
+        recs.forEach(r => {
+            const p = Number(r.packageLPA);
+            if (!isNaN(p) && p > 0) offerPackages.push(p);
+        });
+    }
+    offerPackages.sort((a, b) => a - b);
+    const highestPackage = offerPackages.length ? Math.max(...offerPackages) : 0;
+    const averagePackage = offerPackages.length
+        ? Math.round((offerPackages.reduce((a, b) => a + b, 0) / offerPackages.length) * 10) / 10
+        : 0;
+    const medianPackage = offerPackages.length
+        ? (offerPackages.length % 2 === 0
+            ? Math.round(((offerPackages[offerPackages.length / 2 - 1] + offerPackages[offerPackages.length / 2]) / 2) * 10) / 10
+            : offerPackages[Math.floor(offerPackages.length / 2)])
+        : 0;
+
+    // Top Recruiting Companies
+    const allCompanies = await PlacementCompany.find().select('_id name location').lean();
+    const companyMap = new Map();
+    for (const c of allCompanies) {
+        companyMap.set(String(c._id), {
+            _id: c._id,
+            name: c.name,
+            location: c.location || '',
+            applicationsCount: 0,
+            offersCount: 0,
+            placementsCount: 0,
+            highestPackage: 0
+        });
+    }
+    for (const app of allApps) {
+        const cId = String(app.company?._id || app.company);
+        if (companyMap.has(cId)) {
+            companyMap.get(cId).applicationsCount += 1;
+        }
+    }
+    for (const off of allOffers) {
+        const cId = String(off.company?._id || off.company);
+        if (companyMap.has(cId)) {
+            const item = companyMap.get(cId);
+            item.offersCount += 1;
+            if (off.status === 'Accepted') item.placementsCount += 1;
+            if (off.packageLPA > item.highestPackage) item.highestPackage = off.packageLPA;
+        }
+    }
+    const topCompanies = Array.from(companyMap.values())
+        .sort((a, b) => (b.placementsCount - a.placementsCount) || (b.offersCount - a.offersCount) || (b.applicationsCount - a.applicationsCount))
+        .slice(0, 8);
+
+    // Department-wise breakdown
+    const deptMap = new Map();
+    for (const s of matchingStudents) {
+        const d = s.department || 'General';
+        if (!deptMap.has(d)) {
+            deptMap.set(d, { department: d, totalStudents: 0, eligible: 0, applications: 0, placed: 0, placementRate: 0 });
+        }
+        const item = deptMap.get(d);
+        item.totalStudents += 1;
+        if (studentEligibilityMap.get(String(s._id))) {
+            item.eligible += 1;
+        }
+    }
+    for (const app of allApps) {
+        const d = app.student?.department || 'General';
+        if (deptMap.has(d)) deptMap.get(d).applications += 1;
+    }
+    for (const off of allOffers) {
+        if (off.status === 'Accepted') {
+            const d = off.student?.department || 'General';
+            if (deptMap.has(d)) deptMap.get(d).placed += 1;
+        }
+    }
+    for (const item of deptMap.values()) {
+        item.placementRate = item.eligible > 0
+            ? Math.round((item.placed / item.eligible) * 1000) / 10
+            : 0;
+    }
+    const departmentBreakdown = Array.from(deptMap.values()).sort((a, b) => b.eligible - a.eligible);
+
+    // Upcoming Drives & Visits
     const [upcomingDrives, upcomingVisits] = await Promise.all([
-        PlacementDrive.find({ status: 'Scheduled' }).sort({ driveDate: 1 }).limit(8).populate('company', 'name').lean(),
-        PlacementVisit.find({ status: { $in: ['Proposed', 'Confirmed'] } }).sort({ visitDate: 1 }).limit(8).populate('company', 'name').lean()
+        PlacementDrive.find({ status: 'Scheduled', driveDate: { $gte: new Date(new Date().setHours(0, 0, 0, 0)) } })
+            .sort({ driveDate: 1 })
+            .limit(6)
+            .populate('company', 'name')
+            .lean(),
+        PlacementVisit.find({ status: { $in: ['Proposed', 'Confirmed'] }, visitDate: { $gte: new Date(new Date().setHours(0, 0, 0, 0)) } })
+            .sort({ visitDate: 1 })
+            .limit(6)
+            .populate('company', 'name')
+            .lean()
     ]);
 
-    const recentApplications = await PlacementApplication.find()
-        .sort({ createdAt: -1 })
-        .limit(6)
-        .populate('student', 'name enrollmentNo department')
-        .populate('company', 'name')
-        .lean();
+    // Available filter options
+    const filterOptions = {
+        departments: [...new Set(allActiveStudents.map(s => s.department).filter(Boolean))].sort(),
+        semesters: [...new Set(allActiveStudents.map(s => s.semester).filter(Boolean))].sort((a, b) => a - b),
+        academicYears: [...new Set(allActiveStudents.map(s => s.academicYear || s.year).filter(Boolean))].sort()
+    };
 
     res.json({
-        totalCompanies: companies,
-        totalRecruitments: recruitments,
-        totalInternships: internships,
-        totalApplications: applications,
+        totalCompanies,
+        totalRecruitments,
+        totalInternships,
+        totalApplications: allApps.length,
         applicationsByStatus,
-        totalOffers: offers,
+        applicationFunnel,
+        totalOffers: allOffers.length,
         offersByStatus,
         pendingOffers: (offersByStatus.Pending || 0) + (offersByStatus.Offered || 0),
-        placedStudents: placedStudents.length,
-        totalDrives: drives,
-        totalVisits: visits,
-        totalResumes: resumes,
-        totalAnnouncements: announcements,
-        totalStudents: active.total,
-        eligibleStudents: active.eligible,
+        acceptedOffers: acceptedOffersCount,
+        acceptanceRate,
+        placedStudents: placedStudentsCount,
+        placementRate,
+        packageStats: {
+            highest: highestPackage,
+            average: averagePackage,
+            median: medianPackage
+        },
+        topCompanies,
+        departmentBreakdown,
+        totalDrives,
+        totalVisits,
+        totalResumes,
+        totalAnnouncements,
+        totalStudents: matchingStudents.length,
+        eligibleStudents: eligibleStudentsCount,
         upcomingDrives,
         upcomingVisits,
-        recentApplications
+        recentApplications: allApps.slice(0, 6),
+        filterOptions
     });
 });
 

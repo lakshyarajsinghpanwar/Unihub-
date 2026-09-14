@@ -265,33 +265,85 @@ const DeanApproval = () => {
                                         {expandedDiv[di] ? <FaCaretDown className="text-gray-400" /> : <FaCaretRight className="text-gray-400" />}
                                         <span className="font-black text-gray-700 text-sm">Division: {divInfo.division}</span>
                                     </button>
-                                    {expandedDiv[di] && (
-                                        <div className="p-4 overflow-x-auto">
-                                            <table className="w-full min-w-[700px] text-xs">
-                                                <thead>
-                                                    <tr className="bg-gray-50">
-                                                        <th className="px-3 py-2 text-left font-black text-gray-400 text-[9px] uppercase tracking-widest w-24">Day</th>
-                                                        {(SLOT_PATTERNS[selectedTT.slotPattern] || SLOT_PATTERNS.A).map((s, i) => (
-                                                            <th key={i} className="px-2 py-2 text-center">
-                                                                <div className="font-black text-gray-600 text-[9px]">{s.label}</div>
-                                                                <div className="text-[8px] text-gray-400">{s.time}</div>
-                                                            </th>
-                                                        ))}
-                                                    </tr>
-                                                </thead>
-                                                <tbody className="divide-y divide-gray-50">
-                                                    {(divInfo.schedule || []).map(dayObj => (
-                                                        <tr key={dayObj.day} className="hover:bg-gray-50/50">
-                                                            <td className="px-3 py-2 font-black text-gray-700 text-[10px]">{dayObj.day}</td>
-                                                            {(dayObj.slots || []).map((slot, si) => (
-                                                                <SlotCell key={si} slot={slot} />
-                                                            ))}
-                                                        </tr>
-                                                    ))}
-                                                </tbody>
-                                            </table>
+                                        <div className="p-3 overflow-x-auto">
+                                            {(() => {
+                                                const slotList = SLOT_PATTERNS[selectedTT.slotPattern] || SLOT_PATTERNS.A;
+                                                const scheduleDays = (divInfo.schedule || []).map(d => d.day);
+                                                const displayDays = scheduleDays.length > 0 ? scheduleDays : ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+
+                                                return (
+                                                    <table className="w-full min-w-[700px] border-collapse text-left text-xs border border-slate-200 rounded-lg overflow-hidden">
+                                                        <thead>
+                                                            <tr className="bg-slate-50 border-b border-slate-200 text-slate-700">
+                                                                <th className="w-32 px-3 py-2 text-xs font-bold uppercase tracking-wider text-slate-500 border-r border-slate-200">
+                                                                    DAY
+                                                                </th>
+                                                                {slotList.map((slotMeta, si) => (
+                                                                    <th key={si} className="px-2.5 py-2 text-center text-xs font-bold border-r last:border-r-0 border-slate-200 text-slate-700">
+                                                                        <div className="text-[11px] font-extrabold uppercase tracking-wider">{slotMeta.label}</div>
+                                                                        <div className="text-[10px] font-mono text-slate-400 font-normal mt-0.5 whitespace-nowrap">{slotMeta.time}</div>
+                                                                    </th>
+                                                                ))}
+                                                            </tr>
+                                                        </thead>
+                                                        <tbody>
+                                                            {displayDays.map(day => {
+                                                                const dayObj = (divInfo.schedule || []).find(d => d.day === day);
+                                                                return (
+                                                                    <tr key={day} className="border-b last:border-b-0 border-slate-200 hover:bg-slate-50/30">
+                                                                        <td className="px-3 py-2.5 bg-slate-50/70 border-r border-slate-200 align-top font-bold text-slate-800 text-xs">
+                                                                            <span className="uppercase tracking-wider">{day}</span>
+                                                                        </td>
+                                                                        {slotList.map((slotMeta, si) => {
+                                                                            const slot = dayObj?.slots?.[si];
+
+                                                                            if (!slot || slot.isEmpty || !slot.subject) {
+                                                                                return (
+                                                                                    <td key={si} className="px-2 py-2 text-center align-middle border-r last:border-r-0 border-slate-200 text-slate-300">
+                                                                                        —
+                                                                                    </td>
+                                                                                );
+                                                                            }
+
+                                                                            return (
+                                                                                <td key={si} className="p-1.5 align-top border-r last:border-r-0 border-slate-200">
+                                                                                    <div className={`p-2 rounded-md border text-left ${
+                                                                                        slot.isLab
+                                                                                            ? 'bg-amber-50/70 border-amber-200 border-l-[3px] border-l-amber-500 text-slate-800'
+                                                                                            : 'bg-white border-slate-200 border-l-[3px] border-l-blue-600 text-slate-800 shadow-2xs'
+                                                                                    }`}>
+                                                                                        <div className="flex items-start justify-between gap-1 mb-1">
+                                                                                            <h4 className="text-xs font-bold text-slate-900 leading-tight truncate" title={slot.subject}>
+                                                                                                {slot.subject.replace(/\s*\(cont\.?\)/i, '')}
+                                                                                            </h4>
+                                                                                            {slot.isLab && (
+                                                                                                <span className="shrink-0 text-[8px] font-black uppercase px-1.5 py-0.2 rounded bg-amber-100 text-amber-800 border border-amber-300">
+                                                                                                    LAB
+                                                                                                </span>
+                                                                                            )}
+                                                                                        </div>
+                                                                                        {slot.teachingStaffName && (
+                                                                                            <div className="text-[10px] text-slate-600 truncate">
+                                                                                                {slot.teachingStaffName}
+                                                                                            </div>
+                                                                                        )}
+                                                                                        {slot.roomName && (
+                                                                                            <div className="text-[9px] text-slate-500 truncate mt-0.5">
+                                                                                                {slot.roomName}{slot.buildingName ? ` · ${slot.buildingName}` : ''}
+                                                                                            </div>
+                                                                                        )}
+                                                                                    </div>
+                                                                                </td>
+                                                                            );
+                                                                        })}
+                                                                    </tr>
+                                                                );
+                                                            })}
+                                                        </tbody>
+                                                    </table>
+                                                );
+                                            })()}
                                         </div>
-                                    )}
                                 </div>
                             ))}
                         </div>

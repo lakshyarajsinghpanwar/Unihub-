@@ -211,89 +211,128 @@ const StudentFees = () => {
                 </div>
             </div>
 
-            <div className="grid lg:grid-cols-3 gap-6">
-                {/* Fee structures (read-only summary; CRUD lives in Fee Structure Management) */}
-                <div className="lg:col-span-1 bg-white border rounded-xl overflow-hidden">
-                    <div className="flex items-center justify-between px-4 py-3 border-b bg-gray-50">
-                        <h3 className="font-bold text-gray-800 text-sm">Active Components {filters.academicYear && filters.semester && `· ${filters.academicYear} Sem ${filters.semester}`}</h3>
-                        <button onClick={() => navigate('/staff/fee-structures')} className="flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-indigo-600 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 rounded-lg">
-                            <FaCog /> Manage
-                        </button>
+            {/* Full-width Stacked Section 1: Active Components */}
+            <div className="bg-white border border-slate-200/90 rounded-xl overflow-hidden shadow-2xs">
+                <div className="flex items-center justify-between px-4 py-3 border-b bg-slate-50/70">
+                    <div className="flex items-center gap-2">
+                        <h3 className="font-bold text-slate-800 text-sm">Active Components</h3>
+                        <span className="text-xs text-slate-500 font-medium">
+                            {filters.academicYear && filters.semester ? `(${filters.academicYear} · Sem ${filters.semester})` : `(${structures.length} components)`}
+                        </span>
                     </div>
-                    <div className="max-h-80 overflow-y-auto">
-                        {structures.length === 0 && (
-                            <p className="p-4 text-sm text-gray-400">No active components for this class. Manage them in Fee Structure Management.</p>
-                        )}
-                        {structures.map(s => (
-                            <div key={s._id} className="flex items-center justify-between px-4 py-2.5 border-b">
-                                <div>
-                                    <p className="text-sm font-semibold text-gray-800">{s.name}</p>
-                                    <p className="text-xs text-gray-500">{s.department} · Sem {s.semester}{!s.isActive && <span className="text-red-500 font-semibold"> · Inactive</span>}</p>
-                                </div>
-                                <span className="text-sm font-bold">{formatMoney(s.amount)}</span>
-                            </div>
-                        ))}
-                    </div>
-                    <div className="p-3 border-t">
-                        <button onClick={generateFees} className="w-full flex items-center justify-center gap-1.5 bg-sky-600 hover:bg-sky-700 text-white rounded-lg px-3 py-2.5 text-sm font-semibold">
-                            <FaSyncAlt /> Generate Fee Accounts
-                        </button>
-                        <p className="text-[11px] text-gray-400 mt-2 text-center">Bills every student of the selected scope from active components</p>
-                    </div>
+                    <button
+                        onClick={() => navigate('/staff/fee-structures')}
+                        className="flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 rounded-lg transition-colors shadow-2xs"
+                    >
+                        <FaCog className="text-[11px]" /> Manage Components
+                    </button>
                 </div>
 
-                {/* Student fee accounts */}
-                <div className="lg:col-span-2 bg-white border rounded-xl overflow-x-auto">
-                    <div className="flex items-center justify-between px-4 py-3 border-b bg-gray-50">
-                        <h3 className="font-bold text-gray-800 text-sm">Student Fee Accounts ({fees.length})</h3>
-                        <span className="text-xs text-gray-400">Status recomputed from successful transactions</span>
-                    </div>
+                {/* Full-width Compact Component List */}
+                <div className="overflow-x-auto">
+                    {structures.length === 0 ? (
+                        <div className="p-4 text-center text-sm text-slate-400">
+                            No active fee components found for this selection. Configure components in Fee Structure Management.
+                        </div>
+                    ) : (
+                        <table className="w-full text-sm">
+                            <thead>
+                                <tr className="border-b bg-slate-50/50 text-left text-xs font-bold uppercase tracking-wide text-slate-500">
+                                    <th className="px-4 py-2.5">Component</th>
+                                    <th className="px-4 py-2.5">Department</th>
+                                    <th className="px-4 py-2.5">Semester</th>
+                                    <th className="px-4 py-2.5">Status</th>
+                                    <th className="px-4 py-2.5 text-right">Amount</th>
+                                </tr>
+                            </thead>
+                            <tbody className="divide-y divide-slate-100">
+                                {structures.map(s => (
+                                    <tr key={s._id} className="hover:bg-slate-50/50 transition-colors">
+                                        <td className="px-4 py-2 font-semibold text-slate-800">{s.name}</td>
+                                        <td className="px-4 py-2 text-xs text-slate-600">{s.department || 'All Departments'}</td>
+                                        <td className="px-4 py-2 text-xs text-slate-600">Sem {s.semester}</td>
+                                        <td className="px-4 py-2">
+                                            {s.isActive !== false ? (
+                                                <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">Active</span>
+                                            ) : (
+                                                <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-rose-50 text-rose-700 border border-rose-200">Inactive</span>
+                                            )}
+                                        </td>
+                                        <td className="px-4 py-2 text-right font-bold text-slate-800">{formatMoney(s.amount)}</td>
+                                    </tr>
+                                ))}
+                            </tbody>
+                        </table>
+                    )}
+                </div>
+
+                {/* Section Action Bar */}
+                <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 border-t bg-slate-50/60">
+                    <p className="text-xs text-slate-500">
+                        Bills every student of the selected academic year & semester based on active components.
+                    </p>
+                    <button
+                        onClick={generateFees}
+                        className="flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 rounded-lg shadow-2xs transition-colors"
+                    >
+                        <FaSyncAlt className="text-[11px]" /> Generate Fee Accounts
+                    </button>
+                </div>
+            </div>
+
+            {/* Full-width Stacked Section 2: Student Fee Accounts */}
+            <div className="bg-white border border-slate-200/90 rounded-xl overflow-hidden shadow-2xs">
+                <div className="flex items-center justify-between px-4 py-3 border-b bg-slate-50/70">
+                    <h3 className="font-bold text-slate-800 text-sm">Student Fee Accounts ({fees.length})</h3>
+                    <span className="text-xs text-slate-500 font-medium">Status automatically recomputed from successful transactions</span>
+                </div>
+                <div className="overflow-x-auto">
                     <table className="w-full text-sm">
                         <thead>
-                            <tr className="border-b bg-gray-50 text-left text-xs font-bold uppercase tracking-wide text-gray-500">
-                                <th className="px-3 py-2.5">Student</th>
-                                <th className="px-3 py-2.5">Total</th>
-                                <th className="px-3 py-2.5">Paid</th>
-                                <th className="px-3 py-2.5">Due</th>
-                                <th className="px-3 py-2.5">Due Date</th>
-                                <th className="px-3 py-2.5">Status</th>
-                                <th className="px-3 py-2.5">Actions</th>
+                            <tr className="border-b bg-slate-50/80 text-left text-xs font-bold uppercase tracking-wide text-slate-500">
+                                <th className="px-4 py-3">Student</th>
+                                <th className="px-4 py-3">Total</th>
+                                <th className="px-4 py-3">Paid</th>
+                                <th className="px-4 py-3">Due</th>
+                                <th className="px-4 py-3">Due Date</th>
+                                <th className="px-4 py-3">Status</th>
+                                <th className="px-4 py-3 text-right">Actions</th>
                             </tr>
                         </thead>
                         <tbody>
-                            {loading && <tr><td colSpan={7} className="px-3 py-8 text-center text-gray-400">Loading fee records…</td></tr>}
-                            {!loading && fees.length === 0 && <tr><td colSpan={7} className="px-3 py-8 text-center text-gray-400">No fee accounts. Generate fee accounts to begin.</td></tr>}
+                            {loading && <tr><td colSpan={7} className="px-4 py-8 text-center text-slate-400">Loading fee records…</td></tr>}
+                            {!loading && fees.length === 0 && <tr><td colSpan={7} className="px-4 py-8 text-center text-slate-400">No fee accounts found. Generate fee accounts above to begin.</td></tr>}
                             {fees.map(f => (
-                                <tr key={f._id} className="border-b hover:bg-gray-50">
-                                    <td className="px-3 py-2.5">
-                                        <p className="font-semibold text-gray-800">{f.student?.name}</p>
-                                        <p className="text-xs text-gray-400">{f.student?.enrollmentNo} · Sem {f.semester} {f.division && ` · ${f.division}`}</p>
+                                <tr key={f._id} className="border-b hover:bg-slate-50/60 transition-colors">
+                                    <td className="px-4 py-3">
+                                        <p className="font-semibold text-slate-800">{f.student?.name}</p>
+                                        <p className="text-xs text-slate-400 mt-0.5">{f.student?.enrollmentNo} · Sem {f.semester} {f.division && `· Div ${f.division}`}</p>
                                     </td>
-                                    <td className="px-3 py-2.5 font-semibold">{formatMoney(f.totalFees)}</td>
-                                    <td className="px-3 py-2.5 text-emerald-600 font-semibold">{formatMoney(f.paidAmount)}</td>
-                                    <td className="px-3 py-2.5 text-rose-600 font-semibold">{formatMoney(f.dueAmount)}</td>
-                                    <td className="px-3 py-2.5 text-xs">{formatDate(f.dueDate)}</td>
-                                    <td className="px-3 py-2.5"><StatusPill status={f.status} /></td>
-                                    <td className="px-3 py-2.5">
-                                        <div className="flex items-center gap-1.5">
+                                    <td className="px-4 py-3 font-bold text-slate-800">{formatMoney(f.totalFees)}</td>
+                                    <td className="px-4 py-3 text-emerald-700 font-bold">{formatMoney(f.paidAmount)}</td>
+                                    <td className="px-4 py-3 text-rose-700 font-bold">{formatMoney(f.dueAmount)}</td>
+                                    <td className="px-4 py-3 text-xs text-slate-600 font-medium">{formatDate(f.dueDate)}</td>
+                                    <td className="px-4 py-3"><StatusPill status={f.status} /></td>
+                                    <td className="px-4 py-3 text-right">
+                                        <div className="flex items-center justify-end gap-1.5">
                                             {!f.waived && (
-                                                <button onClick={() => openPay(f)} title="Record payment"
-                                                    className="px-2 py-1 text-[11px] font-semibold text-emerald-600 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-md">
+                                                <button onClick={() => openPay(f)} title="Record payment" aria-label="Record payment"
+                                                    className="px-2.5 py-1.5 text-[11px] font-semibold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg shadow-2xs transition-colors">
                                                     <FaCreditCard />
                                                 </button>
                                             )}
-                                            <button onClick={() => setDueDate(f)} title="Set due date"
-                                                className="px-2 py-1 text-[11px] font-semibold text-sky-600 bg-sky-50 hover:bg-sky-100 border border-sky-200 rounded-md">
+                                            <button onClick={() => setDueDate(f)} title="Set due date" aria-label="Set due date"
+                                                className="px-2.5 py-1.5 text-[11px] font-semibold text-sky-700 bg-sky-50 hover:bg-sky-100 border border-sky-200 rounded-lg shadow-2xs transition-colors">
                                                 <FaCalendarAlt />
                                             </button>
                                             {!f.waived && f.dueAmount > 0 && (
-                                                <button onClick={() => waiveFee(f)} title="Waive fee"
-                                                    className="px-2 py-1 text-[11px] font-semibold text-slate-600 bg-slate-100 hover:bg-slate-200 border border-slate-200 rounded-md">
+                                                <button onClick={() => waiveFee(f)} title="Waive fee" aria-label="Waive fee"
+                                                    className="px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 border border-slate-200 rounded-lg shadow-2xs transition-colors">
                                                     <FaBan />
                                                 </button>
                                             )}
-                                            <button onClick={() => viewDetail(f)} title="View transactions"
-                                                className="px-2 py-1 text-[11px] font-semibold text-indigo-600 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 rounded-md">
+                                            <button onClick={() => viewDetail(f)} title="View fee account" aria-label="View fee account"
+                                                className="px-2.5 py-1.5 text-[11px] font-semibold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 rounded-lg shadow-2xs transition-colors">
                                                 <FaEye />
                                             </button>
                                         </div>
@@ -338,8 +377,8 @@ const StudentFees = () => {
                                     className="mt-1 w-full border rounded-lg px-3 py-2 text-sm" />
                             </div>
                             <div className="flex justify-end gap-2 pt-2">
-                                <button type="button" onClick={() => setPaying(null)} className="px-4 py-2 text-sm border rounded-lg text-gray-600">Cancel</button>
-                                <button type="submit" className="px-4 py-2 text-sm bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg font-semibold">Record Payment</button>
+                                <button type="button" onClick={() => setPaying(null)} className="px-4 py-2 text-sm font-semibold text-slate-700 bg-white hover:bg-slate-50 border border-slate-200 rounded-lg transition-colors">Cancel</button>
+                                <button type="submit" className="px-4 py-2 text-sm font-semibold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg transition-colors">Record Payment</button>
                             </div>
                         </form>
                     </div>

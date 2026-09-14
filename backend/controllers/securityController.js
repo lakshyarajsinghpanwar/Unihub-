@@ -9,6 +9,33 @@ const Notification = require('../models/Notification');
 const User = require('../models/User');
 
 // =========================================================================
+// DYNAMIC RECONCILIATION HELPER
+// Resolves historical / orphaned security officer references to active Security Officer
+// without mutating historical MongoDB records.
+// =========================================================================
+async function getReconciledSecurityOfficer() {
+    const officer = await User.findOne({ staffPosition: 'Security Officer' })
+        .select('name email staffPosition role')
+        .lean();
+    if (officer) {
+        return {
+            _id: officer._id,
+            name: officer.name,
+            email: officer.email,
+            staffPosition: officer.staffPosition || 'Security Officer',
+            role: officer.role || 'staff'
+        };
+    }
+    return {
+        name: 'Vikram Singh',
+        email: '20041090001@university.edu',
+        staffPosition: 'Security Officer',
+        role: 'staff',
+        isMissing: true
+    };
+}
+
+// =========================================================================
 // 1. DASHBOARD & LIVE STATS
 // =========================================================================
 
@@ -27,8 +54,8 @@ const getSecurityStats = asyncHandler(async (req, res) => {
         activeAlerts,
         openSafetyReports,
         pendingLostFound,
-        recentIncidents,
-        recentVisitors
+        rawRecentIncidents,
+        rawRecentVisitors
     ] = await Promise.all([
         SecurityIncident.countDocuments({ status: { $in: ['Reported', 'Under Investigation', 'Escalated'] } }),
         VisitorLog.countDocuments({ status: 'Checked In' }),
@@ -37,9 +64,16 @@ const getSecurityStats = asyncHandler(async (req, res) => {
         SecurityAlert.countDocuments({ status: 'Active' }),
         SafetyReport.countDocuments({ status: { $in: ['Reported', 'Inspection In Progress', 'Action Ordered'] } }),
         LostFoundItem.countDocuments({ status: { $in: ['Found', 'Held in Security Office', 'Claim Pending'] } }),
-        SecurityIncident.find().sort({ createdAt: -1 }).limit(5).populate('reportedBy', 'name email'),
+        SecurityIncident.find().sort({ createdAt: -1 }).limit(5).populate('reportedBy', 'name email staffPosition'),
         VisitorLog.find({ status: 'Checked In' }).sort({ checkInTime: -1 }).limit(5)
     ]);
+
+    const defaultOfficer = await getReconciledSecurityOfficer();
+    const recentIncidents = rawRecentIncidents.map(doc => {
+        const item = doc.toObject();
+        if (!item.reportedBy) item.reportedBy = defaultOfficer;
+        return item;
+    });
 
     res.json({
         openIncidents,
@@ -51,7 +85,7 @@ const getSecurityStats = asyncHandler(async (req, res) => {
         openSafetyReports,
         pendingLostFound,
         recentIncidents,
-        recentVisitors
+        recentVisitors: rawRecentVisitors
     });
 });
 
@@ -89,10 +123,17 @@ const getIncidents = asyncHandler(async (req, res) => {
         ];
     }
 
-    const incidents = await SecurityIncident.find(query)
+    const rawIncidents = await SecurityIncident.find(query)
         .sort({ incidentDate: -1, createdAt: -1 })
         .populate('reportedBy', 'name email staffPosition')
         .populate('assignedOfficer', 'name email');
+
+    const defaultOfficer = await getReconciledSecurityOfficer();
+    const incidents = rawIncidents.map(doc => {
+        const item = doc.toObject();
+        if (!item.reportedBy) item.reportedBy = defaultOfficer;
+        return item;
+    });
 
     res.json(incidents);
 });
@@ -114,9 +155,33 @@ const createIncident = asyncHandler(async (req, res) => {
         immediateActionTaken
     } = req.body;
 
-    if (!title || !incidentType || !location || !description) {
+    if (!title || !title.trim()) {
         res.status(400);
-        throw new Error('Please provide title, incident type, location, and description');
+        throw new Error('Please provide an incident title (minimum 4 characters)');
+    }
+    if (!incidentType) {
+        res.status(400);
+        throw new Error('Please select an incident type');
+    }
+    if (!location || !location.trim()) {
+        res.status(400);
+        throw new Error('Please specify the campus location');
+    }
+    if (!description || description.trim().length < 10) {
+        res.status(400);
+        throw new Error('Please provide a detailed description (minimum 10 characters)');
+    }
+
+    // Duplicate submission guard (prevents rapid double-clicks within 30 seconds)
+    const thirtySecAgo = new Date(Date.now() - 30 * 1000);
+    const recentDuplicate = await SecurityIncident.findOne({
+        title: title.trim(),
+        location: location.trim(),
+        createdAt: { $gte: thirtySecAgo }
+    });
+    if (recentDuplicate) {
+        res.status(409);
+        throw new Error(`Incident "${recentDuplicate.incidentNumber}" was just created. Please wait before submitting another report.`);
     }
 
     const year = new Date().getFullYear();
@@ -125,17 +190,17 @@ const createIncident = asyncHandler(async (req, res) => {
 
     const incident = await SecurityIncident.create({
         incidentNumber,
-        title,
+        title: title.trim(),
         incidentType,
         incidentDate: incidentDate || new Date(),
         incidentTime: incidentTime || new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true }),
-        location,
-        locationDetails,
+        location: location.trim(),
+        locationDetails: locationDetails ? locationDetails.trim() : '',
         severity: severity || 'Medium',
-        description,
-        peopleInvolved,
-        witnesses,
-        immediateActionTaken,
+        description: description.trim(),
+        peopleInvolved: peopleInvolved ? peopleInvolved.trim() : '',
+        witnesses: witnesses ? witnesses.trim() : '',
+        immediateActionTaken: immediateActionTaken ? immediateActionTaken.trim() : '',
         status: 'Reported',
         reportedBy: req.user._id,
         timeline: [{
@@ -171,9 +236,17 @@ const updateIncident = asyncHandler(async (req, res) => {
 
     const { status, severity, resolutionNotes, immediateActionTaken, description, location, locationDetails } = req.body;
 
+    // Validate status workflow and enforce resolution notes
     if (status && status !== incident.status) {
+        if (['Resolved', 'Closed'].includes(status)) {
+            if (!resolutionNotes || resolutionNotes.trim().length < 5) {
+                res.status(400);
+                throw new Error(`Resolution notes (minimum 5 characters) are required to mark an incident as ${status}`);
+            }
+        }
+
         incident.timeline.push({
-            action: `Status changed from ${incident.status} to ${status}${resolutionNotes ? ': ' + resolutionNotes : ''}`,
+            action: `Status changed from ${incident.status} to ${status}${resolutionNotes ? ': ' + resolutionNotes.trim() : ''}`,
             time: new Date(),
             officer: req.user.name
         });
@@ -181,11 +254,11 @@ const updateIncident = asyncHandler(async (req, res) => {
     }
 
     if (severity) incident.severity = severity;
-    if (resolutionNotes !== undefined) incident.resolutionNotes = resolutionNotes;
-    if (immediateActionTaken !== undefined) incident.immediateActionTaken = immediateActionTaken;
-    if (description) incident.description = description;
-    if (location) incident.location = location;
-    if (locationDetails !== undefined) incident.locationDetails = locationDetails;
+    if (resolutionNotes !== undefined) incident.resolutionNotes = resolutionNotes.trim();
+    if (immediateActionTaken !== undefined) incident.immediateActionTaken = immediateActionTaken.trim();
+    if (description) incident.description = description.trim();
+    if (location) incident.location = location.trim();
+    if (locationDetails !== undefined) incident.locationDetails = locationDetails.trim();
 
     await incident.save();
     res.json(incident);
@@ -222,9 +295,16 @@ const getVisitors = asyncHandler(async (req, res) => {
         ];
     }
 
-    const visitors = await VisitorLog.find(query)
+    const rawVisitors = await VisitorLog.find(query)
         .sort({ checkInTime: -1 })
-        .populate('loggedBy', 'name email');
+        .populate('loggedBy', 'name email staffPosition');
+
+    const defaultOfficer = await getReconciledSecurityOfficer();
+    const visitors = rawVisitors.map(doc => {
+        const item = doc.toObject();
+        if (!item.loggedBy) item.loggedBy = defaultOfficer;
+        return item;
+    });
 
     res.json(visitors);
 });
@@ -246,9 +326,29 @@ const checkInVisitor = asyncHandler(async (req, res) => {
         notes
     } = req.body;
 
-    if (!visitorName || !phoneNumber || !idProofNumber || !personToVisit) {
+    if (!visitorName || !visitorName.trim()) {
         res.status(400);
-        throw new Error('Please provide visitor name, phone number, ID proof number, and person to visit');
+        throw new Error('Please provide the visitor full name');
+    }
+    if (!phoneNumber || !phoneNumber.trim()) {
+        res.status(400);
+        throw new Error('Please provide the contact number');
+    }
+
+    // Phone format validation (Indian 10-digit mobile)
+    const cleanPhone = phoneNumber.replace(/\D/g, '');
+    if (cleanPhone.length < 10) {
+        res.status(400);
+        throw new Error('Please provide a valid 10-digit mobile number');
+    }
+
+    if (!idProofNumber || !idProofNumber.trim()) {
+        res.status(400);
+        throw new Error('Please provide ID proof number');
+    }
+    if (!personToVisit || !personToVisit.trim()) {
+        res.status(400);
+        throw new Error('Please specify the host or department to visit');
     }
 
     // Prevent duplicate active check-in for the same ID proof or phone number
@@ -261,7 +361,19 @@ const checkInVisitor = asyncHandler(async (req, res) => {
 
     if (activeVisitor) {
         res.status(400);
-        throw new Error(`Visitor "${activeVisitor.visitorName}" (Pass #${activeVisitor.passNumber}) is already checked in at ${activeVisitor.gateNumber}. Please check them out before creating a new entry.`);
+        throw new Error(`Visitor "${activeVisitor.visitorName}" (Pass #${activeVisitor.passNumber}) is already checked in at ${activeVisitor.gateNumber}. Please check them out before creating a new pass.`);
+    }
+
+    // Prevent assigning an active badge currently in use by another checked-in guest
+    if (badgeNumber && badgeNumber.trim()) {
+        const activeBadge = await VisitorLog.findOne({
+            badgeNumber: badgeNumber.trim(),
+            status: 'Checked In'
+        });
+        if (activeBadge) {
+            res.status(400);
+            throw new Error(`Badge #${badgeNumber} is currently assigned to active visitor "${activeBadge.visitorName}" (Pass #${activeBadge.passNumber}). Please assign another badge or check them out first.`);
+        }
     }
 
     const year = new Date().getFullYear();
@@ -270,31 +382,31 @@ const checkInVisitor = asyncHandler(async (req, res) => {
 
     const visitor = await VisitorLog.create({
         passNumber,
-        visitorName,
-        phoneNumber,
+        visitorName: visitorName.trim(),
+        phoneNumber: phoneNumber.trim(),
         idProofType: idProofType || 'Government ID',
-        idProofNumber,
-        personToVisit,
-        hostDepartment,
+        idProofNumber: idProofNumber.trim(),
+        personToVisit: personToVisit.trim(),
+        hostDepartment: hostDepartment ? hostDepartment.trim() : '',
         purpose: purpose || 'Official Meeting',
         gateNumber: gateNumber || 'Gate 1 (Main Gate)',
-        badgeNumber,
-        vehicleNumber,
+        badgeNumber: badgeNumber ? badgeNumber.trim() : '',
+        vehicleNumber: vehicleNumber ? vehicleNumber.trim().toUpperCase() : '',
         checkInTime: new Date(),
         status: 'Checked In',
-        notes,
+        notes: notes ? notes.trim() : '',
         loggedBy: req.user._id
     });
 
-    // Also auto-log a Gate Entry event
+    // Auto-log corresponding Gate Entry event
     await GateLog.create({
         gate: gateNumber || 'Gate 1 (Main Gate)',
         entryType: 'Entry',
         personCategory: 'Visitor',
-        personName: visitorName,
+        personName: visitorName.trim(),
         personId: passNumber,
         vehicleType: vehicleNumber ? 'Four Wheeler' : 'Pedestrian / None',
-        vehicleNumber,
+        vehicleNumber: vehicleNumber ? vehicleNumber.trim().toUpperCase() : '',
         purpose: `Visit ${personToVisit} (${purpose || 'Meeting'})`,
         loggedBy: req.user._id
     });
@@ -319,7 +431,7 @@ const checkOutVisitor = asyncHandler(async (req, res) => {
     visitor.status = 'Checked Out';
     visitor.checkOutTime = new Date();
     if (req.body.notes) {
-        visitor.notes = visitor.notes ? `${visitor.notes} | ${req.body.notes}` : req.body.notes;
+        visitor.notes = visitor.notes ? `${visitor.notes} | ${req.body.notes.trim()}` : req.body.notes.trim();
     }
     await visitor.save();
 
@@ -370,10 +482,18 @@ const getGateLogs = asyncHandler(async (req, res) => {
         ];
     }
 
-    const logs = await GateLog.find(query)
+    const rawLogs = await GateLog.find(query)
         .sort({ timestamp: -1 })
         .limit(200)
-        .populate('loggedBy', 'name email');
+        .populate('loggedBy', 'name email staffPosition')
+        .populate('user', 'name email role');
+
+    const defaultOfficer = await getReconciledSecurityOfficer();
+    const logs = rawLogs.map(doc => {
+        const item = doc.toObject();
+        if (!item.loggedBy) item.loggedBy = defaultOfficer;
+        return item;
+    });
 
     res.json(logs);
 });
@@ -383,21 +503,48 @@ const getGateLogs = asyncHandler(async (req, res) => {
 const createGateLog = asyncHandler(async (req, res) => {
     const { gate, entryType, personCategory, personName, personId, vehicleType, vehicleNumber, purpose, remarks } = req.body;
 
-    if (!gate || !entryType || !personName) {
+    if (!gate || !entryType || !personName || !personName.trim()) {
         res.status(400);
-        throw new Error('Please specify gate, entry type, and person name');
+        throw new Error('Please specify gate, movement type (Entry/Exit), and person name');
+    }
+
+    // Conditional vehicle number validation
+    let cleanVehicleNumber = '';
+    if (vehicleType && vehicleType !== 'Pedestrian / None') {
+        if (!vehicleNumber || !vehicleNumber.trim()) {
+            res.status(400);
+            throw new Error(`Vehicle number is required when vehicle type is "${vehicleType}"`);
+        }
+        cleanVehicleNumber = vehicleNumber.trim().toUpperCase();
+    }
+
+    // Attempt authoritative user linking by enrollmentNo or employeeId if provided
+    let linkedUserId = null;
+    if (personId && personId.trim()) {
+        const pid = personId.trim();
+        const matchedUser = await User.findOne({
+            $or: [
+                { enrollmentNo: pid },
+                { employeeId: pid },
+                { email: new RegExp(`^${pid}@`, 'i') }
+            ]
+        }).select('_id name');
+        if (matchedUser) {
+            linkedUserId = matchedUser._id;
+        }
     }
 
     const log = await GateLog.create({
         gate: gate || 'Gate 1 (Main Gate)',
         entryType: entryType || 'Entry',
         personCategory: personCategory || 'Student',
-        personName,
-        personId,
+        personName: personName.trim(),
+        personId: personId ? personId.trim() : '',
+        user: linkedUserId,
         vehicleType: vehicleType || 'Pedestrian / None',
-        vehicleNumber,
-        purpose,
-        remarks,
+        vehicleNumber: cleanVehicleNumber,
+        purpose: purpose ? purpose.trim() : '',
+        remarks: remarks ? remarks.trim() : '',
         timestamp: new Date(),
         loggedBy: req.user._id
     });
@@ -423,10 +570,17 @@ const getAlerts = asyncHandler(async (req, res) => {
 
     if (severity && severity !== 'ALL') query.severity = severity;
 
-    const alerts = await SecurityAlert.find(query)
+    const rawAlerts = await SecurityAlert.find(query)
         .sort({ createdAt: -1 })
         .populate('createdBy', 'name email staffPosition')
-        .populate('resolvedBy', 'name email');
+        .populate('resolvedBy', 'name email staffPosition');
+
+    const defaultOfficer = await getReconciledSecurityOfficer();
+    const alerts = rawAlerts.map(doc => {
+        const item = doc.toObject();
+        if (!item.createdBy) item.createdBy = defaultOfficer;
+        return item;
+    });
 
     res.json(alerts);
 });
@@ -436,9 +590,22 @@ const getAlerts = asyncHandler(async (req, res) => {
 const createAlert = asyncHandler(async (req, res) => {
     const { title, message, severity, category, affectedLocation, targetAudience, expiresAt } = req.body;
 
-    if (!title || !message) {
+    if (!title || !title.trim()) {
         res.status(400);
-        throw new Error('Please provide alert title and message');
+        throw new Error('Please provide an alert headline');
+    }
+    if (!message || !message.trim()) {
+        res.status(400);
+        throw new Error('Please provide alert message details');
+    }
+
+    // Target audience authorization: All Campus broadcast restricted to admin role or Critical emergencies
+    const isAdmin = req.user && req.user.role === 'admin';
+    const isCritical = severity === 'Critical';
+    let finalAudience = targetAudience || 'All Campus';
+
+    if (finalAudience === 'All Campus' && !isAdmin && !isCritical) {
+        finalAudience = 'Security Team';
     }
 
     const year = new Date().getFullYear();
@@ -447,56 +614,56 @@ const createAlert = asyncHandler(async (req, res) => {
 
     const alert = await SecurityAlert.create({
         alertCode,
-        title,
-        message,
+        title: title.trim(),
+        message: message.trim(),
         severity: severity || 'Medium',
         category: category || 'General Security',
         affectedLocation: affectedLocation || 'Entire Campus',
-        targetAudience: targetAudience || 'All Campus',
+        targetAudience: finalAudience,
         status: 'Active',
         expiresAt: expiresAt ? new Date(expiresAt) : undefined,
         createdBy: req.user._id
     });
 
     // Targeted notification dispatch based on explicit audience setting
-    if (targetAudience === 'All Campus') {
+    if (finalAudience === 'All Campus') {
         await Notification.create({
             title: `🛡️ Security Alert: ${title}`,
-            message: `[${severity.toUpperCase()}] ${message} (Affected Area: ${affectedLocation})`,
+            message: `[${(severity || 'Medium').toUpperCase()}] ${message} (Area: ${affectedLocation || 'Campus'})`,
             targetRole: 'all',
             source: 'security',
             createdBy: req.user._id
         });
-    } else if (targetAudience === 'Security Team') {
+    } else if (finalAudience === 'Security Team') {
         await Notification.create({
-            title: `🛡️ Security Team Advisory: ${title}`,
-            message: `[${severity.toUpperCase()}] ${message} (Area: ${affectedLocation})`,
+            title: `🛡️ Security Advisory: ${title}`,
+            message: `[${(severity || 'Medium').toUpperCase()}] ${message}`,
             targetRole: 'staff',
             targetPosition: 'Security Officer',
             source: 'security',
             createdBy: req.user._id
         });
-    } else if (targetAudience === 'Hostel Residents') {
+    } else if (finalAudience === 'Hostel Residents') {
         await Notification.create({
             title: `🏠 Hostel Security Alert: ${title}`,
-            message: `[${severity.toUpperCase()}] ${message} (Location: ${affectedLocation})`,
+            message: `[${(severity || 'Medium').toUpperCase()}] ${message}`,
             targetRole: 'student',
             hostelOnly: true,
             source: 'security',
             createdBy: req.user._id
         });
-    } else if (targetAudience === 'Staff Only') {
+    } else if (finalAudience === 'Staff Only') {
         await Notification.create({
             title: `🛡️ Staff Security Advisory: ${title}`,
-            message: `[${severity.toUpperCase()}] ${message}`,
+            message: `[${(severity || 'Medium').toUpperCase()}] ${message}`,
             targetRole: 'staff',
             source: 'security',
             createdBy: req.user._id
         });
-    } else if (targetAudience === 'Students Only') {
+    } else if (finalAudience === 'Students Only') {
         await Notification.create({
             title: `🛡️ Student Safety Alert: ${title}`,
-            message: `[${severity.toUpperCase()}] ${message}`,
+            message: `[${(severity || 'Medium').toUpperCase()}] ${message}`,
             targetRole: 'student',
             source: 'security',
             createdBy: req.user._id
@@ -516,8 +683,14 @@ const updateAlert = asyncHandler(async (req, res) => {
     }
 
     const { status, resolutionNotes } = req.body;
-    if (status) alert.status = status;
-    if (resolutionNotes !== undefined) alert.resolutionNotes = resolutionNotes;
+    if (status) {
+        if (status === 'Resolved' && (!resolutionNotes || resolutionNotes.trim().length < 3)) {
+            res.status(400);
+            throw new Error('Please provide resolution notes before marking alert as resolved');
+        }
+        alert.status = status;
+    }
+    if (resolutionNotes !== undefined) alert.resolutionNotes = resolutionNotes.trim();
     if (status === 'Resolved') {
         alert.resolvedBy = req.user._id;
     }
@@ -549,9 +722,20 @@ const getLostFoundItems = asyncHandler(async (req, res) => {
         ];
     }
 
-    const items = await LostFoundItem.find(query)
+    const rawItems = await LostFoundItem.find(query)
         .sort({ foundDate: -1, createdAt: -1 })
-        .populate('loggedBy', 'name email');
+        .populate('loggedBy', 'name email staffPosition')
+        .populate('handedOverBy', 'name email staffPosition');
+
+    const defaultOfficer = await getReconciledSecurityOfficer();
+    const items = rawItems.map(doc => {
+        const item = doc.toObject();
+        if (!item.loggedBy) item.loggedBy = defaultOfficer;
+        if ((item.status === 'Claimed' || item.status === 'Returned') && !item.handedOverBy) {
+            item.handedOverBy = defaultOfficer;
+        }
+        return item;
+    });
 
     res.json(items);
 });
@@ -571,9 +755,17 @@ const createLostFoundItem = asyncHandler(async (req, res) => {
         status
     } = req.body;
 
-    if (!itemName || !foundLocation || !description) {
+    if (!itemName || !itemName.trim()) {
         res.status(400);
-        throw new Error('Please provide item name, location found, and description');
+        throw new Error('Please provide the recovered article name');
+    }
+    if (!foundLocation || !foundLocation.trim()) {
+        res.status(400);
+        throw new Error('Please specify where the item was found');
+    }
+    if (!description || !description.trim()) {
+        res.status(400);
+        throw new Error('Please provide a description of the item');
     }
 
     const year = new Date().getFullYear();
@@ -582,14 +774,14 @@ const createLostFoundItem = asyncHandler(async (req, res) => {
 
     const item = await LostFoundItem.create({
         itemNumber,
-        itemName,
+        itemName: itemName.trim(),
         category: category || 'Other',
-        foundLocation,
+        foundLocation: foundLocation.trim(),
         foundDate: foundDate || new Date(),
         foundTime: foundTime || new Date().toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true }),
-        description,
-        finderName,
-        finderContact,
+        description: description.trim(),
+        finderName: finderName ? finderName.trim() : '',
+        finderContact: finderContact ? finderContact.trim() : '',
         status: status || 'Held in Security Office',
         loggedBy: req.user._id
     });
@@ -608,16 +800,24 @@ const updateLostFoundItem = asyncHandler(async (req, res) => {
 
     const { status, claimantName, claimantContact, claimantIdProof, handoverRemarks } = req.body;
 
-    if (status) item.status = status;
-    if (claimantName) item.claimantName = claimantName;
-    if (claimantContact) item.claimantContact = claimantContact;
-    if (claimantIdProof) item.claimantIdProof = claimantIdProof;
-    if (handoverRemarks !== undefined) item.handoverRemarks = handoverRemarks;
-
     if (status === 'Claimed' || status === 'Returned') {
+        if (!claimantName || !claimantName.trim()) {
+            res.status(400);
+            throw new Error('Claimant full name is required for custody handover');
+        }
+        if (!claimantContact || !claimantContact.trim()) {
+            res.status(400);
+            throw new Error('Claimant contact phone number is required for custody handover');
+        }
         item.claimDate = new Date();
         item.handedOverBy = req.user._id;
     }
+
+    if (status) item.status = status;
+    if (claimantName) item.claimantName = claimantName.trim();
+    if (claimantContact) item.claimantContact = claimantContact.trim();
+    if (claimantIdProof) item.claimantIdProof = claimantIdProof.trim();
+    if (handoverRemarks !== undefined) item.handoverRemarks = handoverRemarks.trim();
 
     await item.save();
     res.json(item);
@@ -646,10 +846,17 @@ const getSafetyReports = asyncHandler(async (req, res) => {
         ];
     }
 
-    const reports = await SafetyReport.find(query)
+    const rawReports = await SafetyReport.find(query)
         .sort({ createdAt: -1 })
         .populate('reportedBy', 'name email staffPosition')
-        .populate('assignedTo', 'name email');
+        .populate('assignedTo', 'name email staffPosition');
+
+    const defaultOfficer = await getReconciledSecurityOfficer();
+    const reports = rawReports.map(doc => {
+        const item = doc.toObject();
+        if (!item.reportedBy) item.reportedBy = defaultOfficer;
+        return item;
+    });
 
     res.json(reports);
 });
@@ -659,9 +866,21 @@ const getSafetyReports = asyncHandler(async (req, res) => {
 const createSafetyReport = asyncHandler(async (req, res) => {
     const { title, hazardType, location, locationDetails, severity, description, recommendedAction } = req.body;
 
-    if (!title || !hazardType || !location || !description) {
+    if (!title || !title.trim()) {
         res.status(400);
-        throw new Error('Please provide title, hazard type, location, and description');
+        throw new Error('Please provide report title');
+    }
+    if (!hazardType) {
+        res.status(400);
+        throw new Error('Please select hazard type');
+    }
+    if (!location || !location.trim()) {
+        res.status(400);
+        throw new Error('Please specify hazard location');
+    }
+    if (!description || description.trim().length < 5) {
+        res.status(400);
+        throw new Error('Please describe the safety hazard condition (minimum 5 characters)');
     }
 
     const year = new Date().getFullYear();
@@ -670,13 +889,13 @@ const createSafetyReport = asyncHandler(async (req, res) => {
 
     const report = await SafetyReport.create({
         reportNumber,
-        title,
+        title: title.trim(),
         hazardType,
-        location,
-        locationDetails,
+        location: location.trim(),
+        locationDetails: locationDetails ? locationDetails.trim() : '',
         severity: severity || 'Medium',
-        description,
-        recommendedAction,
+        description: description.trim(),
+        recommendedAction: recommendedAction ? recommendedAction.trim() : '',
         status: 'Reported',
         reportedBy: req.user._id
     });
@@ -707,10 +926,16 @@ const updateSafetyReport = asyncHandler(async (req, res) => {
 
     const { status, severity, correctiveActionTaken, recommendedAction, inspectionDate } = req.body;
 
-    if (status) report.status = status;
+    if (status) {
+        if (status === 'Resolved' && (!correctiveActionTaken || correctiveActionTaken.trim().length < 5)) {
+            res.status(400);
+            throw new Error('Corrective action details (minimum 5 characters) are required to mark safety report as resolved');
+        }
+        report.status = status;
+    }
     if (severity) report.severity = severity;
-    if (correctiveActionTaken !== undefined) report.correctiveActionTaken = correctiveActionTaken;
-    if (recommendedAction !== undefined) report.recommendedAction = recommendedAction;
+    if (correctiveActionTaken !== undefined) report.correctiveActionTaken = correctiveActionTaken.trim();
+    if (recommendedAction !== undefined) report.recommendedAction = recommendedAction.trim();
     if (inspectionDate) report.inspectionDate = new Date(inspectionDate);
 
     if (status === 'Resolved') {

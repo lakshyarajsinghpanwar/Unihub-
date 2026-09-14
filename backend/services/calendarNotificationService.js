@@ -48,6 +48,9 @@ const sendCalendarNotification = async (action, event, triggeredByUser) => {
             message: msgData.message,
             type: msgData.type,
             source: eventSource,
+            targetType: 'academic_calendar',
+            targetId: event._id ? event._id.toString() : '',
+            actionLabel: 'Open Calendar',
             createdBy: triggeredByUser?._id
         };
 

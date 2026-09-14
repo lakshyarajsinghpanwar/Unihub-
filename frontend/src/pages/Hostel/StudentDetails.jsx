@@ -1,24 +1,26 @@
-import { useState, useEffect } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import axios from 'axios';
 import {
-    FaArrowLeft, FaUserGraduate, FaEnvelope, FaPhone, FaUserFriends,
-    FaBed, FaDoorOpen, FaHistory, FaUserSecret, FaExclamationTriangle, FaSync, FaHome, FaCalendarAlt
+    FaArrowLeft, FaEnvelope, FaPhone, FaUserFriends,
+    FaBed, FaDoorOpen, FaHistory, FaUserSecret, FaCalendarAlt, FaBuilding, FaUserGraduate
 } from 'react-icons/fa';
-
-const API = 'http://localhost:5001';
+import {
+    HOSTEL_API,
+    HostelPageHeader,
+    HostelStatusPill,
+    HostelLoadingState,
+    HostelErrorState,
+    useAuthConfig,
+    btnSecondary
+} from './HostelShared';
 
 const ACTION_COLORS = {
-    Allocate: 'bg-blue-100 text-blue-700',
-    Reallocate: 'bg-purple-100 text-purple-700',
-    Release: 'bg-red-100 text-red-700',
-    CheckIn: 'bg-green-100 text-green-700',
-    CheckOut: 'bg-amber-100 text-amber-700',
-};
-const STATUS_BADGE = {
-    Allocated: 'bg-blue-100 text-blue-700',
-    Active: 'bg-green-100 text-green-700',
-    Released: 'bg-red-100 text-red-700',
+    Allocate: 'bg-blue-50 text-blue-700 border-blue-200',
+    Reallocate: 'bg-purple-50 text-purple-700 border-purple-200',
+    Release: 'bg-rose-50 text-rose-700 border-rose-200',
+    CheckIn: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+    CheckOut: 'bg-amber-50 text-amber-700 border-amber-200',
 };
 
 const StudentDetails = () => {
@@ -26,134 +28,200 @@ const StudentDetails = () => {
     const navigate = useNavigate();
     const [data, setData] = useState(null);
     const [loading, setLoading] = useState(true);
+    const [refreshing, setRefreshing] = useState(false);
     const [error, setError] = useState(null);
 
-    const token = localStorage.getItem('token');
-    const config = { headers: { Authorization: `Bearer ${token}` } };
+    const config = useAuthConfig();
 
-    const fetchDetails = async () => {
-        setLoading(true);
+    const fetchDetails = async (isManual = false) => {
+        if (isManual) setRefreshing(true);
+        else setLoading(true);
         setError(null);
+
         try {
-            const res = await axios.get(`${API}/api/hostel/students/${id}`, config);
+            const res = await axios.get(`${HOSTEL_API}/students/${id}`, config);
             setData(res.data);
         } catch (e) {
-            setError(e.response?.data?.message || 'Failed to load student details.');
+            setError(e.response?.data?.message || 'Failed to load resident student details.');
         } finally {
             setLoading(false);
+            setRefreshing(false);
         }
     };
 
-    useEffect(() => { fetchDetails(); }, [id]);
+    useEffect(() => {
+        fetchDetails();
+    }, [id]);
 
-    const Info = ({ icon, label, value }) => (
-        <div className="bg-white rounded-xl border border-gray-100 p-4">
-            <p className="text-[10px] font-black uppercase tracking-wider text-gray-400 flex items-center gap-1">{icon}{label}</p>
-            <p className="text-sm font-bold text-gray-800 mt-1">{value || '—'}</p>
+    const InfoRow = ({ icon, label, value }) => (
+        <div className="p-2.5 bg-gray-50/70 rounded-lg border border-gray-100">
+            <div className="text-[10px] font-bold uppercase tracking-wider text-gray-400 flex items-center gap-1.5">
+                {icon && <span className="text-gray-400">{icon}</span>}
+                <span>{label}</span>
+            </div>
+            <div className="text-xs font-semibold text-gray-900 mt-0.5 truncate">
+                {value || '—'}
+            </div>
         </div>
     );
 
     return (
-        <div className="space-y-6">
-            <div className="bg-gradient-to-r from-blue-700 via-indigo-700 to-indigo-900 rounded-3xl p-8 text-white shadow-xl">
-                <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-                    <div className="flex items-center gap-4">
-                        <button onClick={() => navigate('/staff/hostel-students')} className="p-2 bg-white/10 hover:bg-white/20 rounded-2xl transition-all"><FaArrowLeft /></button>
-                        <div>
-                            <span className="text-xs font-black uppercase tracking-widest text-blue-200">Hostel Warden</span>
-                            <h1 className="text-3xl font-black tracking-tight mt-1">Student Details</h1>
-                        </div>
-                    </div>
-                    <button onClick={fetchDetails} className="flex items-center gap-2 px-5 py-3 bg-white/10 hover:bg-white/20 backdrop-blur-md border border-white/20 rounded-2xl text-sm font-bold transition-all">
-                        <FaSync className={loading ? 'animate-spin' : ''} /> Refresh
+        <div className="space-y-4">
+            {/* Compact Header with Back Button */}
+            <HostelPageHeader
+                title="Resident Student Profile"
+                subtitle="Detailed residential record, allocations, and visitation history."
+                section="Hostel Management"
+                actions={
+                    <button
+                        onClick={() => navigate('/staff/hostel-students')}
+                        className={btnSecondary}
+                    >
+                        <FaArrowLeft className="text-xs" />
+                        <span>All Residents</span>
                     </button>
-                </div>
-            </div>
+                }
+                onRefresh={() => fetchDetails(true)}
+                refreshing={refreshing}
+            />
 
             {loading ? (
-                <div className="p-20 text-center text-gray-400">
-                    <div className="w-10 h-10 border-4 border-blue-500 border-t-transparent rounded-full animate-spin mx-auto mb-4" />
-                    <p className="text-sm font-bold">Loading student details...</p>
-                </div>
+                <HostelLoadingState message="Loading resident details..." />
             ) : error ? (
-                <div className="bg-red-50 border border-red-200 rounded-2xl p-12 text-center">
-                    <FaExclamationTriangle className="mx-auto text-4xl text-red-400 mb-3" />
-                    <h3 className="text-xl font-bold text-red-800">Unable to load</h3>
-                    <p className="text-sm text-red-600 mt-1">{error}</p>
-                </div>
+                <HostelErrorState message={error} onRetry={() => fetchDetails(true)} />
             ) : data ? (
                 <>
-                    {/* Profile header */}
-                    <div className="bg-white rounded-3xl p-6 shadow-sm border border-gray-100 flex flex-col md:flex-row gap-6 items-start">
-                        <div className="w-20 h-20 rounded-3xl bg-gradient-to-br from-blue-600 to-indigo-700 text-white flex items-center justify-center text-3xl font-black shrink-0">
-                            {data.student.name.charAt(0)}
-                        </div>
-                        <div className="flex-1">
-                            <h2 className="text-2xl font-black text-gray-900">{data.student.name}</h2>
-                            <div className="flex flex-wrap gap-x-6 gap-y-1 mt-1 text-sm text-gray-500 font-medium">
-                                <span className="flex items-center gap-1.5"><FaUserGraduate className="text-blue-500" /> {data.student.enrollmentNo}</span>
-                                <span>{data.student.course} · Y{data.student.year} · Sem {data.student.semester}</span>
-                                <span>{data.student.department}</span>
-                                <span>Division {data.student.division}</span>
-                            </div>
-                        </div>
-                        <div className="flex gap-2 items-center">
-                            <span className="px-3 py-1.5 rounded-full text-[11px] font-black bg-blue-100 text-blue-700">{data.current.hostelStatus}</span>
-                            <span className="px-3 py-1.5 rounded-full text-[11px] font-black bg-green-100 text-green-700">{data.student.studentStatus}</span>
-                        </div>
-                    </div>
-
-                    {/* Contact + current allocation */}
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                        <div className="bg-white rounded-2xl shadow-sm border border-gray-100">
-                            <div className="p-5 border-b border-gray-100">
-                                <h3 className="text-sm font-black text-gray-900">Contact</h3>
-                            </div>
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-5">
-                                <Info icon={<FaEnvelope className="text-blue-400" />} label="Email" value={data.student.email} />
-                                <Info icon={<FaPhone className="text-blue-400" />} label="Phone" value={data.student.phoneNumber} />
-                                <Info icon={<FaUserFriends className="text-blue-400" />} label="Parent Phone" value={data.student.parentPhoneNumber} />
-                                <Info icon={<FaHome className="text-blue-400" />} label="Admission Batch" value={data.student.admissionBatch ? new Date(data.student.admissionBatch).getUTCFullYear() : ''} />
-                            </div>
-                        </div>
-                        <div className="bg-white rounded-2xl shadow-sm border border-gray-100">
-                            <div className="p-5 border-b border-gray-100">
-                                <h3 className="text-sm font-black text-gray-900">Current Allocation</h3>
-                            </div>
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-5">
-                                <Info icon={<FaHome className="text-blue-400" />} label="Hostel" value={data.current.hostelName} />
-                                <Info icon={<FaDoorOpen className="text-blue-400" />} label="Block / Floor" value={data.current.blockName ? `${data.current.blockName} · Floor ${data.current.floorNumber}` : `Floor ${data.current.floorNumber}`} />
-                                <Info icon={<FaBed className="text-blue-400" />} label="Room" value={data.current.roomNumber} />
-                                <Info icon={<FaBed className="text-blue-400" />} label="Bed" value={data.current.bedNumber} />
+                    {/* Compact Profile Header Card */}
+                    <div className="bg-white rounded-lg border border-gray-200 p-4 shadow-2xs">
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                            <div>
+                                <div className="flex items-center gap-2">
+                                    <h2 className="text-lg font-black text-gray-900 tracking-tight">
+                                        {data.student.name}
+                                    </h2>
+                                    <HostelStatusPill status={data.current.hostelStatus} />
+                                    <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                        {data.student.studentStatus || 'Enrolled'}
+                                    </span>
+                                </div>
+                                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 mt-1 text-xs text-gray-600">
+                                    <span className="font-mono font-bold text-blue-700">
+                                        {data.student.enrollmentNo || 'No ID'}
+                                    </span>
+                                    <span>•</span>
+                                    <span>{data.student.course} {data.student.year ? `· Year ${data.student.year}` : ''}</span>
+                                    <span>•</span>
+                                    <span>{data.student.department}</span>
+                                    {data.student.division && (
+                                        <>
+                                            <span>•</span>
+                                            <span>Division {data.student.division}</span>
+                                        </>
+                                    )}
+                                </div>
                             </div>
                         </div>
                     </div>
 
-                    {/* Activity history */}
-                    <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
-                        <div className="p-5 border-b border-gray-100 flex items-center gap-2">
-                            <FaHistory className="text-blue-500" />
-                            <h3 className="text-base font-black text-gray-900">Activity History ({data.history.length})</h3>
+                    {/* Contact & Current Allocation 2-Column Grid */}
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                        {/* Contact Information */}
+                        <div className="bg-white rounded-lg border border-gray-200 p-4 shadow-2xs">
+                            <h3 className="text-xs font-bold text-gray-800 uppercase tracking-wide mb-3 flex items-center gap-1.5">
+                                <FaEnvelope className="text-blue-600 text-xs" /> Contact &amp; Student Information
+                            </h3>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                <InfoRow
+                                    icon={<FaEnvelope />}
+                                    label="Student Email"
+                                    value={data.student.email}
+                                />
+                                <InfoRow
+                                    icon={<FaPhone />}
+                                    label="Student Mobile"
+                                    value={data.student.phoneNumber}
+                                />
+                                <InfoRow
+                                    icon={<FaUserFriends />}
+                                    label="Parent Mobile"
+                                    value={data.student.parentPhoneNumber}
+                                />
+                                <InfoRow
+                                    icon={<FaCalendarAlt />}
+                                    label="Admission Year"
+                                    value={data.student.admissionBatch ? new Date(data.student.admissionBatch).getUTCFullYear() : '2026'}
+                                />
+                            </div>
                         </div>
-                        {data.history.length === 0 ? (
-                            <div className="p-10 text-center text-gray-400 text-sm font-bold">No activity recorded</div>
+
+                        {/* Current Room / Bed Allocation */}
+                        <div className="bg-white rounded-lg border border-gray-200 p-4 shadow-2xs">
+                            <h3 className="text-xs font-bold text-gray-800 uppercase tracking-wide mb-3 flex items-center gap-1.5">
+                                <FaBed className="text-indigo-600 text-xs" /> Current Bed Allocation
+                            </h3>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                <InfoRow
+                                    icon={<FaBuilding />}
+                                    label="Hostel"
+                                    value={data.current.hostelName || 'Boys Hostel'}
+                                />
+                                <InfoRow
+                                    icon={<FaDoorOpen />}
+                                    label="Floor"
+                                    value={`Floor ${data.current.floorNumber || '—'}`}
+                                />
+                                <InfoRow
+                                    icon={<FaBed />}
+                                    label="Room Number"
+                                    value={`Room ${data.current.roomNumber || '—'}`}
+                                />
+                                <InfoRow
+                                    icon={<FaBed />}
+                                    label="Bed Number"
+                                    value={`Bed ${data.current.bedNumber || '—'}`}
+                                />
+                            </div>
+                        </div>
+                    </div>
+
+                    {/* Activity History Panel */}
+                    <div className="bg-white rounded-lg border border-gray-200 overflow-hidden shadow-2xs">
+                        <div className="px-4 py-2.5 border-b border-gray-200 bg-gray-50/70 flex items-center justify-between">
+                            <h3 className="text-xs font-bold text-gray-800 uppercase tracking-wide flex items-center gap-1.5">
+                                <FaHistory className="text-blue-600" />
+                                Allocation &amp; Check-in History ({data.history?.length || 0})
+                            </h3>
+                            <span className="text-[11px] text-gray-500 font-medium">Logged changes &amp; movements</span>
+                        </div>
+                        {!data.history || data.history.length === 0 ? (
+                            <div className="p-8 text-center text-gray-400 text-xs">
+                                No activity recorded for this student.
+                            </div>
                         ) : (
-                            <div className="divide-y divide-gray-100">
+                            <div className="divide-y divide-gray-100 max-h-72 overflow-y-auto">
                                 {data.history.map((h) => (
-                                    <div key={h._id} className="p-4 flex items-center justify-between gap-4 hover:bg-blue-50/40">
-                                        <div className="flex items-center gap-3">
-                                            <span className={`w-9 h-9 rounded-xl flex items-center justify-center text-[10px] font-black ${ACTION_COLORS[h.action] || 'bg-gray-100 text-gray-600'}`}>{h.action}</span>
-                                            <div>
-                                                <div className="text-sm font-bold text-gray-800">
-                                                    {h.action} — Room {h.roomNumber} · Bed {h.bedNumber}
+                                    <div key={h._id} className="p-3 hover:bg-gray-50 transition-colors flex items-center justify-between text-xs gap-3">
+                                        <div className="flex items-center gap-2.5 min-w-0">
+                                            <span className={`px-2 py-0.5 rounded text-[10px] font-bold border shrink-0 ${ACTION_COLORS[h.action] || 'bg-gray-50 text-gray-700 border-gray-200'}`}>
+                                                {h.action}
+                                            </span>
+                                            <div className="min-w-0">
+                                                <div className="font-semibold text-gray-900 truncate">
+                                                    Room {h.roomNumber || '—'} · Bed {h.bedNumber || '—'}
                                                     {h.previousRoom ? ` (from ${h.previousRoom})` : ''}
                                                 </div>
-                                                <div className="text-[11px] text-gray-500">By {h.performedBy?.name || '—'} · {h.note || 'no note'}</div>
+                                                <div className="text-[11px] text-gray-500">
+                                                    By {h.performedBy?.name || 'Warden'} {h.note ? `• ${h.note}` : ''}
+                                                </div>
                                             </div>
                                         </div>
-                                        <div className="text-right">
-                                            <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${STATUS_BADGE[h.status] || 'bg-gray-100 text-gray-600'}`}>{h.status}</span>
-                                            <div className="text-[10px] text-gray-400 mt-1 flex items-center gap-1 justify-end"><FaCalendarAlt /> {new Date(h.createdAt).toLocaleString()}</div>
+                                        <div className="text-right shrink-0">
+                                            <div className="text-[11px] text-gray-600 font-medium">
+                                                {new Date(h.createdAt).toLocaleDateString()}
+                                            </div>
+                                            <div className="text-[10px] text-gray-400">
+                                                {new Date(h.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                                            </div>
                                         </div>
                                     </div>
                                 ))}
@@ -161,25 +229,45 @@ const StudentDetails = () => {
                         )}
                     </div>
 
-                    {/* Visitor history */}
-                    <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
-                        <div className="p-5 border-b border-gray-100 flex items-center gap-2">
-                            <FaUserSecret className="text-blue-500" />
-                            <h3 className="text-base font-black text-gray-900">Visitor History ({data.visitors.length})</h3>
+                    {/* Visitor History Panel */}
+                    <div className="bg-white rounded-lg border border-gray-200 overflow-hidden shadow-2xs">
+                        <div className="px-4 py-2.5 border-b border-gray-200 bg-gray-50/70 flex items-center justify-between">
+                            <h3 className="text-xs font-bold text-gray-800 uppercase tracking-wide flex items-center gap-1.5">
+                                <FaUserSecret className="text-blue-600" />
+                                Resident Visitor History ({data.visitors?.length || 0})
+                            </h3>
+                            <span className="text-[11px] text-gray-500 font-medium">Recorded guest check-ins</span>
                         </div>
-                        {data.visitors.length === 0 ? (
-                            <div className="p-10 text-center text-gray-400 text-sm font-bold">No visitor records</div>
+                        {!data.visitors || data.visitors.length === 0 ? (
+                            <div className="p-8 text-center text-gray-400 text-xs">
+                                No visitors logged for this resident.
+                            </div>
                         ) : (
-                            <div className="divide-y divide-gray-100">
+                            <div className="divide-y divide-gray-100 max-h-72 overflow-y-auto">
                                 {data.visitors.map((v) => (
-                                    <div key={v._id} className="p-4 flex items-center justify-between gap-4 hover:bg-blue-50/40">
+                                    <div key={v._id} className="p-3 hover:bg-gray-50 transition-colors flex items-center justify-between text-xs gap-3">
                                         <div>
-                                            <div className="text-sm font-bold text-gray-800">{v.visitorName}</div>
-                                            <div className="text-[11px] text-gray-500">Purpose: {v.purpose} · {v.relation || '—'}</div>
+                                            <div className="font-semibold text-gray-900 flex items-center gap-2">
+                                                <span>{v.visitorName}</span>
+                                                {v.relation && (
+                                                    <span className="text-[10px] font-medium bg-gray-100 text-gray-600 px-1.5 py-0.2 rounded border border-gray-200">
+                                                        {v.relation}
+                                                    </span>
+                                                )}
+                                            </div>
+                                            <div className="text-[11px] text-gray-500 mt-0.5">
+                                                Purpose: {v.purpose} {v.phone ? `• Ph: ${v.phone}` : ''}
+                                            </div>
                                         </div>
-                                        <div className="text-right text-[11px] text-gray-500">
-                                            <div>In: {new Date(v.checkInTime).toLocaleString()}</div>
-                                            {v.checkOutTime && <div>Out: {new Date(v.checkOutTime).toLocaleString()}</div>}
+                                        <div className="text-right shrink-0">
+                                            <div className="text-[11px] text-gray-700 font-medium">
+                                                In: {new Date(v.checkInTime).toLocaleDateString()} at {new Date(v.checkInTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                                            </div>
+                                            {v.checkOutTime && (
+                                                <div className="text-[10px] text-gray-400">
+                                                    Out: {new Date(v.checkOutTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                                                </div>
+                                            )}
                                         </div>
                                     </div>
                                 ))}

@@ -1,24 +1,47 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import axios from 'axios';
 import { toast } from 'react-toastify';
 import {
-    FaShieldAlt, FaPlus, FaSearch, FaExclamationTriangle,
-    FaCheckCircle, FaTimes, FaMapMarkerAlt, FaUsers,
-    FaSpinner, FaBroadcastTower
+    FaBroadcastTower, FaPlus, FaSearch, FaCheckCircle,
+    FaTimes, FaMapMarkerAlt, FaUsers, FaSpinner, FaEye, FaExclamationCircle
 } from 'react-icons/fa';
-
-const API_BASE = 'http://localhost:5001/api/security';
+import {
+    SECURITY_API,
+    ALERT_CATEGORIES,
+    SEVERITIES,
+    StatusPill,
+    SeverityPill,
+    formatDate,
+    SecurityPageHeader,
+    SummaryStrip,
+    inputCls,
+    selectCls,
+    labelCls,
+    btnAmber,
+    btnGhost,
+    btnActionEye,
+    modalBackdrop,
+    modalPanel,
+    EmptyState,
+    LoadingState,
+    ErrorState,
+    useAuthConfig
+} from './SecurityShared';
 
 const SecurityAlerts = () => {
     const [alerts, setAlerts] = useState([]);
     const [loading, setLoading] = useState(true);
+    const [error, setError] = useState(null);
+    const [search, setSearch] = useState('');
     const [statusFilter, setStatusFilter] = useState('Active');
     const [severityFilter, setSeverityFilter] = useState('ALL');
     const [showModal, setShowModal] = useState(false);
     const [selectedAlert, setSelectedAlert] = useState(null);
     const [showResolveModal, setShowResolveModal] = useState(false);
+    const [showDetailModal, setShowDetailModal] = useState(false);
     const [resolutionNotes, setResolutionNotes] = useState('');
     const [resolving, setResolving] = useState(false);
+    const [submitting, setSubmitting] = useState(false);
 
     const [form, setForm] = useState({
         title: '',
@@ -29,40 +52,71 @@ const SecurityAlerts = () => {
         targetAudience: 'All Campus'
     });
 
-    const token = localStorage.getItem('token');
-    const authConfig = { headers: { Authorization: `Bearer ${token}` } };
+    const authConfig = useAuthConfig();
 
     const fetchAlerts = useCallback(async () => {
         try {
             setLoading(true);
+            setError(null);
             const params = {};
             if (statusFilter !== 'ALL') params.status = statusFilter;
             if (severityFilter !== 'ALL') params.severity = severityFilter;
 
-            const res = await axios.get(`${API_BASE}/alerts`, { ...authConfig, params });
+            const res = await axios.get(`${SECURITY_API}/alerts`, { ...authConfig, params });
             setAlerts(res.data);
-        } catch (error) {
-            console.error('Failed to fetch security alerts:', error);
-            toast.error(error.response?.data?.message || 'Failed to load security alerts');
+        } catch (err) {
+            console.error('Failed to fetch security alerts:', err);
+            setError(err.response?.data?.message || 'Failed to load security alerts');
+            toast.error(err.response?.data?.message || 'Failed to load security alerts');
         } finally {
             setLoading(false);
         }
-    }, [statusFilter, severityFilter]);
+    }, [statusFilter, severityFilter, authConfig]);
 
     useEffect(() => {
         fetchAlerts();
     }, [fetchAlerts]);
 
+    // Filter alerts by search term
+    const filteredAlerts = useMemo(() => {
+        if (!search.trim()) return alerts;
+        const q = search.toLowerCase();
+        return alerts.filter(a =>
+            a.alertCode?.toLowerCase().includes(q) ||
+            a.title?.toLowerCase().includes(q) ||
+            a.message?.toLowerCase().includes(q) ||
+            a.affectedLocation?.toLowerCase().includes(q) ||
+            a.category?.toLowerCase().includes(q)
+        );
+    }, [alerts, search]);
+
+    // Operational summary calculations
+    const summaryItems = useMemo(() => {
+        const total = alerts.length;
+        const active = alerts.filter(a => a.status === 'Active').length;
+        const critical = alerts.filter(a => a.severity === 'Critical').length;
+        const high = alerts.filter(a => a.severity === 'High').length;
+        const resolved = alerts.filter(a => a.status === 'Resolved').length;
+        return [
+            { label: 'Active Alerts', value: active, color: 'text-amber-600' },
+            { label: 'Critical / Emergency', value: critical, color: 'text-rose-600' },
+            { label: 'High Priority', value: high, color: 'text-orange-600' },
+            { label: 'Resolved History', value: resolved, color: 'text-emerald-600' },
+            { label: 'Total Recorded', value: total, color: 'text-slate-800' }
+        ];
+    }, [alerts]);
+
     const handleCreateAlert = async (e) => {
         e.preventDefault();
-        if (!form.title || !form.message) {
+        if (!form.title.trim() || !form.message.trim()) {
             toast.error('Please provide alert title and message');
             return;
         }
 
         try {
-            await axios.post(`${API_BASE}/alerts`, form, authConfig);
-            toast.success(`Security alert "${form.title}" broadcasted to ${form.targetAudience}`);
+            setSubmitting(true);
+            await axios.post(`${SECURITY_API}/alerts`, form, authConfig);
+            toast.success(`Security alert "${form.title}" published`);
             setShowModal(false);
             setForm({
                 title: '',
@@ -73,178 +127,198 @@ const SecurityAlerts = () => {
                 targetAudience: 'All Campus'
             });
             fetchAlerts();
-        } catch (error) {
-            toast.error(error.response?.data?.message || 'Failed to publish security alert');
+        } catch (err) {
+            toast.error(err.response?.data?.message || 'Failed to publish security alert');
+        } finally {
+            setSubmitting(false);
         }
     };
 
     const handleResolve = async () => {
+        if (!resolutionNotes || resolutionNotes.trim().length < 3) {
+            toast.error('Please provide resolution or all-clear notes');
+            return;
+        }
+
         try {
             setResolving(true);
-            await axios.patch(`${API_BASE}/alerts/${selectedAlert._id}`, {
+            await axios.patch(`${SECURITY_API}/alerts/${selectedAlert._id}`, {
                 status: 'Resolved',
-                resolutionNotes
+                resolutionNotes: resolutionNotes.trim()
             }, authConfig);
             toast.success('Security alert marked as resolved');
             setShowResolveModal(false);
             setResolutionNotes('');
             fetchAlerts();
-        } catch (error) {
-            toast.error(error.response?.data?.message || 'Failed to resolve alert');
+        } catch (err) {
+            toast.error(err.response?.data?.message || 'Failed to resolve alert');
         } finally {
             setResolving(false);
         }
     };
 
-    const getSeverityBadge = (sev) => {
-        switch (sev) {
-            case 'Critical': return 'bg-red-600 text-white animate-pulse';
-            case 'High': return 'bg-orange-500 text-white';
-            case 'Medium': return 'bg-yellow-100 text-yellow-800 border border-yellow-300';
-            case 'Low': return 'bg-blue-100 text-blue-800 border border-blue-300';
-            case 'Informational': return 'bg-gray-100 text-gray-800 border border-gray-300';
-            default: return 'bg-gray-100 text-gray-800';
-        }
-    };
-
     return (
-        <div className="p-6 max-w-7xl mx-auto space-y-6">
-            {/* Header */}
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white p-6 rounded-2xl shadow-sm border border-gray-100">
-                <div>
-                    <h1 className="text-2xl font-bold text-gray-900 flex items-center gap-3">
-                        <span className="p-2.5 bg-amber-50 text-amber-600 rounded-xl">
-                            <FaBroadcastTower />
-                        </span>
-                        Security Alerts & Advisories
-                    </h1>
-                    <p className="text-gray-500 text-sm mt-1">
-                        Publish targeted security alerts, weather emergencies, gate advisories, and track active campus warnings.
-                    </p>
-                </div>
-                <button
-                    onClick={() => setShowModal(true)}
-                    className="inline-flex items-center gap-2 px-5 py-2.5 bg-amber-600 hover:bg-amber-700 text-white font-semibold rounded-xl shadow-sm transition-all hover:shadow"
-                >
-                    <FaPlus className="text-sm" />
-                    Issue Security Alert
-                </button>
-            </div>
+        <div className="p-4 sm:p-6 max-w-7xl mx-auto space-y-4">
+            {/* Standard ERP Page Header */}
+            <SecurityPageHeader
+                icon={FaBroadcastTower}
+                title="Security Alerts & Advisories"
+                subtitle="Publish targeted security alerts, emergency advisories, and campus warnings."
+                action={
+                    <button
+                        onClick={() => setShowModal(true)}
+                        className={btnAmber}
+                    >
+                        <FaPlus className="text-xs" />
+                        Issue Security Alert
+                    </button>
+                }
+            />
 
-            {/* Filters */}
-            <div className="bg-white p-5 rounded-2xl shadow-sm border border-gray-100 grid grid-cols-1 md:grid-cols-2 gap-4 text-sm">
+            {/* Operational Metrics Ribbon */}
+            <SummaryStrip items={summaryItems} />
+
+            {/* Filter Toolbar */}
+            <div className="bg-white p-3 sm:p-4 rounded-xl shadow-2xs border border-slate-200/90 grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
+                <div className="relative">
+                    <FaSearch className="absolute left-3 top-2.5 text-slate-400" />
+                    <input
+                        type="text"
+                        placeholder="Search alert code, headline, area..."
+                        value={search}
+                        onChange={(e) => setSearch(e.target.value)}
+                        className={`${inputCls} pl-8.5`}
+                    />
+                </div>
                 <div>
                     <select
                         value={statusFilter}
                         onChange={(e) => setStatusFilter(e.target.value)}
-                        className="w-full px-3.5 py-2 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-amber-500 font-semibold"
+                        className={selectCls}
                     >
                         <option value="Active">Active Alerts Only</option>
                         <option value="Resolved">Resolved Alert History</option>
                         <option value="ALL">All Alerts</option>
                     </select>
                 </div>
-                <div>
+                <div className="flex items-center gap-2">
                     <select
                         value={severityFilter}
                         onChange={(e) => setSeverityFilter(e.target.value)}
-                        className="w-full px-3.5 py-2 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-amber-500"
+                        className={`${selectCls} flex-1`}
                     >
                         <option value="ALL">All Severities</option>
-                        <option value="Critical">Critical</option>
-                        <option value="High">High</option>
-                        <option value="Medium">Medium</option>
-                        <option value="Low">Low</option>
-                        <option value="Informational">Informational</option>
+                        {SEVERITIES.map(s => (
+                            <option key={s} value={s}>{s}</option>
+                        ))}
                     </select>
+                    {(search || statusFilter !== 'Active' || severityFilter !== 'ALL') && (
+                        <button
+                            onClick={() => {
+                                setSearch('');
+                                setStatusFilter('Active');
+                                setSeverityFilter('ALL');
+                            }}
+                            className={`${btnGhost} shrink-0`}
+                            title="Reset filters"
+                        >
+                            Reset
+                        </button>
+                    )}
                 </div>
             </div>
 
-            {/* Alert Cards */}
-            <div className="space-y-4">
+            {/* Alert List */}
+            <div className="space-y-3">
                 {loading ? (
-                    <div className="p-12 text-center text-gray-500 bg-white rounded-2xl shadow-sm flex flex-col items-center gap-3">
-                        <FaSpinner className="animate-spin text-2xl text-amber-600" />
-                        <span>Loading security alerts...</span>
-                    </div>
-                ) : alerts.length === 0 ? (
-                    <div className="p-12 text-center text-gray-500 bg-white rounded-2xl shadow-sm border border-gray-100">
-                        <FaShieldAlt className="text-4xl text-gray-300 mx-auto mb-3" />
-                        <p className="font-medium text-gray-700">No active security alerts</p>
-                        <p className="text-sm text-gray-400 mt-1">The campus is currently reporting normal security operational status.</p>
-                    </div>
+                    <LoadingState message="Loading security alerts…" />
+                ) : error ? (
+                    <ErrorState message={error} onRetry={fetchAlerts} />
+                ) : filteredAlerts.length === 0 ? (
+                    <EmptyState
+                        icon={FaBroadcastTower}
+                        title="No security alerts found"
+                        sub="There are currently no active alerts matching your selection. Campus conditions are reporting normal."
+                    />
                 ) : (
-                    alerts.map((al) => (
+                    filteredAlerts.map((al) => (
                         <div
                             key={al._id}
-                            className={`bg-white p-6 rounded-2xl shadow-sm border transition-all ${
-                                al.status === 'Active' && (al.severity === 'Critical' || al.severity === 'High')
-                                    ? 'border-red-300 ring-1 ring-red-100'
-                                    : 'border-gray-100'
+                            className={`bg-white p-4 rounded-xl shadow-2xs border transition-all text-xs ${
+                                al.status === 'Active' && al.severity === 'Critical'
+                                    ? 'border-rose-300 ring-1 ring-rose-100 bg-rose-50/20'
+                                    : al.status === 'Active' && al.severity === 'High'
+                                    ? 'border-amber-300 ring-1 ring-amber-100 bg-amber-50/15'
+                                    : 'border-slate-200/90'
                             }`}
                         >
-                            <div className="flex flex-col md:flex-row md:items-start justify-between gap-4">
-                                <div className="space-y-2 flex-1">
+                            <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
+                                <div className="space-y-1.5 flex-1 min-w-0">
                                     <div className="flex flex-wrap items-center gap-2">
-                                        <span className="font-mono font-bold text-xs text-amber-700 bg-amber-50 px-2 py-0.5 rounded border border-amber-200">
+                                        <span className="font-mono font-bold text-[11px] text-amber-800 bg-amber-50 px-2 py-0.5 rounded border border-amber-200">
                                             {al.alertCode}
                                         </span>
-                                        <span className={`px-2.5 py-0.5 rounded-full text-xs font-bold ${getSeverityBadge(al.severity)}`}>
-                                            {al.severity}
-                                        </span>
-                                        <span className="bg-gray-100 text-gray-700 px-2.5 py-0.5 rounded-full text-xs font-medium">
+                                        <SeverityPill severity={al.severity} />
+                                        <span className="bg-slate-100 text-slate-700 px-2 py-0.5 rounded-full text-[11px] font-medium">
                                             {al.category}
                                         </span>
-                                        <span className={`px-2.5 py-0.5 rounded-full text-xs font-semibold ${
-                                            al.status === 'Active' ? 'bg-emerald-100 text-emerald-800' : 'bg-gray-100 text-gray-600'
-                                        }`}>
-                                            {al.status}
-                                        </span>
+                                        <StatusPill status={al.status} />
                                     </div>
 
-                                    <h3 className="text-lg font-bold text-gray-900">{al.title}</h3>
-                                    <p className="text-gray-700 text-sm leading-relaxed">{al.message}</p>
+                                    <h3 className="text-sm font-bold text-slate-900 leading-snug">{al.title}</h3>
+                                    <p className="text-slate-700 leading-relaxed">{al.message}</p>
 
-                                    <div className="flex flex-wrap items-center gap-4 text-xs text-gray-500 pt-2">
+                                    <div className="flex flex-wrap items-center gap-3.5 text-[11px] text-slate-500 pt-1.5 border-t border-slate-100">
                                         <span className="flex items-center gap-1">
-                                            <FaMapMarkerAlt className="text-red-400" />
-                                            <strong>Area:</strong> {al.affectedLocation}
+                                            <FaMapMarkerAlt className="text-rose-400" />
+                                            <strong className="text-slate-700">Area:</strong> {al.affectedLocation}
                                         </span>
                                         <span className="flex items-center gap-1">
-                                            <FaUsers className="text-blue-400" />
-                                            <strong>Audience:</strong> {al.targetAudience}
+                                            <FaUsers className="text-blue-500" />
+                                            <strong className="text-slate-700">Audience:</strong> {al.targetAudience}
                                         </span>
                                         <span>
-                                            <strong>Issued:</strong> {new Date(al.createdAt).toLocaleDateString()} at {new Date(al.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                                            <strong className="text-slate-700">Issued:</strong> {formatDate(al.createdAt)} at {new Date(al.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                                         </span>
-                                        {al.createdBy && (
-                                            <span>
-                                                <strong>Officer:</strong> {al.createdBy.name}
-                                            </span>
-                                        )}
+                                        <span>
+                                            <strong className="text-slate-700">Officer:</strong> {al.createdBy?.name || 'Security Officer'}
+                                        </span>
                                     </div>
 
                                     {al.resolutionNotes && (
-                                        <div className="bg-emerald-50 text-emerald-900 p-3 rounded-xl text-xs border border-emerald-200 mt-2">
-                                            <strong>Resolution Note:</strong> {al.resolutionNotes}
+                                        <div className="bg-emerald-50 text-emerald-900 p-2.5 rounded-lg text-[11px] border border-emerald-200 mt-2">
+                                            <strong>Resolution / All Clear:</strong> {al.resolutionNotes}
                                         </div>
                                     )}
                                 </div>
 
-                                {al.status === 'Active' && (
-                                    <div className="flex-shrink-0">
+                                <div className="flex items-center gap-1.5 self-end sm:self-start shrink-0">
+                                    <button
+                                        onClick={() => {
+                                            setSelectedAlert(al);
+                                            setShowDetailModal(true);
+                                        }}
+                                        className={btnActionEye}
+                                        title="View Full Advisory"
+                                        aria-label="View Full Advisory"
+                                    >
+                                        <FaEye className="text-xs" />
+                                    </button>
+                                    {al.status === 'Active' && (
                                         <button
                                             onClick={() => {
                                                 setSelectedAlert(al);
+                                                setResolutionNotes('');
                                                 setShowResolveModal(true);
                                             }}
-                                            className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white font-semibold rounded-xl text-xs shadow-sm flex items-center gap-1.5"
+                                            className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg transition-colors shadow-2xs"
+                                            title="Mark Alert as Resolved"
                                         >
-                                            <FaCheckCircle />
-                                            Resolve Alert
+                                            <FaCheckCircle className="text-[10px]" />
+                                            Resolve
                                         </button>
-                                    </div>
-                                )}
+                                    )}
+                                </div>
                             </div>
                         </div>
                     ))
@@ -253,114 +327,109 @@ const SecurityAlerts = () => {
 
             {/* Create Alert Modal */}
             {showModal && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
-                    <div className="bg-white w-full max-w-xl rounded-2xl shadow-xl overflow-hidden animate-in fade-in zoom-in-95 duration-150 max-h-[90vh] flex flex-col">
-                        <div className="p-6 border-b border-gray-100 flex items-center justify-between bg-amber-50/50">
-                            <h2 className="text-lg font-bold text-gray-900 flex items-center gap-2">
+                <div className={modalBackdrop}>
+                    <div className={modalPanel}>
+                        <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between bg-slate-50/75">
+                            <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
                                 <FaBroadcastTower className="text-amber-600" />
                                 Issue Security Alert / Advisory
                             </h2>
                             <button
                                 onClick={() => setShowModal(false)}
-                                className="p-2 text-gray-400 hover:text-gray-600 rounded-lg"
+                                className="p-1 text-slate-400 hover:text-slate-600 rounded"
                             >
-                                <FaTimes />
+                                <FaTimes className="text-xs" />
                             </button>
                         </div>
-                        <form onSubmit={handleCreateAlert} className="p-6 space-y-4 overflow-y-auto flex-1 text-sm">
+                        <form onSubmit={handleCreateAlert} className="p-5 space-y-3.5 overflow-y-auto flex-1 text-xs">
                             <div>
-                                <label className="block font-semibold text-gray-700 mb-1">Alert Headline *</label>
+                                <label className={labelCls}>Alert Headline *</label>
                                 <input
                                     type="text"
                                     required
-                                    placeholder="e.g. Main Gate Closure for Maintenance Work"
+                                    placeholder="e.g. Gate 3 Temporary Closure for Pipeline Repairs"
                                     value={form.title}
                                     onChange={(e) => setForm({ ...form, title: e.target.value })}
-                                    className="w-full px-3.5 py-2 border border-gray-300 rounded-xl focus:ring-2 focus:ring-amber-500 focus:outline-none"
+                                    className={inputCls}
                                 />
                             </div>
-                            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                                 <div>
-                                    <label className="block font-semibold text-gray-700 mb-1">Severity Level *</label>
+                                    <label className={labelCls}>Severity Level *</label>
                                     <select
                                         value={form.severity}
                                         onChange={(e) => setForm({ ...form, severity: e.target.value })}
-                                        className="w-full px-3.5 py-2 border border-gray-300 rounded-xl focus:ring-2 focus:ring-amber-500 focus:outline-none font-bold"
+                                        className={selectCls}
                                     >
-                                        <option value="Informational">Informational</option>
-                                        <option value="Low">Low</option>
-                                        <option value="Medium">Medium</option>
-                                        <option value="High">High</option>
-                                        <option value="Critical">Critical (Emergency)</option>
+                                        {SEVERITIES.map(s => (
+                                            <option key={s} value={s}>{s}</option>
+                                        ))}
                                     </select>
                                 </div>
                                 <div>
-                                    <label className="block font-semibold text-gray-700 mb-1">Category *</label>
+                                    <label className={labelCls}>Category *</label>
                                     <select
                                         value={form.category}
                                         onChange={(e) => setForm({ ...form, category: e.target.value })}
-                                        className="w-full px-3.5 py-2 border border-gray-300 rounded-xl focus:ring-2 focus:ring-amber-500 focus:outline-none"
+                                        className={selectCls}
                                     >
-                                        <option value="General Security">General Security</option>
-                                        <option value="Emergency Lockdown">Emergency Lockdown</option>
-                                        <option value="Weather Warning">Weather Warning</option>
-                                        <option value="Traffic & Gate Closure">Traffic & Gate Closure</option>
-                                        <option value="Safety Advisory">Safety Advisory</option>
-                                        <option value="Hostel Alert">Hostel Alert</option>
-                                        <option value="Evacuation Notice">Evacuation Notice</option>
-                                        <option value="Other">Other</option>
+                                        {ALERT_CATEGORIES.map(c => (
+                                            <option key={c} value={c}>{c}</option>
+                                        ))}
                                     </select>
                                 </div>
                                 <div>
-                                    <label className="block font-semibold text-gray-700 mb-1">Affected Location *</label>
+                                    <label className={labelCls}>Affected Campus Location *</label>
                                     <input
                                         type="text"
                                         required
-                                        placeholder="e.g. Entire Campus, Main Gate, Sardar Bhawan"
+                                        placeholder="e.g. Gate 3, North Perimeter, All Campus"
                                         value={form.affectedLocation}
                                         onChange={(e) => setForm({ ...form, affectedLocation: e.target.value })}
-                                        className="w-full px-3.5 py-2 border border-gray-300 rounded-xl focus:ring-2 focus:ring-amber-500 focus:outline-none"
+                                        className={inputCls}
                                     />
                                 </div>
                                 <div>
-                                    <label className="block font-semibold text-gray-700 mb-1">Target Audience *</label>
+                                    <label className={labelCls}>Target Audience *</label>
                                     <select
                                         value={form.targetAudience}
                                         onChange={(e) => setForm({ ...form, targetAudience: e.target.value })}
-                                        className="w-full px-3.5 py-2 border border-gray-300 rounded-xl focus:ring-2 focus:ring-amber-500 focus:outline-none font-semibold text-blue-700"
+                                        className={selectCls}
                                     >
-                                        <option value="All Campus">All Campus (Broadcast)</option>
-                                        <option value="Security Team">Security Team Only</option>
-                                        <option value="Hostel Residents">Hostel Residents</option>
+                                        <option value="Security Team">Security Team Only (Internal Advisory)</option>
                                         <option value="Staff Only">Staff Only</option>
                                         <option value="Students Only">Students Only</option>
+                                        <option value="Hostel Residents">Hostel Residents</option>
+                                        <option value="All Campus">All Campus (Broadcast)</option>
                                     </select>
                                 </div>
                             </div>
                             <div>
-                                <label className="block font-semibold text-gray-700 mb-1">Alert Message Details *</label>
+                                <label className={labelCls}>Alert Message Details *</label>
                                 <textarea
                                     required
                                     rows={4}
-                                    placeholder="Provide clear instructions, affected timeframes, detours or safety measures..."
+                                    placeholder="Provide clear operational instructions, safety guidelines, detours, or expected resolution time..."
                                     value={form.message}
                                     onChange={(e) => setForm({ ...form, message: e.target.value })}
-                                    className="w-full px-3.5 py-2 border border-gray-300 rounded-xl focus:ring-2 focus:ring-amber-500 focus:outline-none"
+                                    className={inputCls}
                                 />
                             </div>
-                            <div className="pt-4 flex justify-end gap-3 border-t border-gray-100">
+                            <div className="pt-3 flex justify-end gap-2.5 border-t border-slate-200">
                                 <button
                                     type="button"
                                     onClick={() => setShowModal(false)}
-                                    className="px-5 py-2.5 bg-gray-100 hover:bg-gray-200 text-gray-700 font-semibold rounded-xl"
+                                    className={btnGhost}
                                 >
                                     Cancel
                                 </button>
                                 <button
                                     type="submit"
-                                    className="px-5 py-2.5 bg-amber-600 hover:bg-amber-700 text-white font-semibold rounded-xl shadow-sm"
+                                    disabled={submitting}
+                                    className={btnAmber}
                                 >
-                                    Broadcast Alert
+                                    {submitting && <FaSpinner className="animate-spin text-xs" />}
+                                    Publish Alert
                                 </button>
                             </div>
                         </form>
@@ -370,25 +439,30 @@ const SecurityAlerts = () => {
 
             {/* Resolve Modal */}
             {showResolveModal && selectedAlert && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
-                    <div className="bg-white w-full max-w-md rounded-2xl shadow-xl p-6 space-y-4">
-                        <h3 className="text-lg font-bold text-gray-900">Resolve Alert: {selectedAlert.alertCode}</h3>
-                        <p className="text-sm text-gray-600">{selectedAlert.title}</p>
+                <div className={modalBackdrop}>
+                    <div className="bg-white rounded-xl border border-slate-200/90 shadow-xl w-full max-w-md p-5 space-y-3.5 text-xs">
+                        <div className="flex items-center justify-between border-b border-slate-200 pb-2.5">
+                            <h3 className="font-bold text-slate-900 text-sm">Resolve Alert: {selectedAlert.alertCode}</h3>
+                            <button onClick={() => setShowResolveModal(false)} className="text-slate-400 hover:text-slate-600">
+                                <FaTimes className="text-xs" />
+                            </button>
+                        </div>
+                        <p className="text-slate-600 font-medium">{selectedAlert.title}</p>
                         <div>
-                            <label className="block text-xs font-semibold text-gray-700 mb-1">Resolution / All Clear Notes</label>
+                            <label className={labelCls}>Resolution / All Clear Notes *</label>
                             <textarea
                                 rows={3}
-                                placeholder="e.g. Threat cleared, Main gate reopened for normal traffic..."
+                                placeholder="e.g. Repairs complete, normal traffic restored at Gate 3..."
                                 value={resolutionNotes}
                                 onChange={(e) => setResolutionNotes(e.target.value)}
-                                className="w-full px-3.5 py-2 border border-gray-300 rounded-xl text-sm focus:ring-2 focus:ring-emerald-500 focus:outline-none"
+                                className={inputCls}
                             />
                         </div>
-                        <div className="flex justify-end gap-3 pt-2">
+                        <div className="flex justify-end gap-2 pt-2 border-t border-slate-200">
                             <button
                                 type="button"
                                 onClick={() => setShowResolveModal(false)}
-                                className="px-4 py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-xl text-sm font-semibold"
+                                className={btnGhost}
                             >
                                 Cancel
                             </button>
@@ -396,10 +470,79 @@ const SecurityAlerts = () => {
                                 type="button"
                                 disabled={resolving}
                                 onClick={handleResolve}
-                                className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-sm font-semibold shadow-sm flex items-center gap-2"
+                                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-lg text-xs transition-colors shadow-2xs disabled:opacity-50"
                             >
-                                {resolving && <FaSpinner className="animate-spin" />}
+                                {resolving && <FaSpinner className="animate-spin text-xs" />}
                                 Confirm Resolved
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {/* Alert Details Modal */}
+            {showDetailModal && selectedAlert && (
+                <div className={modalBackdrop}>
+                    <div className={modalPanel}>
+                        <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between bg-slate-50/75">
+                            <div>
+                                <div className="text-[10px] font-mono font-bold text-amber-800">{selectedAlert.alertCode}</div>
+                                <h2 className="text-sm font-bold text-slate-900">{selectedAlert.title}</h2>
+                            </div>
+                            <button
+                                onClick={() => setShowDetailModal(false)}
+                                className="p-1 text-slate-400 hover:text-slate-600 rounded"
+                            >
+                                <FaTimes className="text-xs" />
+                            </button>
+                        </div>
+                        <div className="p-5 space-y-3.5 overflow-y-auto flex-1 text-xs text-slate-700">
+                            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 bg-slate-50 p-3 rounded-lg border border-slate-200/80">
+                                <div>
+                                    <span className="text-slate-400 text-[10px] uppercase font-bold block">Severity</span>
+                                    <SeverityPill severity={selectedAlert.severity} />
+                                </div>
+                                <div>
+                                    <span className="text-slate-400 text-[10px] uppercase font-bold block">Category</span>
+                                    <span className="font-semibold text-slate-800">{selectedAlert.category}</span>
+                                </div>
+                                <div>
+                                    <span className="text-slate-400 text-[10px] uppercase font-bold block">Status</span>
+                                    <StatusPill status={selectedAlert.status} />
+                                </div>
+                                <div>
+                                    <span className="text-slate-400 text-[10px] uppercase font-bold block">Affected Area</span>
+                                    <span className="font-medium text-slate-800">{selectedAlert.affectedLocation}</span>
+                                </div>
+                                <div>
+                                    <span className="text-slate-400 text-[10px] uppercase font-bold block">Target Audience</span>
+                                    <span className="font-medium text-slate-800">{selectedAlert.targetAudience}</span>
+                                </div>
+                                <div>
+                                    <span className="text-slate-400 text-[10px] uppercase font-bold block">Issued By</span>
+                                    <span className="font-semibold text-slate-800">{selectedAlert.createdBy?.name || 'Security Officer'}</span>
+                                </div>
+                            </div>
+
+                            <div>
+                                <h4 className="font-bold text-slate-800 text-[11px] uppercase tracking-wide mb-1">Message Details:</h4>
+                                <p className="bg-slate-50 p-3 rounded-lg border border-slate-200/70 text-slate-800 leading-relaxed whitespace-pre-wrap">{selectedAlert.message}</p>
+                            </div>
+
+                            {selectedAlert.resolutionNotes && (
+                                <div>
+                                    <h4 className="font-bold text-emerald-800 text-[11px] uppercase tracking-wide mb-1">Resolution Notes:</h4>
+                                    <p className="bg-emerald-50 text-emerald-900 p-2.5 rounded-lg border border-emerald-200">{selectedAlert.resolutionNotes}</p>
+                                </div>
+                            )}
+                        </div>
+                        <div className="px-5 py-3 border-t border-slate-200 flex justify-end bg-slate-50/75">
+                            <button
+                                type="button"
+                                onClick={() => setShowDetailModal(false)}
+                                className={btnGhost}
+                            >
+                                Close
                             </button>
                         </div>
                     </div>

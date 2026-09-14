@@ -1,23 +1,42 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import axios from 'axios';
 import { toast } from 'react-toastify';
 import {
-    FaBoxOpen, FaPlus, FaSearch, FaFilter, FaCheckCircle,
-    FaHandshake, FaTimes, FaMapMarkerAlt, FaCalendarAlt,
-    FaUser, FaSpinner
+    FaBoxOpen, FaPlus, FaSearch, FaHandshake,
+    FaTimes, FaEye, FaSpinner, FaMapMarkerAlt
 } from 'react-icons/fa';
-
-const API_BASE = 'http://localhost:5001/api/security';
+import {
+    SECURITY_API,
+    LOST_FOUND_CATEGORIES,
+    StatusPill,
+    formatDate,
+    SecurityPageHeader,
+    SummaryStrip,
+    inputCls,
+    selectCls,
+    labelCls,
+    btnPrimary,
+    btnGhost,
+    btnActionEye,
+    modalBackdrop,
+    modalPanel,
+    EmptyState,
+    LoadingState,
+    ErrorState,
+    useAuthConfig
+} from './SecurityShared';
 
 const LostFound = () => {
     const [items, setItems] = useState([]);
     const [loading, setLoading] = useState(true);
+    const [error, setError] = useState(null);
     const [search, setSearch] = useState('');
     const [statusFilter, setStatusFilter] = useState('ALL');
     const [categoryFilter, setCategoryFilter] = useState('ALL');
     const [showModal, setShowModal] = useState(false);
     const [selectedItem, setSelectedItem] = useState(null);
     const [showHandoverModal, setShowHandoverModal] = useState(false);
+    const [showDetailModal, setShowDetailModal] = useState(false);
     const [handoverData, setHandoverData] = useState({
         claimantName: '',
         claimantContact: '',
@@ -25,6 +44,7 @@ const LostFound = () => {
         handoverRemarks: ''
     });
     const [processingHandover, setProcessingHandover] = useState(false);
+    const [submitting, setSubmitting] = useState(false);
 
     const [form, setForm] = useState({
         itemName: '',
@@ -38,41 +58,57 @@ const LostFound = () => {
         status: 'Held in Security Office'
     });
 
-    const token = localStorage.getItem('token');
-    const authConfig = { headers: { Authorization: `Bearer ${token}` } };
+    const authConfig = useAuthConfig();
 
     const fetchItems = useCallback(async () => {
         try {
             setLoading(true);
+            setError(null);
             const params = {};
             if (statusFilter !== 'ALL') params.status = statusFilter;
             if (categoryFilter !== 'ALL') params.category = categoryFilter;
             if (search) params.search = search;
 
-            const res = await axios.get(`${API_BASE}/lost-found`, { ...authConfig, params });
+            const res = await axios.get(`${SECURITY_API}/lost-found`, { ...authConfig, params });
             setItems(res.data);
-        } catch (error) {
-            console.error('Failed to fetch lost & found items:', error);
-            toast.error(error.response?.data?.message || 'Failed to load lost & found items');
+        } catch (err) {
+            console.error('Failed to fetch lost & found items:', err);
+            setError(err.response?.data?.message || 'Failed to load lost & found catalog');
+            toast.error(err.response?.data?.message || 'Failed to load lost & found catalog');
         } finally {
             setLoading(false);
         }
-    }, [statusFilter, categoryFilter, search]);
+    }, [statusFilter, categoryFilter, search, authConfig]);
 
     useEffect(() => {
         fetchItems();
     }, [fetchItems]);
 
+    // Operational summary calculations
+    const summaryItems = useMemo(() => {
+        const total = items.length;
+        const inCustody = items.filter(i => i.status === 'Held in Security Office').length;
+        const claimPending = items.filter(i => i.status === 'Claim Pending').length;
+        const handedOver = items.filter(i => ['Claimed', 'Returned'].includes(i.status)).length;
+        return [
+            { label: 'Total Articles', value: total, color: 'text-slate-800' },
+            { label: 'In Security Custody', value: inCustody, color: 'text-amber-600' },
+            { label: 'Claims Pending', value: claimPending, color: 'text-purple-600' },
+            { label: 'Claimed & Handed Over', value: handedOver, color: 'text-emerald-600' }
+        ];
+    }, [items]);
+
     const handleCreateItem = async (e) => {
         e.preventDefault();
-        if (!form.itemName || !form.foundLocation || !form.description) {
-            toast.error('Please fill in item name, found location, and description');
+        if (!form.itemName.trim() || !form.foundLocation.trim() || !form.description.trim()) {
+            toast.error('Please fill in item name, location, and description');
             return;
         }
 
         try {
-            await axios.post(`${API_BASE}/lost-found`, form, authConfig);
-            toast.success(`Lost & found item "${form.itemName}" registered in custody`);
+            setSubmitting(true);
+            await axios.post(`${SECURITY_API}/lost-found`, form, authConfig);
+            toast.success(`Recovered article "${form.itemName}" logged into security custody`);
             setShowModal(false);
             setForm({
                 itemName: '',
@@ -86,28 +122,36 @@ const LostFound = () => {
                 status: 'Held in Security Office'
             });
             fetchItems();
-        } catch (error) {
-            toast.error(error.response?.data?.message || 'Failed to register item');
+        } catch (err) {
+            toast.error(err.response?.data?.message || 'Failed to register item');
+        } finally {
+            setSubmitting(false);
         }
     };
 
     const handleHandover = async (e) => {
         e.preventDefault();
-        if (!handoverData.claimantName || !handoverData.claimantContact) {
+        if (!handoverData.claimantName.trim() || !handoverData.claimantContact.trim()) {
             toast.error('Please specify claimant name and contact');
+            return;
+        }
+
+        const cleanPhone = handoverData.claimantContact.replace(/\D/g, '');
+        if (cleanPhone.length < 10) {
+            toast.error('Please provide a valid 10-digit contact number for claimant');
             return;
         }
 
         try {
             setProcessingHandover(true);
-            await axios.patch(`${API_BASE}/lost-found/${selectedItem._id}`, {
+            await axios.patch(`${SECURITY_API}/lost-found/${selectedItem._id}`, {
                 status: 'Claimed',
-                claimantName: handoverData.claimantName,
-                claimantContact: handoverData.claimantContact,
-                claimantIdProof: handoverData.claimantIdProof,
-                handoverRemarks: handoverData.handoverRemarks
+                claimantName: handoverData.claimantName.trim(),
+                claimantContact: handoverData.claimantContact.trim(),
+                claimantIdProof: handoverData.claimantIdProof.trim(),
+                handoverRemarks: handoverData.handoverRemarks.trim()
             }, authConfig);
-            toast.success(`Item handed over to ${handoverData.claimantName}`);
+            toast.success(`Article successfully handed over to ${handoverData.claimantName}`);
             setShowHandoverModal(false);
             setHandoverData({
                 claimantName: '',
@@ -116,84 +160,69 @@ const LostFound = () => {
                 handoverRemarks: ''
             });
             fetchItems();
-        } catch (error) {
-            toast.error(error.response?.data?.message || 'Failed to process handover');
+        } catch (err) {
+            toast.error(err.response?.data?.message || 'Failed to process handover');
         } finally {
             setProcessingHandover(false);
         }
     };
 
-    const getStatusBadge = (status) => {
-        switch (status) {
-            case 'Held in Security Office': return 'bg-amber-100 text-amber-800 border-amber-300';
-            case 'Found': return 'bg-blue-100 text-blue-800 border-blue-300';
-            case 'Claim Pending': return 'bg-purple-100 text-purple-800 border-purple-300';
-            case 'Claimed': return 'bg-emerald-100 text-emerald-800 border-emerald-300';
-            case 'Returned': return 'bg-teal-100 text-teal-800 border-teal-300';
-            case 'Archived': return 'bg-gray-100 text-gray-800 border-gray-300';
-            default: return 'bg-gray-100 text-gray-800';
-        }
+    const handleResetFilters = () => {
+        setSearch('');
+        setStatusFilter('ALL');
+        setCategoryFilter('ALL');
     };
 
     return (
-        <div className="p-6 max-w-7xl mx-auto space-y-6">
-            {/* Header */}
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white p-6 rounded-2xl shadow-sm border border-gray-100">
-                <div>
-                    <h1 className="text-2xl font-bold text-gray-900 flex items-center gap-3">
-                        <span className="p-2.5 bg-teal-50 text-teal-600 rounded-xl">
-                            <FaBoxOpen />
-                        </span>
-                        Lost & Found Custody Portal
-                    </h1>
-                    <p className="text-gray-500 text-sm mt-1">
-                        Catalog recovered articles, verify claims with ID verification, and record custody handovers.
-                    </p>
-                </div>
-                <button
-                    onClick={() => setShowModal(true)}
-                    className="inline-flex items-center gap-2 px-5 py-2.5 bg-teal-600 hover:bg-teal-700 text-white font-semibold rounded-xl shadow-sm transition-all hover:shadow"
-                >
-                    <FaPlus className="text-sm" />
-                    Register Found Item
-                </button>
-            </div>
+        <div className="p-4 sm:p-6 max-w-7xl mx-auto space-y-4">
+            {/* Standard ERP Page Header */}
+            <SecurityPageHeader
+                icon={FaBoxOpen}
+                title="Lost & Found Custody Portal"
+                subtitle="Catalog recovered articles, verify claims with ID verification, and record custody handovers."
+                action={
+                    <button
+                        onClick={() => setShowModal(true)}
+                        className={btnPrimary}
+                    >
+                        <FaPlus className="text-xs" />
+                        Register Recovered Item
+                    </button>
+                }
+            />
 
-            {/* Filters */}
-            <div className="bg-white p-5 rounded-2xl shadow-sm border border-gray-100 grid grid-cols-1 md:grid-cols-3 gap-4 text-sm">
+            {/* Operational Metrics Ribbon */}
+            <SummaryStrip items={summaryItems} />
+
+            {/* Filter Toolbar */}
+            <div className="bg-white p-3 sm:p-4 rounded-xl shadow-2xs border border-slate-200/90 grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
                 <div className="relative">
-                    <FaSearch className="absolute left-3.5 top-3.5 text-gray-400 text-xs" />
+                    <FaSearch className="absolute left-3 top-2.5 text-slate-400" />
                     <input
                         type="text"
                         placeholder="Search item, location, claimant..."
                         value={search}
                         onChange={(e) => setSearch(e.target.value)}
-                        className="w-full pl-9 pr-3 py-2 bg-gray-50 border border-gray-200 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-teal-500"
+                        className={`${inputCls} pl-8.5`}
                     />
                 </div>
                 <div>
                     <select
                         value={categoryFilter}
                         onChange={(e) => setCategoryFilter(e.target.value)}
-                        className="w-full px-3.5 py-2 bg-gray-50 border border-gray-200 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-teal-500"
+                        className={selectCls}
                     >
                         <option value="ALL">All Categories</option>
-                        <option value="Electronics & Gadgets">Electronics & Gadgets</option>
-                        <option value="Identity Cards & Wallets">Identity Cards & Wallets</option>
-                        <option value="Keys & Locks">Keys & Locks</option>
-                        <option value="Books & Stationery">Books & Stationery</option>
-                        <option value="Clothing & Accessories">Clothing & Accessories</option>
-                        <option value="Bags & Backpacks">Bags & Backpacks</option>
-                        <option value="Watches & Jewelry">Watches & Jewelry</option>
-                        <option value="Documents & Certificates">Documents & Certificates</option>
-                        <option value="Other">Other</option>
+                        {LOST_FOUND_CATEGORIES.map(c => (
+                            <option key={c} value={c}>{c}</option>
+                        ))}
                     </select>
                 </div>
-                <div>
+                <div className="flex items-center gap-2">
                     <select
                         value={statusFilter}
                         onChange={(e) => setStatusFilter(e.target.value)}
-                        className="w-full px-3.5 py-2 bg-gray-50 border border-gray-200 rounded-xl text-xs focus:outline-none focus:ring-2 focus:ring-teal-500 font-semibold"
+                        className={`${selectCls} flex-1`}
                     >
                         <option value="ALL">All Statuses</option>
                         <option value="Held in Security Office">Held in Custody</option>
@@ -201,211 +230,242 @@ const LostFound = () => {
                         <option value="Claim Pending">Claim Pending</option>
                         <option value="Claimed">Claimed / Handed Over</option>
                     </select>
+                    {(search || statusFilter !== 'ALL' || categoryFilter !== 'ALL') && (
+                        <button
+                            onClick={handleResetFilters}
+                            className={`${btnGhost} shrink-0`}
+                            title="Reset filters"
+                        >
+                            Reset
+                        </button>
+                    )}
                 </div>
             </div>
 
-            {/* Items Grid */}
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+            {/* Dense Professional ERP Table */}
+            <div className="bg-white rounded-xl shadow-2xs border border-slate-200/90 overflow-hidden">
                 {loading ? (
-                    <div className="col-span-full p-12 text-center text-gray-500 bg-white rounded-2xl shadow-sm flex flex-col items-center gap-3">
-                        <FaSpinner className="animate-spin text-2xl text-teal-600" />
-                        <span>Loading custody catalog...</span>
-                    </div>
+                    <LoadingState message="Loading custody catalog…" />
+                ) : error ? (
+                    <ErrorState message={error} onRetry={fetchItems} />
                 ) : items.length === 0 ? (
-                    <div className="col-span-full p-12 text-center text-gray-500 bg-white rounded-2xl shadow-sm border border-gray-100">
-                        <FaBoxOpen className="text-4xl text-gray-300 mx-auto mb-3" />
-                        <p className="font-medium text-gray-700">No items found</p>
-                        <p className="text-sm text-gray-400 mt-1">There are no matching items currently logged in custody.</p>
-                    </div>
+                    <EmptyState
+                        icon={FaBoxOpen}
+                        title="No articles found"
+                        sub="There are currently no items matching the selected catalog filters."
+                    />
                 ) : (
-                    items.map((it) => (
-                        <div
-                            key={it._id}
-                            className="bg-white rounded-2xl shadow-sm border border-gray-100 p-5 flex flex-col justify-between space-y-4 hover:shadow-md transition-shadow"
-                        >
-                            <div className="space-y-2">
-                                <div className="flex items-center justify-between">
-                                    <span className="font-mono font-bold text-xs text-teal-700 bg-teal-50 px-2 py-0.5 rounded border border-teal-200">
-                                        {it.itemNumber}
-                                    </span>
-                                    <span className={`px-2.5 py-0.5 rounded-full text-xs font-bold border ${getStatusBadge(it.status)}`}>
-                                        {it.status}
-                                    </span>
-                                </div>
-
-                                <h3 className="text-base font-bold text-gray-900 leading-snug">{it.itemName}</h3>
-                                <span className="inline-block bg-gray-100 text-gray-700 text-xs px-2 py-0.5 rounded font-medium">
-                                    {it.category}
-                                </span>
-
-                                <p className="text-gray-600 text-xs line-clamp-2 leading-relaxed">{it.description}</p>
-
-                                <div className="space-y-1 text-xs text-gray-500 pt-2 border-t border-gray-100">
-                                    <div className="flex items-center gap-1.5">
-                                        <FaMapMarkerAlt className="text-red-400 text-[11px]" />
-                                        <span>Found at: <strong>{it.foundLocation}</strong></span>
-                                    </div>
-                                    <div className="flex items-center gap-1.5">
-                                        <FaCalendarAlt className="text-blue-400 text-[11px]" />
-                                        <span>Date: {new Date(it.foundDate).toLocaleDateString('en-IN')} {it.foundTime ? `(${it.foundTime})` : ''}</span>
-                                    </div>
-                                    {it.finderName && (
-                                        <div className="flex items-center gap-1.5">
-                                            <FaUser className="text-gray-400 text-[11px]" />
-                                            <span>Turned in by: {it.finderName} {it.finderContact ? `(${it.finderContact})` : ''}</span>
-                                        </div>
-                                    )}
-                                </div>
-
-                                {it.status === 'Claimed' && it.claimantName && (
-                                    <div className="bg-emerald-50 text-emerald-900 p-2.5 rounded-xl text-xs border border-emerald-200 mt-2">
-                                        <div><strong>Claimed by:</strong> {it.claimantName}</div>
-                                        <div className="text-[10px] text-emerald-700">Contact: {it.claimantContact} | ID: {it.claimantIdProof || 'Verified'}</div>
-                                    </div>
-                                )}
-                            </div>
-
-                            {it.status !== 'Claimed' && it.status !== 'Returned' && (
-                                <div className="pt-2">
-                                    <button
-                                        onClick={() => {
-                                            setSelectedItem(it);
-                                            setShowHandoverModal(true);
-                                        }}
-                                        className="w-full py-2 bg-teal-600 hover:bg-teal-700 text-white font-semibold rounded-xl text-xs flex items-center justify-center gap-1.5 transition-colors shadow-sm"
-                                    >
-                                        <FaHandshake />
-                                        Process Claim & Handover
-                                    </button>
-                                </div>
-                            )}
-                        </div>
-                    ))
+                    <div className="overflow-x-auto">
+                        <table className="w-full text-left text-xs">
+                            <thead className="bg-slate-50 text-slate-600 font-bold border-b border-slate-200 uppercase tracking-wider text-[10px]">
+                                <tr>
+                                    <th className="py-2.5 px-3.5">Item #</th>
+                                    <th className="py-2.5 px-3.5">Article &amp; Category</th>
+                                    <th className="py-2.5 px-3.5">Found Location</th>
+                                    <th className="py-2.5 px-3.5">Found Date &amp; Time</th>
+                                    <th className="py-2.5 px-3.5">Custody Status</th>
+                                    <th className="py-2.5 px-3.5">Claimant / Turn-in</th>
+                                    <th className="py-2.5 px-3.5 text-right">Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody className="divide-y divide-slate-100 text-slate-700">
+                                {items.map((it) => (
+                                    <tr key={it._id} className="hover:bg-slate-50/75 transition-colors">
+                                        <td className="py-2.5 px-3.5 font-mono font-bold text-teal-700 text-xs">
+                                            {it.itemNumber}
+                                        </td>
+                                        <td className="py-2.5 px-3.5 max-w-xs">
+                                            <div className="font-semibold text-slate-900 truncate" title={it.itemName}>{it.itemName}</div>
+                                            <div className="text-[11px] text-slate-500">{it.category}</div>
+                                        </td>
+                                        <td className="py-2.5 px-3.5">
+                                            <div className="flex items-center gap-1.5 text-slate-800">
+                                                <FaMapMarkerAlt className="text-slate-400 text-[10px] shrink-0" />
+                                                <span className="font-medium">{it.foundLocation}</span>
+                                            </div>
+                                        </td>
+                                        <td className="py-2.5 px-3.5 text-[11px] text-slate-600">
+                                            <div>{formatDate(it.foundDate)}</div>
+                                            <div className="text-slate-400">{it.foundTime || '—'}</div>
+                                        </td>
+                                        <td className="py-2.5 px-3.5">
+                                            <StatusPill status={it.status} />
+                                        </td>
+                                        <td className="py-2.5 px-3.5 text-[11px]">
+                                            {it.status === 'Claimed' || it.status === 'Returned' ? (
+                                                <div className="text-emerald-700 font-semibold">
+                                                    <div>{it.claimantName}</div>
+                                                    <div className="text-[10px] text-slate-400 font-normal">Contact: {it.claimantContact}</div>
+                                                </div>
+                                            ) : it.finderName ? (
+                                                <div className="text-slate-600">
+                                                    <div>Found by: {it.finderName}</div>
+                                                </div>
+                                            ) : (
+                                                <span className="text-slate-400">Security Office Custody</span>
+                                            )}
+                                        </td>
+                                        <td className="py-2.5 px-3.5 text-right">
+                                            <div className="flex items-center justify-end gap-1.5">
+                                                <button
+                                                    onClick={() => {
+                                                        setSelectedItem(it);
+                                                        setShowDetailModal(true);
+                                                    }}
+                                                    className={btnActionEye}
+                                                    title="View Item Details"
+                                                    aria-label="View Item Details"
+                                                >
+                                                    <FaEye className="text-xs" />
+                                                </button>
+                                                {it.status !== 'Claimed' && it.status !== 'Returned' && (
+                                                    <button
+                                                        onClick={() => {
+                                                            setSelectedItem(it);
+                                                            setHandoverData({
+                                                                claimantName: '',
+                                                                claimantContact: '',
+                                                                claimantIdProof: '',
+                                                                handoverRemarks: ''
+                                                            });
+                                                            setShowHandoverModal(true);
+                                                        }}
+                                                        className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-semibold text-teal-700 bg-teal-50 hover:bg-teal-100 border border-teal-200 rounded-lg transition-colors shadow-2xs"
+                                                        title="Process Claim & Handover"
+                                                    >
+                                                        <FaHandshake className="text-[10px]" />
+                                                        Handover
+                                                    </button>
+                                                )}
+                                            </div>
+                                        </td>
+                                    </tr>
+                                ))}
+                            </tbody>
+                        </table>
+                    </div>
                 )}
             </div>
 
             {/* Register Item Modal */}
             {showModal && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
-                    <div className="bg-white w-full max-w-xl rounded-2xl shadow-xl overflow-hidden animate-in fade-in zoom-in-95 duration-150 max-h-[90vh] flex flex-col">
-                        <div className="p-6 border-b border-gray-100 flex items-center justify-between bg-teal-50/50">
-                            <h2 className="text-lg font-bold text-gray-900 flex items-center gap-2">
+                <div className={modalBackdrop}>
+                    <div className={modalPanel}>
+                        <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between bg-slate-50/75">
+                            <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
                                 <FaBoxOpen className="text-teal-600" />
-                                Register Recovered Item in Custody
+                                Register Recovered Article in Custody
                             </h2>
                             <button
                                 onClick={() => setShowModal(false)}
-                                className="p-2 text-gray-400 hover:text-gray-600 rounded-lg"
+                                className="p-1 text-slate-400 hover:text-slate-600 rounded"
                             >
-                                <FaTimes />
+                                <FaTimes className="text-xs" />
                             </button>
                         </div>
-                        <form onSubmit={handleCreateItem} className="p-6 space-y-4 overflow-y-auto flex-1 text-sm">
-                            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                                <div className="md:col-span-2">
-                                    <label className="block font-semibold text-gray-700 mb-1">Item Name *</label>
+                        <form onSubmit={handleCreateItem} className="p-5 space-y-3.5 overflow-y-auto flex-1 text-xs">
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                                <div className="sm:col-span-2">
+                                    <label className={labelCls}>Item Name *</label>
                                     <input
                                         type="text"
                                         required
-                                        placeholder="e.g. Dell Laptop Charger, Black Wallet, Silver Watch"
+                                        placeholder="e.g. Dell Laptop Charger, Black Leather Wallet, Scientific Calculator"
                                         value={form.itemName}
                                         onChange={(e) => setForm({ ...form, itemName: e.target.value })}
-                                        className="w-full px-3.5 py-2 border border-gray-300 rounded-xl focus:ring-2 focus:ring-teal-500 focus:outline-none"
+                                        className={inputCls}
                                     />
                                 </div>
                                 <div>
-                                    <label className="block font-semibold text-gray-700 mb-1">Category *</label>
+                                    <label className={labelCls}>Category *</label>
                                     <select
                                         value={form.category}
                                         onChange={(e) => setForm({ ...form, category: e.target.value })}
-                                        className="w-full px-3.5 py-2 border border-gray-300 rounded-xl focus:ring-2 focus:ring-teal-500 focus:outline-none"
+                                        className={selectCls}
                                     >
-                                        <option value="Electronics & Gadgets">Electronics & Gadgets</option>
-                                        <option value="Identity Cards & Wallets">Identity Cards & Wallets</option>
-                                        <option value="Keys & Locks">Keys & Locks</option>
-                                        <option value="Books & Stationery">Books & Stationery</option>
-                                        <option value="Clothing & Accessories">Clothing & Accessories</option>
-                                        <option value="Bags & Backpacks">Bags & Backpacks</option>
-                                        <option value="Watches & Jewelry">Watches & Jewelry</option>
-                                        <option value="Documents & Certificates">Documents & Certificates</option>
-                                        <option value="Other">Other</option>
+                                        {LOST_FOUND_CATEGORIES.map(c => (
+                                            <option key={c} value={c}>{c}</option>
+                                        ))}
                                     </select>
                                 </div>
                                 <div>
-                                    <label className="block font-semibold text-gray-700 mb-1">Found Location *</label>
+                                    <label className={labelCls}>Found Location *</label>
                                     <input
                                         type="text"
                                         required
-                                        placeholder="e.g. Library 2nd Floor, Room 302, Cafeteria"
+                                        placeholder="e.g. Central Library 2nd Floor, Canteen Area"
                                         value={form.foundLocation}
                                         onChange={(e) => setForm({ ...form, foundLocation: e.target.value })}
-                                        className="w-full px-3.5 py-2 border border-gray-300 rounded-xl focus:ring-2 focus:ring-teal-500 focus:outline-none"
+                                        className={inputCls}
                                     />
                                 </div>
                                 <div>
-                                    <label className="block font-semibold text-gray-700 mb-1">Date Found *</label>
+                                    <label className={labelCls}>Date Found *</label>
                                     <input
                                         type="date"
                                         required
                                         value={form.foundDate}
                                         onChange={(e) => setForm({ ...form, foundDate: e.target.value })}
-                                        className="w-full px-3.5 py-2 border border-gray-300 rounded-xl focus:ring-2 focus:ring-teal-500 focus:outline-none"
+                                        className={inputCls}
                                     />
                                 </div>
                                 <div>
-                                    <label className="block font-semibold text-gray-700 mb-1">Time Found</label>
+                                    <label className={labelCls}>Time Found</label>
                                     <input
                                         type="text"
+                                        placeholder="e.g. 02:15 PM"
                                         value={form.foundTime}
                                         onChange={(e) => setForm({ ...form, foundTime: e.target.value })}
-                                        className="w-full px-3.5 py-2 border border-gray-300 rounded-xl focus:ring-2 focus:ring-teal-500 focus:outline-none"
-                                    />
-                                </div>
-                                <div className="md:col-span-2">
-                                    <label className="block font-semibold text-gray-700 mb-1">Physical Description *</label>
-                                    <textarea
-                                        required
-                                        rows={2}
-                                        placeholder="Color, brand, distinguishing marks, condition, contents..."
-                                        value={form.description}
-                                        onChange={(e) => setForm({ ...form, description: e.target.value })}
-                                        className="w-full px-3.5 py-2 border border-gray-300 rounded-xl focus:ring-2 focus:ring-teal-500 focus:outline-none"
+                                        className={inputCls}
                                     />
                                 </div>
                                 <div>
-                                    <label className="block font-semibold text-gray-700 mb-1">Turned in By (Finder Name)</label>
+                                    <label className={labelCls}>Finder / Turned In By</label>
                                     <input
                                         type="text"
-                                        placeholder="Name of person who found it"
+                                        placeholder="Name of student, guard or staff"
                                         value={form.finderName}
                                         onChange={(e) => setForm({ ...form, finderName: e.target.value })}
-                                        className="w-full px-3.5 py-2 border border-gray-300 rounded-xl focus:ring-2 focus:ring-teal-500 focus:outline-none"
+                                        className={inputCls}
                                     />
                                 </div>
                                 <div>
-                                    <label className="block font-semibold text-gray-700 mb-1">Finder Contact Phone</label>
+                                    <label className={labelCls}>Finder Contact Number</label>
                                     <input
-                                        type="text"
+                                        type="tel"
                                         placeholder="Mobile number"
                                         value={form.finderContact}
                                         onChange={(e) => setForm({ ...form, finderContact: e.target.value })}
-                                        className="w-full px-3.5 py-2 border border-gray-300 rounded-xl focus:ring-2 focus:ring-teal-500 focus:outline-none"
+                                        className={inputCls}
+                                    />
+                                </div>
+                                <div className="sm:col-span-2">
+                                    <label className={labelCls}>Description &amp; Identifying Marks *</label>
+                                    <textarea
+                                        required
+                                        rows={3}
+                                        placeholder="Color, brand, contents, distinct stickers or serial marks..."
+                                        value={form.description}
+                                        onChange={(e) => setForm({ ...form, description: e.target.value })}
+                                        className={inputCls}
                                     />
                                 </div>
                             </div>
-                            <div className="pt-4 flex justify-end gap-3 border-t border-gray-100">
+                            <div className="pt-3 flex justify-end gap-2.5 border-t border-slate-200">
                                 <button
                                     type="button"
                                     onClick={() => setShowModal(false)}
-                                    className="px-5 py-2.5 bg-gray-100 hover:bg-gray-200 text-gray-700 font-semibold rounded-xl"
+                                    className={btnGhost}
                                 >
                                     Cancel
                                 </button>
                                 <button
                                     type="submit"
-                                    className="px-5 py-2.5 bg-teal-600 hover:bg-teal-700 text-white font-semibold rounded-xl shadow-sm"
+                                    disabled={submitting}
+                                    className={btnPrimary}
                                 >
-                                    Register Item
+                                    {submitting && <FaSpinner className="animate-spin text-xs" />}
+                                    Log into Custody
                                 </button>
                             </div>
                         </form>
@@ -415,81 +475,159 @@ const LostFound = () => {
 
             {/* Handover Modal */}
             {showHandoverModal && selectedItem && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
-                    <div className="bg-white w-full max-w-lg rounded-2xl shadow-xl p-6 space-y-4">
-                        <div className="flex items-center justify-between border-b border-gray-100 pb-3">
-                            <div>
-                                <span className="text-xs font-mono font-bold text-teal-600">{selectedItem.itemNumber}</span>
-                                <h3 className="text-lg font-bold text-gray-900">Handover: {selectedItem.itemName}</h3>
-                            </div>
-                            <button
-                                onClick={() => setShowHandoverModal(false)}
-                                className="text-gray-400 hover:text-gray-600"
-                            >
-                                <FaTimes />
+                <div className={modalBackdrop}>
+                    <div className="bg-white rounded-xl border border-slate-200/90 shadow-xl w-full max-w-lg p-5 space-y-3.5 text-xs">
+                        <div className="flex items-center justify-between border-b border-slate-200 pb-2.5">
+                            <h3 className="font-bold text-slate-900 text-sm flex items-center gap-2">
+                                <FaHandshake className="text-teal-600" />
+                                Custody Handover: {selectedItem.itemNumber}
+                            </h3>
+                            <button onClick={() => setShowHandoverModal(false)} className="text-slate-400 hover:text-slate-600">
+                                <FaTimes className="text-xs" />
                             </button>
                         </div>
-                        <form onSubmit={handleHandover} className="space-y-3 text-sm">
-                            <div>
-                                <label className="block font-semibold text-gray-700 mb-1">Claimant Full Name *</label>
-                                <input
-                                    type="text"
-                                    required
-                                    placeholder="Name of owner receiving item"
-                                    value={handoverData.claimantName}
-                                    onChange={(e) => setHandoverData({ ...handoverData, claimantName: e.target.value })}
-                                    className="w-full px-3.5 py-2 border border-gray-300 rounded-xl focus:ring-2 focus:ring-teal-500 focus:outline-none"
-                                />
+                        <div className="bg-slate-50 p-2.5 rounded-lg border border-slate-200 text-slate-700">
+                            <div className="font-bold text-slate-900">{selectedItem.itemName}</div>
+                            <div className="text-[11px] text-slate-500 mt-0.5">{selectedItem.category} · Found at {selectedItem.foundLocation}</div>
+                        </div>
+                        <form onSubmit={handleHandover} className="space-y-3">
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                <div>
+                                    <label className={labelCls}>Claimant Full Name *</label>
+                                    <input
+                                        type="text"
+                                        required
+                                        placeholder="Full legal name"
+                                        value={handoverData.claimantName}
+                                        onChange={(e) => setHandoverData({ ...handoverData, claimantName: e.target.value })}
+                                        className={inputCls}
+                                    />
+                                </div>
+                                <div>
+                                    <label className={labelCls}>Claimant Phone (10-Digit) *</label>
+                                    <input
+                                        type="tel"
+                                        required
+                                        placeholder="e.g. 9876543210"
+                                        value={handoverData.claimantContact}
+                                        onChange={(e) => setHandoverData({ ...handoverData, claimantContact: e.target.value })}
+                                        className={inputCls}
+                                    />
+                                </div>
+                                <div className="sm:col-span-2">
+                                    <label className={labelCls}>ID Proof Verified (Aadhaar / Student ID / Driving License)</label>
+                                    <input
+                                        type="text"
+                                        placeholder="e.g. Student ID #20261050012 or Aadhaar verified"
+                                        value={handoverData.claimantIdProof}
+                                        onChange={(e) => setHandoverData({ ...handoverData, claimantIdProof: e.target.value })}
+                                        className={inputCls}
+                                    />
+                                </div>
+                                <div className="sm:col-span-2">
+                                    <label className={labelCls}>Handover Remarks / Verification Notes</label>
+                                    <textarea
+                                        rows={2}
+                                        placeholder="Verification of item ownership (e.g. unlocked with passcode, identified contents)..."
+                                        value={handoverData.handoverRemarks}
+                                        onChange={(e) => setHandoverData({ ...handoverData, handoverRemarks: e.target.value })}
+                                        className={inputCls}
+                                    />
+                                </div>
                             </div>
-                            <div>
-                                <label className="block font-semibold text-gray-700 mb-1">Claimant Contact Phone *</label>
-                                <input
-                                    type="tel"
-                                    required
-                                    placeholder="Mobile number"
-                                    value={handoverData.claimantContact}
-                                    onChange={(e) => setHandoverData({ ...handoverData, claimantContact: e.target.value })}
-                                    className="w-full px-3.5 py-2 border border-gray-300 rounded-xl focus:ring-2 focus:ring-teal-500 focus:outline-none"
-                                />
-                            </div>
-                            <div>
-                                <label className="block font-semibold text-gray-700 mb-1">ID Proof Verified (Student ID / Aadhaar / DL)</label>
-                                <input
-                                    type="text"
-                                    placeholder="e.g. Student ID # 20261050001"
-                                    value={handoverData.claimantIdProof}
-                                    onChange={(e) => setHandoverData({ ...handoverData, claimantIdProof: e.target.value })}
-                                    className="w-full px-3.5 py-2 border border-gray-300 rounded-xl focus:ring-2 focus:ring-teal-500 focus:outline-none"
-                                />
-                            </div>
-                            <div>
-                                <label className="block font-semibold text-gray-700 mb-1">Handover Remarks</label>
-                                <input
-                                    type="text"
-                                    placeholder="e.g. Unlocked phone with passcode in presence of officer"
-                                    value={handoverData.handoverRemarks}
-                                    onChange={(e) => setHandoverData({ ...handoverData, handoverRemarks: e.target.value })}
-                                    className="w-full px-3.5 py-2 border border-gray-300 rounded-xl focus:ring-2 focus:ring-teal-500 focus:outline-none"
-                                />
-                            </div>
-                            <div className="flex justify-end gap-3 pt-4 border-t border-gray-100">
+                            <div className="pt-3 flex justify-end gap-2 border-t border-slate-200">
                                 <button
                                     type="button"
                                     onClick={() => setShowHandoverModal(false)}
-                                    className="px-4 py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-xl text-sm font-semibold"
+                                    className={btnGhost}
                                 >
                                     Cancel
                                 </button>
                                 <button
                                     type="submit"
                                     disabled={processingHandover}
-                                    className="px-4 py-2 bg-teal-600 hover:bg-teal-700 text-white rounded-xl text-sm font-semibold shadow-sm flex items-center gap-2"
+                                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 bg-teal-600 hover:bg-teal-700 text-white font-bold rounded-lg text-xs transition-colors shadow-2xs disabled:opacity-50"
                                 >
-                                    {processingHandover && <FaSpinner className="animate-spin" />}
+                                    {processingHandover && <FaSpinner className="animate-spin text-xs" />}
                                     Confirm Handover
                                 </button>
                             </div>
                         </form>
+                    </div>
+                </div>
+            )}
+
+            {/* Item Details Modal */}
+            {showDetailModal && selectedItem && (
+                <div className={modalBackdrop}>
+                    <div className={modalPanel}>
+                        <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between bg-slate-50/75">
+                            <div>
+                                <div className="text-[10px] font-mono font-bold text-teal-700">{selectedItem.itemNumber}</div>
+                                <h2 className="text-sm font-bold text-slate-900">{selectedItem.itemName}</h2>
+                            </div>
+                            <button
+                                onClick={() => setShowDetailModal(false)}
+                                className="p-1 text-slate-400 hover:text-slate-600 rounded"
+                            >
+                                <FaTimes className="text-xs" />
+                            </button>
+                        </div>
+                        <div className="p-5 space-y-3.5 overflow-y-auto flex-1 text-xs text-slate-700">
+                            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 bg-slate-50 p-3 rounded-lg border border-slate-200/80">
+                                <div>
+                                    <span className="text-slate-400 text-[10px] uppercase font-bold block">Category</span>
+                                    <span className="font-semibold text-slate-800">{selectedItem.category}</span>
+                                </div>
+                                <div>
+                                    <span className="text-slate-400 text-[10px] uppercase font-bold block">Status</span>
+                                    <StatusPill status={selectedItem.status} />
+                                </div>
+                                <div>
+                                    <span className="text-slate-400 text-[10px] uppercase font-bold block">Found Location</span>
+                                    <span className="font-medium text-slate-800">{selectedItem.foundLocation}</span>
+                                </div>
+                                <div>
+                                    <span className="text-slate-400 text-[10px] uppercase font-bold block">Found Date &amp; Time</span>
+                                    <span className="text-slate-700">{formatDate(selectedItem.foundDate)} · {selectedItem.foundTime || '—'}</span>
+                                </div>
+                                <div>
+                                    <span className="text-slate-400 text-[10px] uppercase font-bold block">Turned In By</span>
+                                    <span className="text-slate-700">{selectedItem.finderName || 'Anonymous / Security Guard'} {selectedItem.finderContact ? `(${selectedItem.finderContact})` : ''}</span>
+                                </div>
+                                <div>
+                                    <span className="text-slate-400 text-[10px] uppercase font-bold block">Logged By</span>
+                                    <span className="font-semibold text-slate-800">{selectedItem.loggedBy?.name || 'Security Officer'}</span>
+                                </div>
+                            </div>
+
+                            <div>
+                                <h4 className="font-bold text-slate-800 text-[11px] uppercase tracking-wide mb-1">Description &amp; Marks:</h4>
+                                <p className="bg-slate-50 p-3 rounded-lg border border-slate-200/70 text-slate-800 leading-relaxed whitespace-pre-wrap">{selectedItem.description}</p>
+                            </div>
+
+                            {(selectedItem.status === 'Claimed' || selectedItem.status === 'Returned') && (
+                                <div className="bg-emerald-50 text-emerald-900 p-3 rounded-lg border border-emerald-200 space-y-1.5">
+                                    <h4 className="font-bold text-xs">Custody Handover Record:</h4>
+                                    <div><strong>Claimant Name:</strong> {selectedItem.claimantName}</div>
+                                    <div><strong>Contact Number:</strong> {selectedItem.claimantContact}</div>
+                                    {selectedItem.claimantIdProof && <div><strong>ID Verification:</strong> {selectedItem.claimantIdProof}</div>}
+                                    {selectedItem.handoverRemarks && <div><strong>Remarks:</strong> {selectedItem.handoverRemarks}</div>}
+                                    <div className="text-[11px] text-emerald-700 pt-1 border-t border-emerald-200 mt-1">
+                                        Handed over on {formatDate(selectedItem.claimDate)} by {selectedItem.handedOverBy?.name || 'Security Officer'}
+                                    </div>
+                                </div>
+                            )}
+                        </div>
+                        <div className="px-5 py-3 border-t border-slate-200 flex justify-end bg-slate-50/75">
+                            <button
+                                type="button"
+                                onClick={() => setShowDetailModal(false)}
+                                className={btnGhost}
+                            >
+                                Close
+                            </button>
+                        </div>
                     </div>
                 </div>
             )}

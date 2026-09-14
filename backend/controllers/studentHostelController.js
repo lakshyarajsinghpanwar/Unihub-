@@ -60,17 +60,49 @@ const getMyHostelOverview = asyncHandler(async (req, res) => {
 // @route   GET /api/student/hostel/mess
 const getMyMessMenu = asyncHandler(async (req, res) => {
     const allocation = await requireHostelite(req, res);
-    const [hostel, menus] = await Promise.all([
+    const [hostel, rawMenus] = await Promise.all([
         Hostel.findById(allocation.hostel).select('name code gender').lean(),
-        MessMenu.find({ hostel: allocation.hostel, published: true })
-            .sort({ dayOfWeek: 1, meal: 1 })
-            .lean()
+        MessMenu.find({
+            published: true,
+            $or: [
+                { hostel: allocation.hostel },
+                { hostels: allocation.hostel },
+                { scope: 'all' }
+            ]
+        })
+        .populate('hostel', 'name code')
+        .populate('hostels', 'name code')
+        .sort({ dayOfWeek: 1, meal: 1 })
+        .lean()
     ]);
+
+    // Precedence: Single/direct hostel (3) > Selected hostels (2) > All hostels (1)
+    const slotMap = new Map();
+    for (const m of rawMenus) {
+        const key = `${m.dayOfWeek}_${m.meal}`;
+        const existing = slotMap.get(key);
+        if (!existing) {
+            slotMap.set(key, m);
+        } else {
+            const getScore = (item) => {
+                if (String(item.hostel?._id || item.hostel) === String(allocation.hostel)) return 3;
+                if (item.scope === 'selected' && (item.hostels || []).some(h => String(h._id || h) === String(allocation.hostel))) return 2;
+                if (item.scope === 'all') return 1;
+                return 0;
+            };
+            if (getScore(m) > getScore(existing)) {
+                slotMap.set(key, m);
+            }
+        }
+    }
+
+    const resolvedMenus = Array.from(slotMap.values()).sort((a, b) => a.dayOfWeek - b.dayOfWeek || a.meal.localeCompare(b.meal));
+
     res.json({
         hostel: hostel || { _id: allocation.hostel },
         roomNumber: allocation.roomNumber,
         bedNumber: allocation.bedNumber,
-        menus
+        menus: resolvedMenus
     });
 });
 

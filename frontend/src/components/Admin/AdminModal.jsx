@@ -34,6 +34,8 @@ export const AdminModal = ({
     category,
     icon,
     size = 'md',
+    maxWidth,
+    style,
     children,
     footer,
     className = '',
@@ -53,7 +55,7 @@ export const AdminModal = ({
 
     if (!isOpen) return null;
 
-    const maxW = sizeClasses[size] || sizeClasses.md;
+    const maxW = maxWidth || sizeClasses[size] || sizeClasses.md;
 
     return (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
@@ -67,6 +69,7 @@ export const AdminModal = ({
             {/* Modal Dialog Card */}
             <div
                 className={`relative bg-white w-full ${maxW} rounded-2xl sm:rounded-3xl border border-gray-200/80 shadow-2xl overflow-hidden z-10 my-auto flex flex-col max-h-[92vh] animate-in fade-in zoom-in-95 duration-150 ${className}`}
+                style={style}
                 role="dialog"
                 aria-modal="true"
             >

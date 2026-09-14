@@ -1,14 +1,53 @@
-import React, { useEffect, useMemo, useState, useRef } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import axios from 'axios';
 import { toast } from 'react-toastify';
-import { FaCalendarAlt, FaPlus, FaEdit, FaTimes, FaCheck, FaChevronLeft, FaChevronRight, FaPaperPlane, FaCopy, FaArchive } from 'react-icons/fa';
+import {
+    FaCalendarAlt, FaList, FaPlus, FaEdit, FaTimes, FaCheck,
+    FaChevronLeft, FaChevronRight, FaPaperPlane, FaCopy, FaArchive,
+    FaEye, FaSearch, FaSync, FaClock, FaMapMarkerAlt, FaCheckCircle,
+    FaBuilding, FaBan, FaInfoCircle
+} from 'react-icons/fa';
 import useAuth from '../../hooks/useAuth';
-import { EXAMS_API, CAL_API, FACILITIES_API, statusConfig, StatusPill, TypeBadge, formatDate, formatTime, formatDateInput, EXAM_TYPES } from './ExamShared';
+import AdminPageHeader from '../../components/Admin/AdminPageHeader';
+import AdminMetricCard from '../../components/Admin/AdminMetricCard';
+import AdminModal from '../../components/Admin/AdminModal';
+import {
+    EXAMS_API, CAL_API, FACILITIES_API, statusConfig, StatusPill,
+    TypeBadge, formatDate, formatTime, formatDateInput, EXAM_TYPES
+} from './ExamShared';
 
 const defaultForm = {
-    academicYear: '', semester: '', department: '', division: '', subject: '',
-    subjectCode: '', credits: '', examType: '', examDate: '', startTime: '10:00', endTime: '13:00',
-    venue: '', room: '', duration: '', maxMarks: 100, passingMarks: 40, instructions: '', priority: 'Normal',
+    academicYear: '',
+    semester: '',
+    department: '',
+    division: '',
+    subject: '',
+    subjectCode: '',
+    credits: '',
+    examType: 'Mid Semester',
+    examDate: '',
+    startTime: '10:00',
+    endTime: '13:00',
+    venue: '',
+    room: '',
+    duration: '3 hours',
+    maxMarks: 100,
+    passingMarks: 40,
+    instructions: '',
+    priority: 'Normal',
+};
+
+const calculateDuration = (start, end) => {
+    if (!start || !end) return '';
+    const [sh, sm] = start.split(':').map(Number);
+    const [eh, em] = end.split(':').map(Number);
+    const totalMinutes = (eh * 60 + em) - (sh * 60 + sm);
+    if (totalMinutes <= 0) return 'Invalid';
+    const hours = Math.floor(totalMinutes / 60);
+    const minutes = totalMinutes % 60;
+    if (hours > 0 && minutes > 0) return `${hours} hr ${minutes} min`;
+    if (hours > 0) return `${hours} hour${hours > 1 ? 's' : ''}`;
+    return `${minutes} minutes`;
 };
 
 const ExamTimetable = () => {
@@ -23,29 +62,32 @@ const ExamTimetable = () => {
     const [rooms, setRooms] = useState([]);
     const [academicYears, setAcademicYears] = useState([]);
 
+    // Filters
     const [searchTerm, setSearchTerm] = useState('');
     const [filterDepartment, setFilterDepartment] = useState('');
     const [filterSemester, setFilterSemester] = useState('');
     const [filterType, setFilterType] = useState('');
     const [filterStatus, setFilterStatus] = useState('');
-    const [view, setView] = useState('timetable');
+    const [view, setView] = useState('list'); // Default is 'list' as requested
 
+    // Calendar month
     const [month, setMonth] = useState(() => {
         const d = new Date();
         return new Date(d.getFullYear(), d.getMonth(), 1);
     });
     const [loading, setLoading] = useState(true);
 
+    // Modals
     const [showModal, setShowModal] = useState(false);
     const [editingId, setEditingId] = useState(null);
+    const [viewingExam, setViewingExam] = useState(null);
     const [form, setForm] = useState(defaultForm);
     const [submitting, setSubmitting] = useState(false);
     const [classSubjects, setClassSubjects] = useState([]);
+    const [loadingSubjects, setLoadingSubjects] = useState(false);
 
     const [confirmAction, setConfirmAction] = useState(null);
     const [confirmExam, setConfirmExam] = useState(null);
-
-    const calRef = useRef();
 
     const loadData = async () => {
         setLoading(true);
@@ -54,10 +96,11 @@ const ExamTimetable = () => {
                 axios.get(EXAMS_API, config),
                 axios.get(`${EXAMS_API}/stats/officer`, config),
             ]);
-            setExams(examsRes.data);
+            setExams(Array.isArray(examsRes.data) ? examsRes.data : []);
             setStats(statsRes.data);
         } catch (err) {
-            toast.error('Failed to load exam data');
+            toast.error('Failed to load exam timetable data');
+            setExams([]);
         } finally {
             setLoading(false);
         }
@@ -78,11 +121,197 @@ const ExamTimetable = () => {
                 setRooms(roomsRes.data || []);
                 const years = yrRes.data?.data || yrRes.data || [];
                 setAcademicYears(years);
-            } catch (e) { /* dropdowns optional */ }
+            } catch (e) {
+                // Dropdowns optional fallback
+            }
         })();
     }, []);
 
-    // ── Month grid for timetable view ──
+    // Dynamically fetch allocated subjects when department, semester, academicYear, or division change
+    useEffect(() => {
+        if (!form.department || !form.semester) {
+            setClassSubjects([]);
+            return;
+        }
+
+        const fetchSubjectsForClass = async () => {
+            setLoadingSubjects(true);
+            try {
+                const params = new URLSearchParams({
+                    department: form.department,
+                    semester: form.semester,
+                });
+                if (form.division) params.set('division', form.division);
+                if (form.academicYear) params.set('academicYear', form.academicYear);
+
+                const res = await axios.get(`${EXAMS_API}/dropdowns/subjects?${params.toString()}`, config);
+                setClassSubjects(Array.isArray(res.data) ? res.data : []);
+            } catch (err) {
+                setClassSubjects([]);
+            } finally {
+                setLoadingSubjects(false);
+            }
+        };
+
+        fetchSubjectsForClass();
+    }, [form.department, form.semester, form.division, form.academicYear, config]);
+
+    // Handle subject selection to automatically populate subjectCode and credits
+    const handleSubjectChange = (e) => {
+        const selectedSubName = e.target.value;
+        const matched = classSubjects.find(s => s.subject === selectedSubName);
+        if (matched) {
+            setForm(prev => ({
+                ...prev,
+                subject: matched.subject,
+                subjectCode: matched.subjectCode || '',
+                credits: matched.credits || '',
+            }));
+        } else {
+            setForm(prev => ({ ...prev, subject: selectedSubName }));
+        }
+    };
+
+    // Auto-update duration when start or end time change
+    const handleTimeChange = (field, val) => {
+        const newForm = { ...form, [field]: val };
+        const dur = calculateDuration(newForm.startTime, newForm.endTime);
+        newForm.duration = dur === 'Invalid' ? '' : dur;
+        setForm(newForm);
+    };
+
+    const handleRoomChange = (roomId) => {
+        const selectedRoom = rooms.find(r => r._id === roomId);
+        setForm(prev => ({
+            ...prev,
+            room: roomId,
+            venue: selectedRoom ? `${selectedRoom.roomNumber} (${selectedRoom.building?.name || 'Main'})` : prev.venue
+        }));
+    };
+
+    const openCreateModal = () => {
+        setEditingId(null);
+        setForm({
+            ...defaultForm,
+            academicYear: academicYears[0]?.label || '',
+            department: departments[0] || '',
+            semester: '1',
+            division: divisions[0] || '',
+        });
+        setShowModal(true);
+    };
+
+    const openEditModal = (exam) => {
+        setEditingId(exam._id);
+        setForm({
+            academicYear: exam.academicYear || '',
+            semester: String(exam.semester || ''),
+            department: exam.department || '',
+            division: exam.division || '',
+            subject: exam.subject || '',
+            subjectCode: exam.subjectCode || '',
+            credits: exam.credits || '',
+            examType: exam.examType || 'Mid Semester',
+            examDate: formatDateInput(exam.examDate),
+            startTime: exam.startTime || '10:00',
+            endTime: exam.endTime || '13:00',
+            venue: exam.venue || '',
+            room: exam.room?._id || exam.room || '',
+            duration: exam.duration || calculateDuration(exam.startTime, exam.endTime),
+            maxMarks: exam.maxMarks || 100,
+            passingMarks: exam.passingMarks || 40,
+            instructions: exam.instructions || '',
+            priority: exam.priority || 'Normal',
+        });
+        setShowModal(true);
+    };
+
+    const handleSubmit = async (e) => {
+        e.preventDefault();
+        if (!form.subject.trim() || !form.examDate || !form.startTime || !form.endTime) {
+            toast.error('Subject, exam date, start time, and end time are required');
+            return;
+        }
+
+        const [sh, sm] = form.startTime.split(':').map(Number);
+        const [eh, em] = form.endTime.split(':').map(Number);
+        if ((eh * 60 + em) <= (sh * 60 + sm)) {
+            toast.error('End time must be after start time');
+            return;
+        }
+
+        setSubmitting(true);
+        try {
+            if (editingId) {
+                await axios.put(`${EXAMS_API}/${editingId}`, form, config);
+                toast.success('Exam schedule updated successfully');
+            } else {
+                await axios.post(EXAMS_API, form, config);
+                toast.success('Exam timetable entry created as draft');
+            }
+            setShowModal(false);
+            loadData();
+        } catch (err) {
+            toast.error(err.response?.data?.message || 'Failed to save exam schedule');
+        } finally {
+            setSubmitting(false);
+        }
+    };
+
+    const handleAction = async (action, exam) => {
+        try {
+            if (action === 'send-to-registrar') {
+                await axios.put(`${EXAMS_API}/${exam._id}/send-to-registrar`, {}, config);
+                toast.success('Submitted to Registrar for approval');
+            } else if (action === 'publish') {
+                await axios.put(`${EXAMS_API}/${exam._id}/publish`, {}, config);
+                toast.success('Exam timetable published to students & faculty');
+            } else if (action === 'cancel') {
+                await axios.post(`${EXAMS_API}/${exam._id}/cancel`, { cancellationReason: 'Cancelled by Examination Officer' }, config);
+                toast.success('Exam cancelled');
+            }
+            loadData();
+            setConfirmAction(null);
+            setConfirmExam(null);
+        } catch (err) {
+            toast.error(err.response?.data?.message || `Action ${action} failed`);
+        }
+    };
+
+    // Filtered exams
+    const filteredExams = useMemo(() => {
+        return exams.filter(e => {
+            if (filterDepartment && e.department !== filterDepartment) return false;
+            if (filterSemester && String(e.semester) !== String(filterSemester)) return false;
+            if (filterType && e.examType !== filterType) return false;
+            if (filterStatus && e.status !== filterStatus) return false;
+
+            if (searchTerm.trim()) {
+                const q = searchTerm.toLowerCase();
+                const matchSubject = (e.subject || '').toLowerCase().includes(q);
+                const matchCode = (e.subjectCode || '').toLowerCase().includes(q);
+                const matchDiv = (e.division || '').toLowerCase().includes(q);
+                const matchVenue = (e.venue || '').toLowerCase().includes(q);
+                const matchDept = (e.department || '').toLowerCase().includes(q);
+                if (!matchSubject && !matchCode && !matchDiv && !matchVenue && !matchDept) return false;
+            }
+            return true;
+        });
+    }, [exams, filterDepartment, filterSemester, filterType, filterStatus, searchTerm]);
+
+    // KPI Metrics
+    const metrics = useMemo(() => {
+        const todayStr = new Date().toISOString().split('T')[0];
+        const now = new Date();
+        const total = exams.length;
+        const today = exams.filter(e => formatDateInput(e.examDate) === todayStr).length;
+        const upcoming = exams.filter(e => new Date(e.examDate) >= now && e.status !== 'cancelled').length;
+        const published = exams.filter(e => e.status === 'published').length;
+        const drafts = exams.filter(e => e.status === 'draft').length;
+        return { total, today, upcoming, published, drafts };
+    }, [exams]);
+
+    // Calendar month days calculation
     const monthDays = useMemo(() => {
         const year = month.getFullYear();
         const m = month.getMonth();
@@ -97,380 +326,426 @@ const ExamTimetable = () => {
 
     const examsByDate = useMemo(() => {
         const map = {};
-        exams.forEach(e => {
-            if (!e.examDate) return;
-            const key = new Date(e.examDate).toDateString();
+        filteredExams.forEach(e => {
+            const key = formatDateInput(e.examDate);
             if (!map[key]) map[key] = [];
             map[key].push(e);
         });
         return map;
-    }, [exams]);
-
-    const filtered = useMemo(() => {
-        const term = searchTerm.toLowerCase();
-        return exams.filter(e =>
-            (!searchTerm ||
-                e.subject?.toLowerCase().includes(term) ||
-                e.subjectCode?.toLowerCase().includes(term) ||
-                e.division?.toLowerCase().includes(term) ||
-                e.venue?.toLowerCase().includes(term)) &&
-            (!filterDepartment || e.department === filterDepartment) &&
-            (!filterSemester || e.semester === Number(filterSemester)) &&
-            (!filterType || e.examType === filterType) &&
-            (!filterStatus || e.status === filterStatus)
-        );
-    }, [exams, searchTerm, filterDepartment, filterSemester, filterType, filterStatus]);
-
-    const upcomingOnDay = (dayKey) => (examsByDate[dayKey] || []).sort((a, b) => (a.startTime || '').localeCompare(b.startTime || ''));
-
-    const changeMonth = (delta) => setMonth(new Date(month.getFullYear(), month.getMonth() + delta, 1));
-
-    const openCreate = () => {
-        setEditingId(null);
-        const defaultYear = academicYears.find(y => y.isActive)?.label || academicYears[0]?.label || '2026-2027';
-        setForm({
-            ...defaultForm,
-            academicYear: defaultYear,
-            department: departments[0] || 'Computer Science & Engineering',
-            examType: 'Mid Semester',
-            examDate: formatDateInput(new Date()),
-        });
-        setShowModal(true);
-    };
-
-    const openEdit = (exam) => {
-        setEditingId(exam._id);
-        setForm({
-            academicYear: exam.academicYear, semester: exam.semester, department: exam.department,
-            division: exam.division, subject: exam.subject, subjectCode: exam.subjectCode || '',
-            credits: exam.credits || '', examType: exam.examType,
-            examDate: formatDateInput(exam.examDate), startTime: exam.startTime, endTime: exam.endTime,
-            venue: exam.venue || '', room: exam.room?._id || exam.room || '',
-            duration: exam.duration || '', maxMarks: exam.maxMarks, passingMarks: exam.passingMarks,
-            instructions: exam.instructions || '', priority: exam.priority || 'Normal',
-        });
-        setShowModal(true);
-    };
-
-    const handleChange = (e) => {
-        const { name, value } = e.target;
-        setForm(prev => {
-            const next = { ...prev, [name]: value };
-            // Auto-fill subject code / credits from the real course allocation when a subject is picked
-            if (name === 'subject') {
-                const match = classSubjects.find(s => s.subject.toLowerCase() === value.toLowerCase());
-                if (match) {
-                    next.subjectCode = match.subjectCode || '';
-                    next.credits = match.credits != null ? match.credits : '';
-                }
-            }
-            return next;
-        });
-    };
-
-    // Real-data dropdowns for the form: divisions (dept+academicYear+semester) and offered subjects
-    useEffect(() => {
-        if (!form.department || !form.semester) return;
-        (async () => {
-            try {
-                const [divRes, subRes] = await Promise.all([
-                    axios.get(`${EXAMS_API}/dropdowns/divisions`, { ...config, params: { department: form.department, semester: form.semester, academicYear: form.academicYear || undefined } }),
-                    axios.get(`${EXAMS_API}/dropdowns/subjects`, { ...config, params: { department: form.department, semester: form.semester, division: form.division || undefined } }),
-                ]);
-                if (Array.isArray(divRes.data)) setDivisions(divRes.data);
-                setClassSubjects(subRes.data || []);
-            } catch (e) { /* optional dropdowns */ }
-        })();
-    }, [form.department, form.semester, form.academicYear, form.division, showModal]);
-
-    // Auto-calculated duration (min) from start/end when the officer did not enter one
-    const autoDuration = useMemo(() => {
-        if (form.duration) return form.duration;
-        if (!form.startTime || !form.endTime) return '';
-        const [sh, sm] = form.startTime.split(':').map(Number);
-        const [eh, em] = form.endTime.split(':').map(Number);
-        const mins = (eh * 60 + em) - (sh * 60 + sm);
-        return mins > 0 ? mins : '';
-    }, [form.startTime, form.endTime, form.duration]);
-
-    const submitSingle = async () => {
-        if (!form.subject || !form.examDate || !form.department || !form.division || !form.examType) {
-            toast.error('Subject, Department, Division, Exam Type and Date are required');
-            return;
-        }
-        if (form.startTime >= form.endTime) {
-            toast.error('Start time must be before end time');
-            return;
-        }
-        if (Number(form.maxMarks) <= 0 || Number(form.passingMarks) > Number(form.maxMarks) || Number(form.passingMarks) <= 0) {
-            toast.error(`Passing marks must be between 1 and max marks (${form.maxMarks})`);
-            return;
-        }
-        setSubmitting(true);
-        const payload = {
-            ...form,
-            semester: Number(form.semester || 1),
-            maxMarks: Number(form.maxMarks),
-            passingMarks: Number(form.passingMarks),
-            room: form.room || null,
-            credits: form.credits ? Number(form.credits) : null,
-            duration: form.duration ? Number(form.duration) : undefined,
-        };
-        try {
-            if (editingId) {
-                const res = await axios.put(`${EXAMS_API}/${editingId}`, payload, config);
-                toast.success('Timetable entry updated');
-                setExams(prev => prev.map(e => (e._id === editingId ? { ...e, ...res.data } : e)));
-            } else {
-                const res = await axios.post(EXAMS_API, payload, config);
-                toast.success('Timetable entry created as draft');
-                setExams(prev => [...prev, res.data]);
-            }
-            setShowModal(false);
-            loadData();
-        } catch (err) {
-            toast.error(err.response?.data?.message || 'Failed to save timetable entry');
-        } finally {
-            setSubmitting(false);
-        }
-    };
-
-    const runAction = async (exam, action) => {
-        try {
-            let res;
-            if (action === 'publish') res = await axios.put(`${EXAMS_API}/${exam._id}/publish`, {}, config);
-            if (action === 'cancel') res = await axios.post(`${EXAMS_API}/${exam._id}/cancel`, { reason: 'Cancelled by Examination Officer' }, config);
-            if (action === 'sendToRegistrar') res = await axios.put(`${EXAMS_API}/${exam._id}/send-to-registrar`, {}, config);
-            if (action === 'sendForApproval') res = await axios.put(`${EXAMS_API}/${exam._id}/send-for-approval`, {}, config);
-            if (action === 'archive') res = await axios.put(`${EXAMS_API}/${exam._id}/archive`, {}, config);
-            if (action === 'duplicate') res = await axios.post(`${EXAMS_API}/${exam._id}/duplicate`, { academicYear: exam.academicYear }, config);
-            toast.success(res.data?.message || 'Action completed');
-            loadData();
-        } catch (err) {
-            toast.error(err.response?.data?.message || 'Action failed');
-        }
-        setConfirmAction(null);
-    };
-
-    const canEdit = (exam) => ['draft', 'rejected', 'pending_registrar'].includes(exam.status);
-    const canPublish = (exam) => exam.status === 'approved';
-    const canCancel = (exam) => !['archived', 'cancelled'].includes(exam.status);
-
-    // ── Summary cards ──
-    const todayKey = new Date().toDateString();
-    const todayCount = (examsByDate[todayKey] || []).length;
-    const upcomingCount = exams.filter(e => e.status !== 'cancelled' && e.status !== 'archived' && new Date(e.examDate) >= new Date(todayKey)).length;
-    const completedCount = exams.filter(e => new Date(e.examDate) < new Date(todayKey)).length;
-
-    const modal = (
-        <div className="fixed inset-0 bg-black/40 flex items-start justify-center z-50 overflow-y-auto py-8">
-            <div className="bg-white rounded-xl shadow-2xl w-[640px] p-6 max-h-[90vh] overflow-y-auto">
-                <div className="flex justify-between items-center mb-4">
-                    <h2 className="text-lg font-bold text-gray-800">{editingId ? 'Edit Timetable Entry' : 'Create Timetable Entry'}</h2>
-                    <button onClick={() => setShowModal(false)} className="text-gray-400 hover:text-gray-600"><FaTimes /></button>
-                </div>
-                <div className="grid grid-cols-2 gap-3">
-                    <label className="text-xs font-semibold text-gray-600">Academic Year
-                        <select name="academicYear" value={form.academicYear} onChange={handleChange} className="mt-1 w-full border rounded-lg p-2 text-sm">
-                            {(academicYears.length ? academicYears.map(y => y.label) : ['2026-2027', '2025-2026']).map(y => <option key={y} value={y}>{y}</option>)}
-                        </select>
-                    </label>
-                    <label className="text-xs font-semibold text-gray-600">Semester
-                        <select name="semester" value={form.semester} onChange={handleChange} className="mt-1 w-full border rounded-lg p-2 text-sm">
-                            {[1, 2, 3, 4, 5, 6, 7, 8].map(s => <option key={s} value={s}>{s}</option>)}
-                        </select>
-                    </label>
-                    <label className="text-xs font-semibold text-gray-600">Department
-                        <select name="department" value={form.department} onChange={handleChange} className="mt-1 w-full border rounded-lg p-2 text-sm">
-                            {departments.map(d => <option key={d} value={d}>{d}</option>)}
-                        </select>
-                    </label>
-                    <label className="text-xs font-semibold text-gray-600">Division
-                        <select name="division" value={form.division} onChange={handleChange} className="mt-1 w-full border rounded-lg p-2 text-sm">
-                            <option value="">Select division</option>
-                            {divisions.map(d => <option key={d} value={d}>{d}</option>)}
-                        </select>
-                    </label>
-                    <label className="text-xs font-semibold text-gray-600">Subject
-                        <input list="classSubjects" name="subject" value={form.subject} onChange={handleChange} placeholder="Select an allocated subject" className="mt-1 w-full border rounded-lg p-2 text-sm" />
-                        <datalist id="classSubjects">
-                            {classSubjects.map(s => <option key={s.subjectCode || s.subject} value={s.subject}>{s.subjectCode} · Sem {form.semester} · {s.subjectType}</option>)}
-                        </datalist>
-                    </label>
-                    <label className="text-xs font-semibold text-gray-600">Subject Code
-                        <input name="subjectCode" value={form.subjectCode} onChange={handleChange} placeholder="auto-filled" disabled className="mt-1 w-full border rounded-lg p-2 text-sm bg-gray-50 text-gray-500" />
-                    </label>
-                    <label className="text-xs font-semibold text-gray-600">Exam Type
-                        <select name="examType" value={form.examType} onChange={handleChange} className="mt-1 w-full border rounded-lg p-2 text-sm">
-                            {EXAM_TYPES.map(t => <option key={t} value={t}>{t}</option>)}
-                        </select>
-                    </label>
-                    <label className="text-xs font-semibold text-gray-600">Exam Date
-                        <input type="date" name="examDate" value={form.examDate} onChange={handleChange} className="mt-1 w-full border rounded-lg p-2 text-sm" />
-                    </label>
-                    <label className="text-xs font-semibold text-gray-600">Start Time
-                        <input type="time" name="startTime" value={form.startTime} onChange={handleChange} className="mt-1 w-full border rounded-lg p-2 text-sm" />
-                    </label>
-                    <label className="text-xs font-semibold text-gray-600">End Time
-                        <input type="time" name="endTime" value={form.endTime} onChange={handleChange} className="mt-1 w-full border rounded-lg p-2 text-sm" />
-                    </label>
-                    <label className="text-xs font-semibold text-gray-600">Exam Hall (Room)
-                        <select name="room" value={form.room} onChange={handleChange} className="mt-1 w-full border rounded-lg p-2 text-sm">
-                            <option value="">No hall assigned</option>
-                            {rooms.filter(r => r.status === 'Active').map(r => <option key={r._id} value={r._id}>{r.roomNumber} (Cap {r.capacity})</option>)}
-                        </select>
-                    </label>
-                    <label className="text-xs font-semibold text-gray-600">Max Marks
-                        <input type="number" name="maxMarks" value={form.maxMarks} onChange={handleChange} className="mt-1 w-full border rounded-lg p-2 text-sm" />
-                    </label>
-                    <label className="text-xs font-semibold text-gray-600">Passing Marks
-                        <input type="number" name="passingMarks" value={form.passingMarks} onChange={handleChange} className="mt-1 w-full border rounded-lg p-2 text-sm" />
-                    </label>
-                    <label className="text-xs font-semibold text-gray-600">Duration (min)
-                        <input type="number" name="duration" value={autoDuration} onChange={handleChange} placeholder="auto" className="mt-1 w-full border rounded-lg p-2 text-sm" />
-                    </label>
-                    <label className="text-xs font-semibold text-gray-600">Priority
-                        <select name="priority" value={form.priority} onChange={handleChange} className="mt-1 w-full border rounded-lg p-2 text-sm">
-                            {['Normal', 'High', 'Urgent'].map(p => <option key={p} value={p}>{p}</option>)}
-                        </select>
-                    </label>
-                    <label className="col-span-2 text-xs font-semibold text-gray-600">Instructions
-                        <textarea name="instructions" value={form.instructions} onChange={handleChange} rows="2" className="mt-1 w-full border rounded-lg p-2 text-sm" />
-                    </label>
-                </div>
-                <div className="flex justify-end gap-2 mt-5">
-                    <button onClick={() => setShowModal(false)} className="px-4 py-2 text-sm font-semibold text-gray-600 bg-gray-100 hover:bg-gray-200 rounded-lg">Cancel</button>
-                    <button onClick={submitSingle} disabled={submitting} className="px-4 py-2 text-sm font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg disabled:opacity-50">
-                        {submitting ? 'Saving...' : editingId ? 'Save Changes' : 'Create Entry'}
-                    </button>
-                </div>
-            </div>
-        </div>
-    );
-
-    const confirmModal = confirmExam && (
-        <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50">
-            <div className="bg-white rounded-xl shadow-2xl w-[420px] p-6">
-                <h3 className="text-base font-bold text-gray-800 mb-2">Confirm {confirmAction === 'cancel' ? 'Cancel' : confirmAction} Exam</h3>
-                <p className="text-sm text-gray-600 mb-4">
-                    {confirmAction === 'cancel'
-                        ? `Cancel ${confirmExam.subject} (${confirmExam.division}) on ${formatDate(confirmExam.examDate)}? This cannot be undone.`
-                        : confirmAction === 'archive'
-                            ? `Archive ${confirmExam.subject} (${confirmExam.division})?`
-                            : confirmAction === 'duplicate'
-                                ? `Create a draft copy of ${confirmExam.subject} (${confirmExam.division}) for ${confirmExam.academicYear}?`
-                                : `Publish ${confirmExam.subject} (${confirmExam.division}) to students and the academic calendar?`}
-                </p>
-                <div className="flex justify-end gap-2">
-                    <button onClick={() => setConfirmAction(null)} className="px-4 py-2 text-sm font-semibold text-gray-600 bg-gray-100 hover:bg-gray-200 rounded-lg">Close</button>
-                    <button onClick={() => runAction(confirmExam, confirmAction)} className="px-4 py-2 text-sm font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg">Confirm</button>
-                </div>
-            </div>
-        </div>
-    );
+    }, [filteredExams]);
 
     return (
-        <div className="p-6 space-y-6">
-            <div className="flex flex-wrap justify-between items-center gap-3">
-                <div>
-                    <h1 className="text-2xl font-bold text-gray-800">Exam Timetable</h1>
-                    <p className="text-sm text-gray-500">Manage the final examination timetable for {user?.name || ''}</p>
-                </div>
-                <button onClick={openCreate} className="flex items-center gap-2 px-4 py-2.5 text-sm font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg">
-                    <FaPlus /> New Timetable Entry
-                </button>
-            </div>
-
-            {/* Summary cards */}
-            <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
-                {[
-                    { label: 'Total Exams', value: exams.length, color: 'text-slate-700 bg-slate-50 border-slate-200' },
-                    { label: 'Today', value: todayCount, color: 'text-sky-700 bg-sky-50 border-sky-200' },
-                    { label: 'Upcoming', value: upcomingCount, color: 'text-emerald-700 bg-emerald-50 border-emerald-200' },
-                    { label: 'Completed', value: completedCount, color: 'text-gray-600 bg-gray-100 border-gray-200' },
-                    { label: 'Cancelled', value: exams.filter(e => e.status === 'cancelled').length, color: 'text-red-700 bg-red-50 border-red-200' },
-                ].map(card => (
-                    <div key={card.label} className={`border rounded-xl p-4 ${card.color}`}>
-                        <div className="text-xs font-semibold uppercase tracking-wide opacity-70">{card.label}</div>
-                        <div className="text-3xl font-bold mt-1">{card.value}</div>
-                    </div>
-                ))}
-                {stats?.countdown ? (
-                    <div className="border rounded-xl p-4 bg-indigo-50 border-indigo-200 text-indigo-700">
-                        <div className="text-xs font-semibold uppercase tracking-wide opacity-70">Next Exam in</div>
-                        <div className="text-3xl font-bold mt-1">{stats.countdown} days</div>
-                    </div>
-                ) : null}
-            </div>
-
-            {/* Toolbar */}
-            <div className="flex flex-wrap items-center gap-3 bg-white border rounded-xl p-4">
-                <input value={searchTerm} onChange={e => setSearchTerm(e.target.value)} placeholder="Search subject / code / division / venue" className="border rounded-lg px-3 py-2 text-sm flex-1 min-w-[220px]" />
-                <select value={filterDepartment} onChange={e => setFilterDepartment(e.target.value)} className="border rounded-lg px-3 py-2 text-sm">
-                    <option value="">All Departments</option>
-                    {departments.map(d => <option key={d} value={d}>{d}</option>)}
-                </select>
-                <select value={filterSemester} onChange={e => setFilterSemester(e.target.value)} className="border rounded-lg px-3 py-2 text-sm">
-                    <option value="">All Semesters</option>
-                    {[1,2,3,4,5,6,7,8].map(s => <option key={s} value={s}>Sem {s}</option>)}
-                </select>
-                <select value={filterType} onChange={e => setFilterType(e.target.value)} className="border rounded-lg px-3 py-2 text-sm">
-                    <option value="">All Types</option>
-                    {EXAM_TYPES.map(t => <option key={t} value={t}>{t}</option>)}
-                </select>
-                <select value={filterStatus} onChange={e => setFilterStatus(e.target.value)} className="border rounded-lg px-3 py-2 text-sm">
-                    <option value="">All Statuses</option>
-                    {Object.keys(statusConfig).map(s => <option key={s} value={s}>{statusConfig[s].label}</option>)}
-                </select>
-                <div className="border rounded-lg overflow-hidden flex">
-                    {['timetable', 'list'].map(v => (
-                        <button key={v} onClick={() => setView(v)} className={`px-4 py-2 text-sm font-semibold ${view === v ? 'bg-indigo-600 text-white' : 'bg-white text-gray-600 hover:bg-gray-50'}`}>
-                            {v === 'timetable' ? 'Timetable' : 'List'}
+        <div className="p-4 sm:p-6 space-y-6 max-w-7xl mx-auto bg-slate-50/50 min-h-screen">
+            {/* Standard ERP Header */}
+            <AdminPageHeader
+                category="EXAMINATION OFFICER"
+                title="Exam Timetable"
+                description="Manage examination schedules, dates, times, halls, and academic divisions."
+                actions={
+                    <>
+                        <button
+                            type="button"
+                            onClick={loadData}
+                            disabled={loading}
+                            className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors shadow-sm disabled:opacity-50"
+                        >
+                            <FaSync className={loading ? 'animate-spin' : ''} />
+                            <span>Refresh</span>
                         </button>
-                    ))}
+                        <button
+                            type="button"
+                            onClick={openCreateModal}
+                            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg shadow-sm transition-colors"
+                        >
+                            <FaPlus />
+                            <span>New Timetable Entry</span>
+                        </button>
+                    </>
+                }
+            />
+
+            {/* Compact KPI Statistics Strip */}
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 sm:gap-4">
+                <AdminMetricCard
+                    title="Total Exams"
+                    value={metrics.total}
+                    subtitle="Recorded schedules"
+                    icon={FaCalendarAlt}
+                />
+                <AdminMetricCard
+                    title="Today's Exams"
+                    value={metrics.today}
+                    subtitle="Conducting today"
+                    icon={FaClock}
+                    accentColor="text-blue-700"
+                />
+                <AdminMetricCard
+                    title="Upcoming"
+                    value={metrics.upcoming}
+                    subtitle="Future dates"
+                    icon={FaCalendarAlt}
+                    accentColor="text-sky-700"
+                />
+                <AdminMetricCard
+                    title="Published"
+                    value={metrics.published}
+                    subtitle="Visible to students"
+                    icon={FaCheckCircle}
+                    accentColor="text-emerald-700"
+                />
+                <AdminMetricCard
+                    title="Drafts"
+                    value={metrics.drafts}
+                    subtitle="Awaiting final review"
+                    icon={FaInfoCircle}
+                    accentColor="text-slate-600"
+                />
+            </div>
+
+            {/* Compact Filter Toolbar & View Switcher */}
+            <div className="bg-white p-3.5 rounded-xl border border-slate-200/80 shadow-sm flex flex-col md:flex-row gap-3 items-stretch md:items-center justify-between">
+                <div className="flex flex-1 flex-col sm:flex-row gap-2.5 items-center">
+                    <div className="relative w-full sm:w-64">
+                        <FaSearch className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-xs" />
+                        <input
+                            type="text"
+                            placeholder="Search subject, code, division, hall..."
+                            value={searchTerm}
+                            onChange={(e) => setSearchTerm(e.target.value)}
+                            className="w-full pl-8 pr-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-blue-500 focus:bg-white text-slate-800 placeholder-slate-400"
+                        />
+                    </div>
+
+                    <div className="flex flex-wrap gap-2 w-full sm:w-auto">
+                        <select
+                            value={filterDepartment}
+                            onChange={(e) => setFilterDepartment(e.target.value)}
+                            className="px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-700 font-medium focus:outline-none focus:ring-1 focus:ring-blue-500"
+                        >
+                            <option value="">All Departments</option>
+                            {departments.map(d => <option key={d} value={d}>{d}</option>)}
+                        </select>
+
+                        <select
+                            value={filterSemester}
+                            onChange={(e) => setFilterSemester(e.target.value)}
+                            className="px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-700 font-medium focus:outline-none focus:ring-1 focus:ring-blue-500"
+                        >
+                            <option value="">All Semesters</option>
+                            {[1, 2, 3, 4, 5, 6, 7, 8].map(s => <option key={s} value={s}>Semester {s}</option>)}
+                        </select>
+
+                        <select
+                            value={filterType}
+                            onChange={(e) => setFilterType(e.target.value)}
+                            className="px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-700 font-medium focus:outline-none focus:ring-1 focus:ring-blue-500"
+                        >
+                            <option value="">All Types</option>
+                            {EXAM_TYPES.map(t => <option key={t} value={t}>{t}</option>)}
+                        </select>
+
+                        <select
+                            value={filterStatus}
+                            onChange={(e) => setFilterStatus(e.target.value)}
+                            className="px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-700 font-medium focus:outline-none focus:ring-1 focus:ring-blue-500"
+                        >
+                            <option value="">All Status</option>
+                            <option value="draft">Draft</option>
+                            <option value="pending_registrar">Pending Registrar</option>
+                            <option value="published">Published</option>
+                            <option value="cancelled">Cancelled</option>
+                        </select>
+                    </div>
+                </div>
+
+                {/* View Switcher: Schedule / List vs Calendar */}
+                <div className="flex items-center gap-2 self-end md:self-center">
+                    <div className="inline-flex rounded-lg border border-slate-200 p-0.5 bg-slate-50">
+                        <button
+                            type="button"
+                            onClick={() => setView('list')}
+                            className={`inline-flex items-center gap-1.5 px-3 py-1 text-xs font-semibold rounded-md transition-colors ${
+                                view === 'list' ? 'bg-white text-blue-700 shadow-xs' : 'text-slate-600 hover:text-slate-900'
+                            }`}
+                        >
+                            <FaList className="text-[11px]" />
+                            <span>Schedule / List</span>
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => setView('calendar')}
+                            className={`inline-flex items-center gap-1.5 px-3 py-1 text-xs font-semibold rounded-md transition-colors ${
+                                view === 'calendar' ? 'bg-white text-blue-700 shadow-xs' : 'text-slate-600 hover:text-slate-900'
+                            }`}
+                        >
+                            <FaCalendarAlt className="text-[11px]" />
+                            <span>Calendar</span>
+                        </button>
+                    </div>
                 </div>
             </div>
 
-            {loading ? (
-                <div className="flex justify-center py-16"><p className="text-sm text-gray-500">Loading timetable…</p></div>
-            ) : filtered.length === 0 ? (
-                <div className="bg-white border rounded-xl p-10 text-center text-gray-500 text-sm">
-                    No exams match the current view. Use "New Timetable Entry" to schedule examinations.
-                </div>
-            ) : view === 'timetable' ? (
-                <div className="bg-white border rounded-xl">
-                    <div className="flex items-center justify-between px-4 py-3 border-b">
-                        <button onClick={() => changeMonth(-1)} className="p-2 hover:bg-gray-100 rounded-lg"><FaChevronLeft /></button>
-                        <h3 className="font-bold text-gray-800">{month.toLocaleDateString('en-IN', { month: 'long', year: 'numeric' })}</h3>
-                        <button onClick={() => changeMonth(1)} className="p-2 hover:bg-gray-100 rounded-lg"><FaChevronRight /></button>
-                    </div>
-                    {/* Day columns for the month with exams */}
-                    <div className="grid gap-2 p-3 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-                        {monthDays.filter(Boolean).map(day => {
-                            const key = day.toDateString();
-                            const dayExams = upcomingOnDay(key);
-                            if (dayExams.length === 0) return null;
-                            return (
-                                <div key={key} className={`border rounded-lg p-3 ${key === todayKey ? 'bg-indigo-50 border-indigo-300' : 'bg-gray-50'}`}>
-                                    <div className="flex items-center justify-between mb-2">
-                                        <span className="text-xs font-bold text-gray-700">{formatDate(day)}</span>
-                                        <span className="text-[10px] font-semibold text-indigo-600">{dayExams.length} exam(s)</span>
-                                    </div>
-                                    <div className="space-y-2">
-                                        {dayExams.map(exam => (
-                                            <div key={exam._id} className="bg-white border rounded-lg p-2.5">
-                                                <div className="flex items-center justify-between">
-                                                    <span className="text-xs font-bold text-gray-800">{formatTime(exam.startTime)} - {formatTime(exam.endTime)}</span>
-                                                    <button onClick={() => openEdit(exam)} className="text-indigo-600 hover:text-indigo-800 text-xs"><FaEdit /></button>
-                                                </div>
-                                                <div className="mt-1 flex items-center gap-2">
+            {/* VIEW 1: Primary Data Table (Default) */}
+            {view === 'list' && (
+                <div className="bg-white border border-slate-200/80 rounded-xl shadow-sm overflow-hidden">
+                    {loading ? (
+                        <div className="p-12 text-center text-slate-500">
+                            <div className="w-8 h-8 border-2 border-blue-600 border-t-transparent rounded-full animate-spin mx-auto mb-3" />
+                            <p className="text-xs font-semibold">Loading exam schedules...</p>
+                        </div>
+                    ) : filteredExams.length === 0 ? (
+                        <div className="p-12 text-center text-slate-500">
+                            <FaCalendarAlt className="mx-auto text-3xl text-slate-300 mb-2" />
+                            <p className="text-sm font-semibold text-slate-700">No examination schedules match your filters</p>
+                            <p className="text-xs text-slate-400 mt-0.5">Try resetting search criteria or create a new timetable entry.</p>
+                        </div>
+                    ) : (
+                        <div className="overflow-x-auto">
+                            <table className="w-full text-left text-xs border-collapse">
+                                <thead>
+                                    <tr className="bg-slate-50/80 border-b border-slate-200/80 text-[11px] font-bold text-slate-500 uppercase tracking-wider">
+                                        <th className="py-3 px-4">Date</th>
+                                        <th className="py-3 px-3">Time</th>
+                                        <th className="py-3 px-4">Subject & Code</th>
+                                        <th className="py-3 px-3">Division</th>
+                                        <th className="py-3 px-3">Semester</th>
+                                        <th className="py-3 px-3">Exam Type</th>
+                                        <th className="py-3 px-3">Exam Hall</th>
+                                        <th className="py-3 px-3">Status</th>
+                                        <th className="py-3 px-4 text-right">Actions</th>
+                                    </tr>
+                                </thead>
+                                <tbody className="divide-y divide-slate-100">
+                                    {filteredExams.map(exam => {
+                                        const dateStr = formatDate(exam.examDate);
+                                        const timeStr = `${formatTime(exam.startTime)} – ${formatTime(exam.endTime)}`;
+                                        const isEditable = ['draft', 'rejected', 'pending_registrar'].includes(exam.status);
+
+                                        return (
+                                            <tr key={exam._id} className="hover:bg-slate-50/70 transition-colors">
+                                                {/* Date */}
+                                                <td className="py-3 px-4 whitespace-nowrap font-bold text-slate-800">
+                                                    {dateStr}
+                                                </td>
+
+                                                {/* Time */}
+                                                <td className="py-3 px-3 whitespace-nowrap text-slate-600 text-[11px]">
+                                                    {timeStr}
+                                                    {exam.duration && (
+                                                        <div className="text-[10px] text-slate-400 font-normal">
+                                                            {exam.duration}
+                                                        </div>
+                                                    )}
+                                                </td>
+
+                                                {/* Subject & Code */}
+                                                <td className="py-3 px-4 max-w-xs">
+                                                    <div className="font-bold text-slate-800 text-sm leading-snug">
+                                                        {exam.subject}
+                                                    </div>
+                                                    <div className="text-[11px] text-slate-400 font-mono mt-0.5">
+                                                        {exam.subjectCode || '—'} {exam.credits ? `• ${exam.credits} cr` : ''}
+                                                    </div>
+                                                </td>
+
+                                                {/* Division */}
+                                                <td className="py-3 px-3 whitespace-nowrap font-semibold text-slate-700">
+                                                    {exam.division}
+                                                </td>
+
+                                                {/* Semester */}
+                                                <td className="py-3 px-3 whitespace-nowrap text-slate-600">
+                                                    Sem {exam.semester}
+                                                </td>
+
+                                                {/* Exam Type */}
+                                                <td className="py-3 px-3 whitespace-nowrap">
                                                     <TypeBadge type={exam.examType} />
+                                                </td>
+
+                                                {/* Hall */}
+                                                <td className="py-3 px-3 whitespace-nowrap text-slate-600 text-[11px]">
+                                                    {exam.venue || exam.room?.roomNumber ? (
+                                                        <span className="flex items-center gap-1 text-slate-700 font-medium">
+                                                            <FaMapMarkerAlt className="text-slate-400 text-[10px]" />
+                                                            {exam.venue || exam.room?.roomNumber}
+                                                        </span>
+                                                    ) : (
+                                                        <span className="text-slate-400 italic">No hall assigned</span>
+                                                    )}
+                                                </td>
+
+                                                {/* Status */}
+                                                <td className="py-3 px-3 whitespace-nowrap">
                                                     <StatusPill status={exam.status} />
+                                                </td>
+
+                                                {/* Actions */}
+                                                <td className="py-3 px-4 whitespace-nowrap text-right">
+                                                    <div className="inline-flex items-center gap-1">
+                                                        {/* Eye Icon Only for View Details */}
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => setViewingExam(exam)}
+                                                            title="View exam details"
+                                                            aria-label="View exam details"
+                                                            className="p-1.5 text-slate-500 hover:text-blue-600 hover:bg-blue-50 rounded-md transition-colors"
+                                                        >
+                                                            <FaEye className="text-xs" />
+                                                        </button>
+
+                                                        {/* Edit action */}
+                                                        {isEditable && (
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => openEditModal(exam)}
+                                                                title="Edit timetable entry"
+                                                                aria-label="Edit timetable entry"
+                                                                className="p-1.5 text-slate-500 hover:text-amber-600 hover:bg-amber-50 rounded-md transition-colors"
+                                                            >
+                                                                <FaEdit className="text-xs" />
+                                                            </button>
+                                                        )}
+
+                                                        {/* Contextual actions */}
+                                                        {exam.status === 'draft' && (
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => handleAction('send-to-registrar', exam)}
+                                                                title="Send to Registrar for approval"
+                                                                aria-label="Submit for approval"
+                                                                className="inline-flex items-center gap-1 px-2 py-1 text-[10px] font-semibold text-blue-700 bg-blue-50 border border-blue-200 hover:bg-blue-100 rounded-md transition-colors"
+                                                            >
+                                                                <FaPaperPlane className="text-[9px]" />
+                                                                <span>Submit</span>
+                                                            </button>
+                                                        )}
+
+                                                        {exam.status === 'approved' && (
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => handleAction('publish', exam)}
+                                                                title="Publish exam schedule"
+                                                                aria-label="Publish exam schedule"
+                                                                className="inline-flex items-center gap-1 px-2 py-1 text-[10px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 rounded-md transition-colors"
+                                                            >
+                                                                <FaCheckCircle className="text-[9px]" />
+                                                                <span>Publish</span>
+                                                            </button>
+                                                        )}
+
+                                                        {['draft', 'pending_registrar'].includes(exam.status) && (
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => {
+                                                                    setConfirmAction('cancel');
+                                                                    setConfirmExam(exam);
+                                                                }}
+                                                                title="Cancel examination"
+                                                                aria-label="Cancel examination"
+                                                                className="p-1.5 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-md transition-colors"
+                                                            >
+                                                                <FaBan className="text-xs" />
+                                                            </button>
+                                                        )}
+                                                    </div>
+                                                </td>
+                                            </tr>
+                                        );
+                                    })}
+                                </tbody>
+                            </table>
+                        </div>
+                    )}
+                </div>
+            )}
+
+            {/* VIEW 2: Compact Calendar View */}
+            {view === 'calendar' && (
+                <div className="bg-white border border-slate-200/80 rounded-xl shadow-sm p-4 space-y-3">
+                    {/* Calendar Month Controls */}
+                    <div className="flex items-center justify-between">
+                        <h3 className="font-bold text-slate-800 text-sm">
+                            {month.toLocaleString('default', { month: 'long', year: 'numeric' })}
+                        </h3>
+                        <div className="flex items-center gap-1">
+                            <button
+                                type="button"
+                                onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() - 1, 1))}
+                                className="p-1.5 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 transition-colors"
+                            >
+                                <FaChevronLeft className="text-xs" />
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    const d = new Date();
+                                    setMonth(new Date(d.getFullYear(), d.getMonth(), 1));
+                                }}
+                                className="px-2.5 py-1 text-xs font-semibold text-slate-700 border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors"
+                            >
+                                Today
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => setMonth(new Date(month.getFullYear(), month.getMonth() + 1, 1))}
+                                className="p-1.5 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 transition-colors"
+                            >
+                                <FaChevronRight className="text-xs" />
+                            </button>
+                        </div>
+                    </div>
+
+                    {/* Weekday headers */}
+                    <div className="grid grid-cols-7 gap-1 text-center font-bold text-[11px] text-slate-500 uppercase tracking-wider py-1 border-b border-slate-100">
+                        {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map(d => (
+                            <div key={d}>{d}</div>
+                        ))}
+                    </div>
+
+                    {/* Day cells */}
+                    <div className="grid grid-cols-7 gap-1.5">
+                        {monthDays.map((d, i) => {
+                            if (!d) return <div key={`empty-${i}`} className="min-h-[90px] bg-slate-50/40 rounded-lg" />;
+                            const key = formatDateInput(d);
+                            const dayExams = examsByDate[key] || [];
+                            const isToday = formatDateInput(d) === formatDateInput(new Date());
+
+                            return (
+                                <div
+                                    key={key}
+                                    className={`min-h-[90px] p-2 rounded-lg border transition-colors flex flex-col ${
+                                        isToday
+                                            ? 'bg-blue-50/40 border-blue-300'
+                                            : dayExams.length > 0
+                                                ? 'bg-white border-slate-200/90'
+                                                : 'bg-white/60 border-slate-200/50'
+                                    }`}
+                                >
+                                    <div className="flex items-center justify-between text-xs mb-1">
+                                        <span className={`font-bold ${isToday ? 'text-blue-700' : 'text-slate-700'}`}>
+                                            {d.getDate()}
+                                        </span>
+                                        {dayExams.length > 0 && (
+                                            <span className="text-[10px] font-semibold text-slate-500">
+                                                {dayExams.length} exam{dayExams.length > 1 ? 's' : ''}
+                                            </span>
+                                        )}
+                                    </div>
+
+                                    <div className="space-y-1 overflow-y-auto max-h-24">
+                                        {dayExams.map(ex => (
+                                            <button
+                                                key={ex._id}
+                                                type="button"
+                                                onClick={() => setViewingExam(ex)}
+                                                className="w-full text-left p-1 rounded bg-slate-50 hover:bg-blue-50 border border-slate-200/80 text-[10px] leading-tight transition-colors truncate block"
+                                            >
+                                                <div className="font-bold text-slate-800 truncate">{ex.subject}</div>
+                                                <div className="text-slate-500 font-normal truncate">
+                                                    {ex.division} • {formatTime(ex.startTime)}
                                                 </div>
-                                                <p className="mt-1 text-sm font-semibold text-gray-800">{exam.subject} <span className="text-gray-400 text-xs">({exam.subjectCode})</span></p>
-                                                <p className="text-xs text-gray-500">{exam.department} · {exam.division} · Sem {exam.semester}</p>
-                                                <p className="text-xs text-gray-500">{exam.venue || 'No hall assigned'}</p>
-                                            </div>
+                                            </button>
                                         ))}
                                     </div>
                                 </div>
@@ -478,54 +753,411 @@ const ExamTimetable = () => {
                         })}
                     </div>
                 </div>
-            ) : (
-                <div className="bg-white border rounded-xl overflow-x-auto">
-                    <table className="w-full text-sm">
-                        <thead>
-                            <tr className="border-b bg-gray-50 text-left text-xs font-bold uppercase tracking-wide text-gray-500">
-                                <th className="px-4 py-3">Date</th>
-                                <th className="px-4 py-3">Time</th>
-                                <th className="px-4 py-3">Type</th>
-                                <th className="px-4 py-3">Subject</th>
-                                <th className="px-4 py-3">Class</th>
-                                <th className="px-4 py-3">Venue</th>
-                                <th className="px-4 py-3">Status</th>
-                                <th className="px-4 py-3 text-right">Actions</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            {filtered.map(exam => (
-                                <tr key={exam._id} className="border-b hover:bg-gray-50">
-                                    <td className="px-4 py-3 whitespace-nowrap">{formatDate(exam.examDate)}</td>
-                                    <td className="px-4 py-3 whitespace-nowrap">{formatTime(exam.startTime)}</td>
-                                    <td className="px-4 py-3"><TypeBadge type={exam.examType} /></td>
-                                    <td className="px-4 py-3">
-                                        <span className="font-semibold text-gray-800">{exam.subject}</span>
-                                        <span className="text-xs text-gray-400"> ({exam.subjectCode})</span>
-                                    </td>
-                                    <td className="px-4 py-3">{exam.division} · Sem {exam.semester}</td>
-                                    <td className="px-4 py-3">{exam.venue || '—'}</td>
-                                    <td className="px-4 py-3"><StatusPill status={exam.status} /></td>
-                                    <td className="px-4 py-3 text-right">
-                                        <div className="inline-flex gap-1">
-                                            {canEdit(exam) && <button onClick={() => openEdit(exam)} title="Edit" className="p-1.5 text-indigo-600 hover:bg-indigo-50 rounded"><FaEdit /></button>}
-                                            {canPublish(exam) && <button onClick={() => { setConfirmExam(exam); setConfirmAction('publish'); }} title="Publish" className="p-1.5 text-emerald-600 hover:bg-emerald-50 rounded"><FaCheck /></button>}
-                                            {canEdit(exam) && <button onClick={() => { setConfirmExam(exam); setConfirmAction('sendToRegistrar'); }} title="Send to Registrar" className="p-1.5 text-amber-600 hover:bg-amber-50 rounded"><FaPaperPlane /></button>}
-                                            {canEdit(exam) && <button onClick={() => { setConfirmExam(exam); setConfirmAction('sendForApproval'); }} title="Send for Approval" className="p-1.5 text-sky-600 hover:bg-sky-50 rounded"><FaCalendarAlt /></button>}
-                                            {canCancel(exam) && <button onClick={() => { setConfirmExam(exam); setConfirmAction('cancel'); }} title="Cancel" className="p-1.5 text-red-600 hover:bg-red-50 rounded"><FaTimes /></button>}
-                                            {(exam.status === 'published' || exam.status === 'archived') && <button onClick={() => { setConfirmExam(exam); setConfirmAction('duplicate'); }} title="Duplicate" className="p-1.5 text-gray-600 hover:bg-gray-100 rounded"><FaCopy /></button>}
-                                            {canEdit(exam) && <button onClick={() => { setConfirmExam(exam); setConfirmAction('archive'); }} title="Archive" className="p-1.5 text-slate-600 hover:bg-slate-100 rounded"><FaArchive /></button>}
-                                        </div>
-                                    </td>
-                                </tr>
-                            ))}
-                        </tbody>
-                    </table>
-                </div>
             )}
 
-            {showModal && modal}
-            {confirmModal}
+            {/* Read-Only Exam Details Modal */}
+            <AdminModal
+                isOpen={!!viewingExam}
+                onClose={() => setViewingExam(null)}
+                title={viewingExam?.subject || 'Exam Details'}
+                subtitle={`${viewingExam?.subjectCode || '—'} • ${viewingExam?.examType || 'Examination'}`}
+                icon={FaCalendarAlt}
+                maxWidth="max-w-2xl"
+                footer={
+                    <div className="flex items-center justify-between w-full">
+                        <div className="flex items-center gap-2">
+                            {viewingExam && ['draft', 'rejected'].includes(viewingExam.status) && (
+                                <button
+                                    type="button"
+                                    onClick={() => {
+                                        const toEdit = viewingExam;
+                                        setViewingExam(null);
+                                        openEditModal(toEdit);
+                                    }}
+                                    className="px-3 py-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 shadow-sm"
+                                >
+                                    Edit Schedule
+                                </button>
+                            )}
+                        </div>
+                        <button
+                            type="button"
+                            onClick={() => setViewingExam(null)}
+                            className="px-3.5 py-1.5 text-xs font-semibold text-white bg-slate-800 hover:bg-slate-900 rounded-lg shadow-sm"
+                        >
+                            Close
+                        </button>
+                    </div>
+                }
+            >
+                {viewingExam && (
+                    <div className="space-y-4">
+                        {/* Meta Grid */}
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 bg-slate-50 p-3 rounded-lg border border-slate-200/80 text-xs">
+                            <div>
+                                <div className="text-[10px] uppercase font-bold text-slate-400">Department</div>
+                                <div className="font-semibold text-slate-800 mt-0.5">{viewingExam.department}</div>
+                            </div>
+                            <div>
+                                <div className="text-[10px] uppercase font-bold text-slate-400">Semester & Division</div>
+                                <div className="font-semibold text-slate-800 mt-0.5">Sem {viewingExam.semester} • Div {viewingExam.division}</div>
+                            </div>
+                            <div>
+                                <div className="text-[10px] uppercase font-bold text-slate-400">Academic Year</div>
+                                <div className="font-semibold text-slate-800 mt-0.5">{viewingExam.academicYear}</div>
+                            </div>
+                            <div>
+                                <div className="text-[10px] uppercase font-bold text-slate-400">Status</div>
+                                <div className="mt-0.5"><StatusPill status={viewingExam.status} /></div>
+                            </div>
+                            <div>
+                                <div className="text-[10px] uppercase font-bold text-slate-400">Date</div>
+                                <div className="font-semibold text-slate-800 mt-0.5">{formatDate(viewingExam.examDate)}</div>
+                            </div>
+                            <div>
+                                <div className="text-[10px] uppercase font-bold text-slate-400">Timing</div>
+                                <div className="font-semibold text-slate-800 mt-0.5">{formatTime(viewingExam.startTime)} – {formatTime(viewingExam.endTime)}</div>
+                            </div>
+                            <div>
+                                <div className="text-[10px] uppercase font-bold text-slate-400">Duration</div>
+                                <div className="font-semibold text-slate-800 mt-0.5">{viewingExam.duration || '—'}</div>
+                            </div>
+                            <div>
+                                <div className="text-[10px] uppercase font-bold text-slate-400">Exam Hall / Venue</div>
+                                <div className="font-semibold text-slate-800 mt-0.5">{viewingExam.venue || viewingExam.room?.roomNumber || 'None'}</div>
+                            </div>
+                            <div>
+                                <div className="text-[10px] uppercase font-bold text-slate-400">Max Marks</div>
+                                <div className="font-semibold text-slate-800 mt-0.5">{viewingExam.maxMarks}</div>
+                            </div>
+                            <div>
+                                <div className="text-[10px] uppercase font-bold text-slate-400">Passing Marks</div>
+                                <div className="font-semibold text-slate-800 mt-0.5">{viewingExam.passingMarks}</div>
+                            </div>
+                            <div>
+                                <div className="text-[10px] uppercase font-bold text-slate-400">Credits</div>
+                                <div className="font-semibold text-slate-800 mt-0.5">{viewingExam.credits || '—'}</div>
+                            </div>
+                            <div>
+                                <div className="text-[10px] uppercase font-bold text-slate-400">Priority</div>
+                                <div className="font-semibold text-slate-800 mt-0.5">{viewingExam.priority || 'Normal'}</div>
+                            </div>
+                        </div>
+
+                        {/* Instructions */}
+                        {viewingExam.instructions && (
+                            <div>
+                                <label className="text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1 block">Instructions & Guidelines</label>
+                                <div className="bg-white p-3 rounded-lg border border-slate-200 text-xs text-slate-800 whitespace-pre-wrap leading-relaxed shadow-xs">
+                                    {viewingExam.instructions}
+                                </div>
+                            </div>
+                        )}
+                    </div>
+                )}
+            </AdminModal>
+
+            {/* Create / Edit Timetable Modal (5 Structured Sections) */}
+            <AdminModal
+                isOpen={showModal}
+                onClose={() => setShowModal(false)}
+                title={editingId ? 'Edit Exam Timetable Entry' : 'Create New Timetable Entry'}
+                subtitle="Specify academic context, subject, timing, hall assignment, and evaluation criteria."
+                icon={FaCalendarAlt}
+                maxWidth="max-w-2xl"
+                footer={
+                    <div className="flex items-center justify-end gap-2 w-full">
+                        <button
+                            type="button"
+                            onClick={() => setShowModal(false)}
+                            className="px-3.5 py-2 text-xs font-semibold text-slate-600 bg-white border border-slate-200 rounded-lg hover:bg-slate-50 transition-colors shadow-sm"
+                        >
+                            Cancel
+                        </button>
+                        <button
+                            type="button"
+                            onClick={handleSubmit}
+                            disabled={submitting}
+                            className="px-4 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg shadow-sm transition-colors disabled:opacity-50"
+                        >
+                            {submitting ? 'Saving...' : editingId ? 'Update Timetable Entry' : 'Save Timetable Entry'}
+                        </button>
+                    </div>
+                }
+            >
+                <form onSubmit={handleSubmit} className="space-y-4">
+                    {/* SECTION 1: Academic Context */}
+                    <div className="space-y-2">
+                        <div className="text-[11px] font-bold uppercase tracking-wider text-blue-700 flex items-center gap-1 pb-1 border-b border-slate-100">
+                            <span>1. Academic Context</span>
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                            <div>
+                                <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">Academic Year</label>
+                                <select
+                                    value={form.academicYear}
+                                    onChange={(e) => setForm({ ...form, academicYear: e.target.value })}
+                                    className="w-full px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-800 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                                >
+                                    <option value="">Select Year</option>
+                                    {academicYears.map(y => <option key={y._id || y.label} value={y.label}>{y.label}</option>)}
+                                </select>
+                            </div>
+
+                            <div>
+                                <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">Semester</label>
+                                <select
+                                    value={form.semester}
+                                    onChange={(e) => setForm({ ...form, semester: e.target.value })}
+                                    className="w-full px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-800 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                                >
+                                    {[1, 2, 3, 4, 5, 6, 7, 8].map(s => <option key={s} value={s}>Semester {s}</option>)}
+                                </select>
+                            </div>
+
+                            <div>
+                                <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">Department</label>
+                                <select
+                                    value={form.department}
+                                    onChange={(e) => setForm({ ...form, department: e.target.value })}
+                                    className="w-full px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-800 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                                >
+                                    <option value="">Select Dept</option>
+                                    {departments.map(d => <option key={d} value={d}>{d}</option>)}
+                                </select>
+                            </div>
+
+                            <div>
+                                <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">Division</label>
+                                <select
+                                    value={form.division}
+                                    onChange={(e) => setForm({ ...form, division: e.target.value })}
+                                    className="w-full px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-800 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                                >
+                                    <option value="">Select Division</option>
+                                    {divisions.map(d => <option key={d} value={d}>{d}</option>)}
+                                </select>
+                            </div>
+                        </div>
+                    </div>
+
+                    {/* SECTION 2: Examination & Subject */}
+                    <div className="space-y-2">
+                        <div className="text-[11px] font-bold uppercase tracking-wider text-blue-700 flex items-center gap-1 pb-1 border-b border-slate-100">
+                            <span>2. Examination Details</span>
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                            <div className="sm:col-span-2">
+                                <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+                                    Subject <span className="text-rose-500">*</span>
+                                    {loadingSubjects && <span className="ml-2 text-[10px] text-blue-600">loading subjects...</span>}
+                                </label>
+                                {classSubjects.length > 0 ? (
+                                    <select
+                                        value={form.subject}
+                                        onChange={handleSubjectChange}
+                                        className="w-full px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-800 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                                    >
+                                        <option value="">Select Allocated Subject</option>
+                                        {classSubjects.map(s => (
+                                            <option key={s.subjectCode || s.subject} value={s.subject}>
+                                                {s.subject} ({s.subjectCode}) {s.credits ? `• ${s.credits} cr` : ''}
+                                            </option>
+                                        ))}
+                                    </select>
+                                ) : (
+                                    <input
+                                        type="text"
+                                        value={form.subject}
+                                        onChange={(e) => setForm({ ...form, subject: e.target.value })}
+                                        placeholder="e.g. Programming Fundamentals"
+                                        className="w-full px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-800 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                                    />
+                                )}
+                            </div>
+
+                            <div>
+                                <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+                                    Subject Code
+                                </label>
+                                <input
+                                    type="text"
+                                    value={form.subjectCode}
+                                    onChange={(e) => setForm({ ...form, subjectCode: e.target.value })}
+                                    placeholder="e.g. CSE101"
+                                    className="w-full px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-800 focus:outline-none focus:ring-1 focus:ring-blue-500 font-mono"
+                                />
+                            </div>
+
+                            <div>
+                                <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+                                    Exam Type
+                                </label>
+                                <select
+                                    value={form.examType}
+                                    onChange={(e) => setForm({ ...form, examType: e.target.value })}
+                                    className="w-full px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-800 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                                >
+                                    {EXAM_TYPES.map(t => <option key={t} value={t}>{t}</option>)}
+                                </select>
+                            </div>
+
+                            <div className="sm:col-span-2">
+                                <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+                                    Exam Date <span className="text-rose-500">*</span>
+                                </label>
+                                <input
+                                    type="date"
+                                    value={form.examDate}
+                                    onChange={(e) => setForm({ ...form, examDate: e.target.value })}
+                                    className="w-full px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-800 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                                />
+                            </div>
+                        </div>
+                    </div>
+
+                    {/* SECTION 3: Schedule */}
+                    <div className="space-y-2">
+                        <div className="text-[11px] font-bold uppercase tracking-wider text-blue-700 flex items-center gap-1 pb-1 border-b border-slate-100">
+                            <span>3. Time Schedule & Duration</span>
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                            <div>
+                                <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+                                    Start Time <span className="text-rose-500">*</span>
+                                </label>
+                                <input
+                                    type="time"
+                                    value={form.startTime}
+                                    onChange={(e) => handleTimeChange('startTime', e.target.value)}
+                                    className="w-full px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-800 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                                />
+                            </div>
+
+                            <div>
+                                <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+                                    End Time <span className="text-rose-500">*</span>
+                                </label>
+                                <input
+                                    type="time"
+                                    value={form.endTime}
+                                    onChange={(e) => handleTimeChange('endTime', e.target.value)}
+                                    className="w-full px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-800 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                                />
+                            </div>
+
+                            <div>
+                                <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+                                    Duration
+                                </label>
+                                <input
+                                    type="text"
+                                    value={form.duration}
+                                    onChange={(e) => setForm({ ...form, duration: e.target.value })}
+                                    placeholder="e.g. 3 hours"
+                                    className="w-full px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-800 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                                />
+                            </div>
+                        </div>
+                    </div>
+
+                    {/* SECTION 4: Hall & Marks */}
+                    <div className="space-y-2">
+                        <div className="text-[11px] font-bold uppercase tracking-wider text-blue-700 flex items-center gap-1 pb-1 border-b border-slate-100">
+                            <span>4. Hall Allocation & Grading Criteria</span>
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                            <div className="sm:col-span-2">
+                                <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+                                    Assigned Hall / Venue
+                                </label>
+                                <select
+                                    value={form.room}
+                                    onChange={(e) => handleRoomChange(e.target.value)}
+                                    className="w-full px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-800 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                                >
+                                    <option value="">Select Active Hall</option>
+                                    {rooms.map(r => (
+                                        <option key={r._id} value={r._id}>
+                                            {r.roomNumber} ({r.building?.name || 'Main'}) • Capacity: {r.capacity}
+                                        </option>
+                                    ))}
+                                </select>
+                            </div>
+
+                            <div>
+                                <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+                                    Max Marks
+                                </label>
+                                <input
+                                    type="number"
+                                    value={form.maxMarks}
+                                    onChange={(e) => setForm({ ...form, maxMarks: Number(e.target.value) })}
+                                    className="w-full px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-800 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                                />
+                            </div>
+
+                            <div>
+                                <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+                                    Passing Marks
+                                </label>
+                                <input
+                                    type="number"
+                                    value={form.passingMarks}
+                                    onChange={(e) => setForm({ ...form, passingMarks: Number(e.target.value) })}
+                                    className="w-full px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-800 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                                />
+                            </div>
+                        </div>
+                    </div>
+
+                    {/* SECTION 5: Instructions */}
+                    <div className="space-y-1.5">
+                        <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                            5. Examination Instructions
+                        </label>
+                        <textarea
+                            rows={2}
+                            value={form.instructions}
+                            onChange={(e) => setForm({ ...form, instructions: e.target.value })}
+                            placeholder="e.g. Non-programmable calculators allowed. Reporting time 15 minutes before exam."
+                            className="w-full px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-800 focus:outline-none focus:ring-1 focus:ring-blue-500"
+                        />
+                    </div>
+                </form>
+            </AdminModal>
+
+            {/* Cancel Confirmation Modal */}
+            <AdminModal
+                isOpen={!!confirmAction}
+                onClose={() => setConfirmAction(null)}
+                title="Cancel Examination"
+                subtitle={`Confirm cancellation of ${confirmExam?.subject || 'this exam'}`}
+                icon={FaBan}
+                maxWidth="max-w-md"
+                footer={
+                    <div className="flex items-center justify-end gap-2 w-full">
+                        <button
+                            type="button"
+                            onClick={() => setConfirmAction(null)}
+                            className="px-3.5 py-1.5 text-xs font-semibold text-slate-600 bg-white border border-slate-200 rounded-lg hover:bg-slate-50"
+                        >
+                            Back
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => handleAction('cancel', confirmExam)}
+                            className="px-4 py-1.5 text-xs font-semibold text-white bg-rose-600 hover:bg-rose-700 rounded-lg shadow-sm"
+                        >
+                            Confirm Cancellation
+                        </button>
+                    </div>
+                }
+            >
+                <p className="text-xs text-slate-600 leading-relaxed">
+                    Are you sure you want to cancel the scheduled exam for <b>{confirmExam?.subject}</b> ({confirmExam?.division}) on {formatDate(confirmExam?.examDate)}? Students and faculty will be notified of this cancellation.
+                </p>
+            </AdminModal>
         </div>
     );
 };

@@ -30,6 +30,8 @@ const {
     setMaintenanceStatus,
     getPublicRoutes,
     getMyRegistrations,
+    cancelMyRegistration,
+    getAnnouncements,
     createAnnouncement
 } = require('../controllers/transportController');
 const { protect } = require('../middleware/authMiddleware');
@@ -83,6 +85,7 @@ router.patch('/registrations/:id', ...transportManagerOnly, updateRegistration);
 // students and university staff. Route listing is read-only.
 router.get('/public/routes', protect, authorize('student', 'staff', 'faculty', 'admin'), getPublicRoutes);
 router.get('/public/registrations', protect, authorize('student', 'staff', 'faculty', 'admin'), getMyRegistrations);
+router.post('/public/registrations/:id/cancel', protect, authorize('student', 'staff', 'faculty', 'admin'), cancelMyRegistration);
 
 // Maintenance
 router.get('/maintenance', ...transportManagerOnly, getMaintenance);
@@ -91,6 +94,7 @@ router.patch('/maintenance/:id', ...transportManagerOnly, updateMaintenance);
 router.post('/maintenance/:id/status', ...transportManagerOnly, setMaintenanceStatus);
 
 // Announcements use the existing notification system with transport targeting
+router.get('/announcements', ...transportManagerOnly, getAnnouncements);
 router.post('/announcements', ...transportManagerOnly, createAnnouncement);
 
 module.exports = router;

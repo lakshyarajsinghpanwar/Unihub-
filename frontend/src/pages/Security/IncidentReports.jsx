@@ -1,17 +1,38 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import axios from 'axios';
 import { toast } from 'react-toastify';
 import {
-    FaShieldAlt, FaPlus, FaSearch, FaFilter, FaExclamationTriangle,
-    FaCheckCircle, FaClock, FaTimes, FaUserShield, FaMapMarkerAlt,
-    FaCalendarAlt, FaFileAlt, FaSpinner
+    FaShieldAlt, FaPlus, FaSearch, FaExclamationTriangle,
+    FaTimes, FaEye, FaMapMarkerAlt, FaSpinner, FaHistory
 } from 'react-icons/fa';
-
-const API_BASE = 'http://localhost:5001/api/security';
+import {
+    SECURITY_API,
+    INCIDENT_TYPES,
+    INCIDENT_STATUSES,
+    SEVERITIES,
+    StatusPill,
+    SeverityPill,
+    formatDate,
+    SecurityPageHeader,
+    SummaryStrip,
+    inputCls,
+    selectCls,
+    labelCls,
+    btnDanger,
+    btnGhost,
+    btnActionEye,
+    modalBackdrop,
+    modalPanel,
+    EmptyState,
+    LoadingState,
+    ErrorState,
+    useAuthConfig
+} from './SecurityShared';
 
 const IncidentReports = () => {
     const [incidents, setIncidents] = useState([]);
     const [loading, setLoading] = useState(true);
+    const [error, setError] = useState(null);
     const [search, setSearch] = useState('');
     const [statusFilter, setStatusFilter] = useState('ALL');
     const [severityFilter, setSeverityFilter] = useState('ALL');
@@ -22,6 +43,7 @@ const IncidentReports = () => {
     const [updatingStatus, setUpdatingStatus] = useState(false);
     const [statusNote, setStatusNote] = useState('');
     const [newStatus, setNewStatus] = useState('');
+    const [submitting, setSubmitting] = useState(false);
 
     const [form, setForm] = useState({
         title: '',
@@ -37,41 +59,59 @@ const IncidentReports = () => {
         immediateActionTaken: ''
     });
 
-    const token = localStorage.getItem('token');
-    const authConfig = { headers: { Authorization: `Bearer ${token}` } };
+    const authConfig = useAuthConfig();
 
     const fetchIncidents = useCallback(async () => {
         try {
             setLoading(true);
+            setError(null);
             const params = {};
             if (statusFilter !== 'ALL') params.status = statusFilter;
             if (severityFilter !== 'ALL') params.severity = severityFilter;
             if (typeFilter !== 'ALL') params.incidentType = typeFilter;
             if (search) params.search = search;
 
-            const res = await axios.get(`${API_BASE}/incidents`, { ...authConfig, params });
+            const res = await axios.get(`${SECURITY_API}/incidents`, { ...authConfig, params });
             setIncidents(res.data);
-        } catch (error) {
-            console.error('Failed to fetch incidents:', error);
-            toast.error(error.response?.data?.message || 'Failed to load incident reports');
+        } catch (err) {
+            console.error('Failed to fetch incidents:', err);
+            setError(err.response?.data?.message || 'Failed to load incident reports');
+            toast.error(err.response?.data?.message || 'Failed to load incident reports');
         } finally {
             setLoading(false);
         }
-    }, [statusFilter, severityFilter, typeFilter, search]);
+    }, [statusFilter, severityFilter, typeFilter, search, authConfig]);
 
     useEffect(() => {
         fetchIncidents();
     }, [fetchIncidents]);
 
+    // Operational summary calculations
+    const summaryItems = useMemo(() => {
+        const total = incidents.length;
+        const reported = incidents.filter(i => i.status === 'Reported').length;
+        const underInvestigation = incidents.filter(i => i.status === 'Under Investigation').length;
+        const escalated = incidents.filter(i => i.status === 'Escalated').length;
+        const resolved = incidents.filter(i => ['Resolved', 'Closed'].includes(i.status)).length;
+        return [
+            { label: 'Total Incidents', value: total, color: 'text-slate-800' },
+            { label: 'Reported', value: reported, color: 'text-blue-600' },
+            { label: 'Under Investigation', value: underInvestigation, color: 'text-purple-600' },
+            { label: 'Escalated', value: escalated, color: 'text-rose-600' },
+            { label: 'Resolved / Closed', value: resolved, color: 'text-emerald-600' }
+        ];
+    }, [incidents]);
+
     const handleSubmit = async (e) => {
         e.preventDefault();
-        if (!form.title || !form.location || !form.description) {
+        if (!form.title.trim() || !form.location.trim() || !form.description.trim()) {
             toast.error('Please fill in all required fields');
             return;
         }
 
         try {
-            await axios.post(`${API_BASE}/incidents`, form, authConfig);
+            setSubmitting(true);
+            await axios.post(`${SECURITY_API}/incidents`, form, authConfig);
             toast.success('Security incident report logged successfully');
             setShowModal(false);
             setForm({
@@ -88,16 +128,23 @@ const IncidentReports = () => {
                 immediateActionTaken: ''
             });
             fetchIncidents();
-        } catch (error) {
-            toast.error(error.response?.data?.message || 'Failed to create incident report');
+        } catch (err) {
+            toast.error(err.response?.data?.message || 'Failed to create incident report');
+        } finally {
+            setSubmitting(false);
         }
     };
 
     const handleUpdateStatus = async () => {
         if (!newStatus) return;
+        if (['Resolved', 'Closed'].includes(newStatus) && (!statusNote || statusNote.trim().length < 5)) {
+            toast.error(`Resolution notes (min 5 characters) are required to mark an incident as ${newStatus}`);
+            return;
+        }
+
         try {
             setUpdatingStatus(true);
-            await axios.patch(`${API_BASE}/incidents/${selectedIncident._id}`, {
+            await axios.patch(`${SECURITY_API}/incidents/${selectedIncident._id}`, {
                 status: newStatus,
                 resolutionNotes: statusNote
             }, authConfig);
@@ -106,187 +153,168 @@ const IncidentReports = () => {
             setStatusNote('');
             setNewStatus('');
             fetchIncidents();
-        } catch (error) {
-            toast.error(error.response?.data?.message || 'Failed to update status');
+        } catch (err) {
+            toast.error(err.response?.data?.message || 'Failed to update status');
         } finally {
             setUpdatingStatus(false);
         }
     };
 
-    const getSeverityBadge = (severity) => {
-        switch (severity) {
-            case 'Critical': return 'bg-red-100 text-red-800 border-red-300';
-            case 'High': return 'bg-orange-100 text-orange-800 border-orange-300';
-            case 'Medium': return 'bg-yellow-100 text-yellow-800 border-yellow-300';
-            case 'Low': return 'bg-green-100 text-green-800 border-green-300';
-            default: return 'bg-gray-100 text-gray-800 border-gray-300';
-        }
-    };
-
-    const getStatusBadge = (status) => {
-        switch (status) {
-            case 'Reported': return 'bg-blue-100 text-blue-800';
-            case 'Under Investigation': return 'bg-purple-100 text-purple-800';
-            case 'Escalated': return 'bg-red-100 text-red-800';
-            case 'Resolved': return 'bg-emerald-100 text-emerald-800';
-            case 'Closed': return 'bg-gray-100 text-gray-800';
-            default: return 'bg-gray-100 text-gray-800';
-        }
+    const handleResetFilters = () => {
+        setSearch('');
+        setStatusFilter('ALL');
+        setSeverityFilter('ALL');
+        setTypeFilter('ALL');
     };
 
     return (
-        <div className="p-6 max-w-7xl mx-auto space-y-6">
-            {/* Header */}
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white p-6 rounded-2xl shadow-sm border border-gray-100">
-                <div>
-                    <h1 className="text-2xl font-bold text-gray-900 flex items-center gap-3">
-                        <span className="p-2.5 bg-red-50 text-red-600 rounded-xl">
-                            <FaShieldAlt />
-                        </span>
-                        Security Incident Reports
-                    </h1>
-                    <p className="text-gray-500 text-sm mt-1">
-                        Log, investigate, and resolve campus security occurrences and emergencies.
-                    </p>
-                </div>
-                <button
-                    onClick={() => setShowModal(true)}
-                    className="inline-flex items-center gap-2 px-5 py-2.5 bg-red-600 hover:bg-red-700 text-white font-semibold rounded-xl shadow-sm transition-all hover:shadow"
-                >
-                    <FaPlus className="text-sm" />
-                    Log Incident
-                </button>
-            </div>
+        <div className="p-4 sm:p-6 max-w-7xl mx-auto space-y-4">
+            {/* Standard ERP Page Header */}
+            <SecurityPageHeader
+                icon={FaShieldAlt}
+                title="Security Incident Reports"
+                subtitle="Log, investigate, and resolve campus security occurrences and emergencies."
+                action={
+                    <button
+                        onClick={() => setShowModal(true)}
+                        className={btnDanger}
+                    >
+                        <FaPlus className="text-xs" />
+                        Log Incident
+                    </button>
+                }
+            />
 
-            {/* Filters */}
-            <div className="bg-white p-5 rounded-2xl shadow-sm border border-gray-100 grid grid-cols-1 md:grid-cols-4 gap-4">
-                <div className="relative">
-                    <FaSearch className="absolute left-3.5 top-3.5 text-gray-400 text-sm" />
+            {/* Operational Metrics Ribbon */}
+            <SummaryStrip items={summaryItems} />
+
+            {/* Filter Toolbar */}
+            <div className="bg-white p-3 sm:p-4 rounded-xl shadow-2xs border border-slate-200/90 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5 text-xs">
+                <div className="relative sm:col-span-2">
+                    <FaSearch className="absolute left-3 top-2.5 text-slate-400" />
                     <input
                         type="text"
-                        placeholder="Search incident, location, people..."
+                        placeholder="Search incident ID, title, location, people..."
                         value={search}
                         onChange={(e) => setSearch(e.target.value)}
-                        className="w-full pl-10 pr-4 py-2 bg-gray-50 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-red-500"
+                        className={`${inputCls} pl-8.5`}
                     />
                 </div>
                 <div>
                     <select
                         value={statusFilter}
                         onChange={(e) => setStatusFilter(e.target.value)}
-                        className="w-full px-3.5 py-2 bg-gray-50 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-red-500"
+                        className={selectCls}
                     >
                         <option value="ALL">All Statuses</option>
-                        <option value="Reported">Reported</option>
-                        <option value="Under Investigation">Under Investigation</option>
-                        <option value="Escalated">Escalated</option>
-                        <option value="Resolved">Resolved</option>
-                        <option value="Closed">Closed</option>
+                        {INCIDENT_STATUSES.map(s => (
+                            <option key={s} value={s}>{s}</option>
+                        ))}
                     </select>
                 </div>
                 <div>
                     <select
                         value={severityFilter}
                         onChange={(e) => setSeverityFilter(e.target.value)}
-                        className="w-full px-3.5 py-2 bg-gray-50 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-red-500"
+                        className={selectCls}
                     >
                         <option value="ALL">All Severities</option>
-                        <option value="Critical">Critical</option>
-                        <option value="High">High</option>
-                        <option value="Medium">Medium</option>
-                        <option value="Low">Low</option>
+                        {SEVERITIES.map(s => (
+                            <option key={s} value={s}>{s}</option>
+                        ))}
                     </select>
                 </div>
-                <div>
+                <div className="flex items-center gap-2">
                     <select
                         value={typeFilter}
                         onChange={(e) => setTypeFilter(e.target.value)}
-                        className="w-full px-3.5 py-2 bg-gray-50 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-red-500"
+                        className={`${selectCls} flex-1`}
                     >
                         <option value="ALL">All Incident Types</option>
-                        <option value="Unauthorized Access">Unauthorized Access</option>
-                        <option value="Trespassing">Trespassing</option>
-                        <option value="Theft / Burglary">Theft / Burglary</option>
-                        <option value="Vandalism / Property Damage">Vandalism / Property Damage</option>
-                        <option value="Physical Altercation">Physical Altercation</option>
-                        <option value="Traffic / Parking Violation">Traffic / Parking Violation</option>
-                        <option value="Suspicious Activity">Suspicious Activity</option>
-                        <option value="Medical Emergency">Medical Emergency</option>
-                        <option value="Other">Other</option>
+                        {INCIDENT_TYPES.map(t => (
+                            <option key={t} value={t}>{t}</option>
+                        ))}
                     </select>
+                    {(search || statusFilter !== 'ALL' || severityFilter !== 'ALL' || typeFilter !== 'ALL') && (
+                        <button
+                            onClick={handleResetFilters}
+                            className={`${btnGhost} shrink-0`}
+                            title="Reset filters"
+                        >
+                            Reset
+                        </button>
+                    )}
                 </div>
             </div>
 
-            {/* Incident Table / Cards */}
-            <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
+            {/* Incidents Table */}
+            <div className="bg-white rounded-xl shadow-2xs border border-slate-200/90 overflow-hidden">
                 {loading ? (
-                    <div className="p-12 text-center text-gray-500 flex flex-col items-center gap-3">
-                        <FaSpinner className="animate-spin text-2xl text-red-600" />
-                        <span>Loading incident reports...</span>
-                    </div>
+                    <LoadingState message="Loading security incidents…" />
+                ) : error ? (
+                    <ErrorState message={error} onRetry={fetchIncidents} />
                 ) : incidents.length === 0 ? (
-                    <div className="p-12 text-center text-gray-500">
-                        <FaShieldAlt className="text-4xl text-gray-300 mx-auto mb-3" />
-                        <p className="font-medium text-gray-700">No security incidents found</p>
-                        <p className="text-sm text-gray-400 mt-1">Adjust your filters or log a new incident report above.</p>
-                    </div>
+                    <EmptyState
+                        icon={FaShieldAlt}
+                        title="No security incidents found"
+                        sub="There are no security records matching the current filter criteria."
+                    />
                 ) : (
                     <div className="overflow-x-auto">
-                        <table className="w-full text-left text-sm">
-                            <thead className="bg-gray-50 text-gray-600 font-semibold border-b border-gray-100">
+                        <table className="w-full text-left text-xs">
+                            <thead className="bg-slate-50 text-slate-600 font-bold border-b border-slate-200 uppercase tracking-wider text-[10px]">
                                 <tr>
-                                    <th className="py-3.5 px-4">Incident ID</th>
-                                    <th className="py-3.5 px-4">Title & Type</th>
-                                    <th className="py-3.5 px-4">Location</th>
-                                    <th className="py-3.5 px-4">Date & Time</th>
-                                    <th className="py-3.5 px-4">Severity</th>
-                                    <th className="py-3.5 px-4">Status</th>
-                                    <th className="py-3.5 px-4 text-right">Action</th>
+                                    <th className="py-2.5 px-3.5">Incident ID</th>
+                                    <th className="py-2.5 px-3.5">Title & Type</th>
+                                    <th className="py-2.5 px-3.5">Location</th>
+                                    <th className="py-2.5 px-3.5">Date & Time</th>
+                                    <th className="py-2.5 px-3.5">Severity</th>
+                                    <th className="py-2.5 px-3.5">Status</th>
+                                    <th className="py-2.5 px-3.5 text-right">Actions</th>
                                 </tr>
                             </thead>
-                            <tbody className="divide-y divide-gray-100 text-gray-700">
+                            <tbody className="divide-y divide-slate-100 text-slate-700">
                                 {incidents.map((inc) => (
-                                    <tr key={inc._id} className="hover:bg-gray-50 transition-colors">
-                                        <td className="py-3.5 px-4 font-mono font-bold text-red-700 text-xs">
+                                    <tr key={inc._id} className="hover:bg-slate-50/75 transition-colors">
+                                        <td className="py-2.5 px-3.5 font-mono font-bold text-rose-700 text-xs">
                                             {inc.incidentNumber}
                                         </td>
-                                        <td className="py-3.5 px-4">
-                                            <div className="font-semibold text-gray-900">{inc.title}</div>
-                                            <div className="text-xs text-gray-500">{inc.incidentType}</div>
+                                        <td className="py-2.5 px-3.5 max-w-xs">
+                                            <div className="font-semibold text-slate-900 truncate" title={inc.title}>{inc.title}</div>
+                                            <div className="text-[11px] text-slate-500">{inc.incidentType}</div>
                                         </td>
-                                        <td className="py-3.5 px-4">
-                                            <div className="flex items-center gap-1.5 text-gray-800">
-                                                <FaMapMarkerAlt className="text-gray-400 text-xs flex-shrink-0" />
-                                                <span>{inc.location}</span>
+                                        <td className="py-2.5 px-3.5">
+                                            <div className="flex items-center gap-1.5 text-slate-800">
+                                                <FaMapMarkerAlt className="text-slate-400 text-[10px] shrink-0" />
+                                                <span className="font-medium">{inc.location}</span>
                                             </div>
                                             {inc.locationDetails && (
-                                                <div className="text-xs text-gray-400">{inc.locationDetails}</div>
+                                                <div className="text-[11px] text-slate-400">{inc.locationDetails}</div>
                                             )}
                                         </td>
-                                        <td className="py-3.5 px-4 text-xs text-gray-600">
-                                            <div>{new Date(inc.incidentDate).toLocaleDateString('en-IN')}</div>
-                                            <div className="text-gray-400">{inc.incidentTime}</div>
+                                        <td className="py-2.5 px-3.5 text-[11px] text-slate-600">
+                                            <div>{formatDate(inc.incidentDate)}</div>
+                                            <div className="text-slate-400">{inc.incidentTime}</div>
                                         </td>
-                                        <td className="py-3.5 px-4">
-                                            <span className={`inline-block px-2.5 py-0.5 rounded-full text-xs font-bold border ${getSeverityBadge(inc.severity)}`}>
-                                                {inc.severity}
-                                            </span>
+                                        <td className="py-2.5 px-3.5">
+                                            <SeverityPill severity={inc.severity} />
                                         </td>
-                                        <td className="py-3.5 px-4">
-                                            <span className={`inline-block px-2.5 py-0.5 rounded-full text-xs font-semibold ${getStatusBadge(inc.status)}`}>
-                                                {inc.status}
-                                            </span>
+                                        <td className="py-2.5 px-3.5">
+                                            <StatusPill status={inc.status} />
                                         </td>
-                                        <td className="py-3.5 px-4 text-right">
+                                        <td className="py-2.5 px-3.5 text-right">
                                             <button
                                                 onClick={() => {
                                                     setSelectedIncident(inc);
                                                     setNewStatus(inc.status);
+                                                    setStatusNote(inc.resolutionNotes || '');
                                                     setShowDetailModal(true);
                                                 }}
-                                                className="px-3 py-1.5 bg-gray-100 hover:bg-red-50 hover:text-red-700 font-semibold rounded-lg text-xs transition-colors"
+                                                className={btnActionEye}
+                                                title="View & Update Incident"
+                                                aria-label="View & Update Incident"
                                             >
-                                                View & Update
+                                                <FaEye className="text-xs" />
                                             </button>
                                         </td>
                                     </tr>
@@ -297,162 +325,156 @@ const IncidentReports = () => {
                 )}
             </div>
 
-            {/* Create Modal */}
+            {/* Create Incident Modal */}
             {showModal && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
-                    <div className="bg-white w-full max-w-2xl rounded-2xl shadow-xl overflow-hidden animate-in fade-in zoom-in-95 duration-150 max-h-[90vh] flex flex-col">
-                        <div className="p-6 border-b border-gray-100 flex items-center justify-between bg-red-50/50">
-                            <h2 className="text-lg font-bold text-gray-900 flex items-center gap-2">
-                                <FaShieldAlt className="text-red-600" />
+                <div className={modalBackdrop}>
+                    <div className={modalPanel}>
+                        <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between bg-slate-50/75">
+                            <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                                <FaShieldAlt className="text-rose-600" />
                                 Log New Security Incident
                             </h2>
                             <button
                                 onClick={() => setShowModal(false)}
-                                className="p-2 text-gray-400 hover:text-gray-600 rounded-lg"
+                                className="p-1 text-slate-400 hover:text-slate-600 rounded"
                             >
-                                <FaTimes />
+                                <FaTimes className="text-xs" />
                             </button>
                         </div>
-                        <form onSubmit={handleSubmit} className="p-6 space-y-4 overflow-y-auto flex-1 text-sm">
-                            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                                <div className="md:col-span-2">
-                                    <label className="block font-semibold text-gray-700 mb-1">Incident Title *</label>
+                        <form onSubmit={handleSubmit} className="p-5 space-y-3.5 overflow-y-auto flex-1 text-xs">
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                                <div className="sm:col-span-2">
+                                    <label className={labelCls}>Incident Title *</label>
                                     <input
                                         type="text"
                                         required
-                                        placeholder="e.g. Unauthorized entry attempt at North Gate"
+                                        placeholder="e.g. Unauthorized entry attempt at Gate 3"
                                         value={form.title}
                                         onChange={(e) => setForm({ ...form, title: e.target.value })}
-                                        className="w-full px-3.5 py-2 border border-gray-300 rounded-xl focus:ring-2 focus:ring-red-500 focus:outline-none"
+                                        className={inputCls}
                                     />
                                 </div>
                                 <div>
-                                    <label className="block font-semibold text-gray-700 mb-1">Incident Type *</label>
+                                    <label className={labelCls}>Incident Type *</label>
                                     <select
                                         value={form.incidentType}
                                         onChange={(e) => setForm({ ...form, incidentType: e.target.value })}
-                                        className="w-full px-3.5 py-2 border border-gray-300 rounded-xl focus:ring-2 focus:ring-red-500 focus:outline-none"
+                                        className={selectCls}
                                     >
-                                        <option value="Unauthorized Access">Unauthorized Access</option>
-                                        <option value="Trespassing">Trespassing</option>
-                                        <option value="Theft / Burglary">Theft / Burglary</option>
-                                        <option value="Vandalism / Property Damage">Vandalism / Property Damage</option>
-                                        <option value="Physical Altercation">Physical Altercation</option>
-                                        <option value="Harassment / Misconduct">Harassment / Misconduct</option>
-                                        <option value="Traffic / Parking Violation">Traffic / Parking Violation</option>
-                                        <option value="Noise Disturbance">Noise Disturbance</option>
-                                        <option value="Suspicious Activity">Suspicious Activity</option>
-                                        <option value="Medical Emergency">Medical Emergency</option>
-                                        <option value="Other">Other</option>
+                                        {INCIDENT_TYPES.map(t => (
+                                            <option key={t} value={t}>{t}</option>
+                                        ))}
                                     </select>
                                 </div>
                                 <div>
-                                    <label className="block font-semibold text-gray-700 mb-1">Severity *</label>
+                                    <label className={labelCls}>Severity Level *</label>
                                     <select
                                         value={form.severity}
                                         onChange={(e) => setForm({ ...form, severity: e.target.value })}
-                                        className="w-full px-3.5 py-2 border border-gray-300 rounded-xl focus:ring-2 focus:ring-red-500 focus:outline-none"
+                                        className={selectCls}
                                     >
-                                        <option value="Low">Low</option>
-                                        <option value="Medium">Medium</option>
-                                        <option value="High">High</option>
-                                        <option value="Critical">Critical</option>
+                                        {SEVERITIES.map(s => (
+                                            <option key={s} value={s}>{s}</option>
+                                        ))}
                                     </select>
                                 </div>
                                 <div>
-                                    <label className="block font-semibold text-gray-700 mb-1">Incident Date *</label>
+                                    <label className={labelCls}>Incident Date *</label>
                                     <input
                                         type="date"
                                         required
                                         value={form.incidentDate}
                                         onChange={(e) => setForm({ ...form, incidentDate: e.target.value })}
-                                        className="w-full px-3.5 py-2 border border-gray-300 rounded-xl focus:ring-2 focus:ring-red-500 focus:outline-none"
+                                        className={inputCls}
                                     />
                                 </div>
                                 <div>
-                                    <label className="block font-semibold text-gray-700 mb-1">Incident Time</label>
+                                    <label className={labelCls}>Incident Time</label>
                                     <input
                                         type="text"
+                                        placeholder="e.g. 10:30 AM"
                                         value={form.incidentTime}
                                         onChange={(e) => setForm({ ...form, incidentTime: e.target.value })}
-                                        className="w-full px-3.5 py-2 border border-gray-300 rounded-xl focus:ring-2 focus:ring-red-500 focus:outline-none"
+                                        className={inputCls}
                                     />
                                 </div>
                                 <div>
-                                    <label className="block font-semibold text-gray-700 mb-1">Campus Location *</label>
+                                    <label className={labelCls}>Campus Location *</label>
                                     <input
                                         type="text"
                                         required
-                                        placeholder="e.g. Block A, Main Gate, Sardar Bhawan"
+                                        placeholder="e.g. Gate 3 (Service Gate)"
                                         value={form.location}
                                         onChange={(e) => setForm({ ...form, location: e.target.value })}
-                                        className="w-full px-3.5 py-2 border border-gray-300 rounded-xl focus:ring-2 focus:ring-red-500 focus:outline-none"
+                                        className={inputCls}
                                     />
                                 </div>
                                 <div>
-                                    <label className="block font-semibold text-gray-700 mb-1">Location Details (Floor/Room)</label>
+                                    <label className={labelCls}>Location Details (Floor/Room)</label>
                                     <input
                                         type="text"
-                                        placeholder="e.g. 2nd Floor Corridor near Lab 4"
+                                        placeholder="e.g. Near Loading Dock"
                                         value={form.locationDetails}
                                         onChange={(e) => setForm({ ...form, locationDetails: e.target.value })}
-                                        className="w-full px-3.5 py-2 border border-gray-300 rounded-xl focus:ring-2 focus:ring-red-500 focus:outline-none"
+                                        className={inputCls}
                                     />
                                 </div>
-                                <div className="md:col-span-2">
-                                    <label className="block font-semibold text-gray-700 mb-1">Detailed Description *</label>
+                                <div className="sm:col-span-2">
+                                    <label className={labelCls}>Detailed Description * (min 10 characters)</label>
                                     <textarea
                                         required
                                         rows={3}
-                                        placeholder="Describe what occurred, factual timeline, items damaged or persons observed..."
+                                        placeholder="Describe what occurred, factual timeline, persons or vehicles observed..."
                                         value={form.description}
                                         onChange={(e) => setForm({ ...form, description: e.target.value })}
-                                        className="w-full px-3.5 py-2 border border-gray-300 rounded-xl focus:ring-2 focus:ring-red-500 focus:outline-none"
+                                        className={inputCls}
                                     />
                                 </div>
                                 <div>
-                                    <label className="block font-semibold text-gray-700 mb-1">People Involved / Suspects</label>
+                                    <label className={labelCls}>People Involved / Suspects</label>
                                     <input
                                         type="text"
-                                        placeholder="Names, IDs, vehicle numbers, physical descriptions"
+                                        placeholder="Names, descriptions, vehicle numbers..."
                                         value={form.peopleInvolved}
                                         onChange={(e) => setForm({ ...form, peopleInvolved: e.target.value })}
-                                        className="w-full px-3.5 py-2 border border-gray-300 rounded-xl focus:ring-2 focus:ring-red-500 focus:outline-none"
+                                        className={inputCls}
                                     />
                                 </div>
                                 <div>
-                                    <label className="block font-semibold text-gray-700 mb-1">Witnesses</label>
+                                    <label className={labelCls}>Witnesses</label>
                                     <input
                                         type="text"
-                                        placeholder="Names and contact details of witnesses"
+                                        placeholder="Names and contact details"
                                         value={form.witnesses}
                                         onChange={(e) => setForm({ ...form, witnesses: e.target.value })}
-                                        className="w-full px-3.5 py-2 border border-gray-300 rounded-xl focus:ring-2 focus:ring-red-500 focus:outline-none"
+                                        className={inputCls}
                                     />
                                 </div>
-                                <div className="md:col-span-2">
-                                    <label className="block font-semibold text-gray-700 mb-1">Immediate Action Taken</label>
+                                <div className="sm:col-span-2">
+                                    <label className={labelCls}>Immediate Action Taken</label>
                                     <input
                                         type="text"
-                                        placeholder="e.g. Escorted off campus, First aid applied, Gate locked"
+                                        placeholder="e.g. Gate secured, Guard dispatched, Area inspected"
                                         value={form.immediateActionTaken}
                                         onChange={(e) => setForm({ ...form, immediateActionTaken: e.target.value })}
-                                        className="w-full px-3.5 py-2 border border-gray-300 rounded-xl focus:ring-2 focus:ring-red-500 focus:outline-none"
+                                        className={inputCls}
                                     />
                                 </div>
                             </div>
-                            <div className="pt-4 flex justify-end gap-3 border-t border-gray-100">
+                            <div className="pt-3 flex justify-end gap-2.5 border-t border-slate-200">
                                 <button
                                     type="button"
                                     onClick={() => setShowModal(false)}
-                                    className="px-5 py-2.5 bg-gray-100 hover:bg-gray-200 text-gray-700 font-semibold rounded-xl"
+                                    className={btnGhost}
                                 >
                                     Cancel
                                 </button>
                                 <button
                                     type="submit"
-                                    className="px-5 py-2.5 bg-red-600 hover:bg-red-700 text-white font-semibold rounded-xl shadow-sm"
+                                    disabled={submitting}
+                                    className={btnDanger}
                                 >
+                                    {submitting && <FaSpinner className="animate-spin text-xs" />}
                                     Submit Report
                                 </button>
                             </div>
@@ -461,120 +483,147 @@ const IncidentReports = () => {
                 </div>
             )}
 
-            {/* Details & Update Modal */}
+            {/* Incident Details & Audit Timeline Modal */}
             {showDetailModal && selectedIncident && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
-                    <div className="bg-white w-full max-w-2xl rounded-2xl shadow-xl overflow-hidden max-h-[90vh] flex flex-col">
-                        <div className="p-6 border-b border-gray-100 flex items-center justify-between bg-gray-50">
+                <div className={modalBackdrop}>
+                    <div className={modalPanel}>
+                        <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between bg-slate-50/75">
                             <div>
-                                <div className="text-xs font-mono font-bold text-red-600">{selectedIncident.incidentNumber}</div>
-                                <h2 className="text-lg font-bold text-gray-900">{selectedIncident.title}</h2>
+                                <div className="text-[10px] font-mono font-bold text-rose-700">{selectedIncident.incidentNumber}</div>
+                                <h2 className="text-sm font-bold text-slate-900">{selectedIncident.title}</h2>
                             </div>
                             <button
                                 onClick={() => setShowDetailModal(false)}
-                                className="p-2 text-gray-400 hover:text-gray-600 rounded-lg"
+                                className="p-1 text-slate-400 hover:text-slate-600 rounded"
                             >
-                                <FaTimes />
+                                <FaTimes className="text-xs" />
                             </button>
                         </div>
-                        <div className="p-6 space-y-4 overflow-y-auto flex-1 text-sm text-gray-700">
-                            <div className="grid grid-cols-2 gap-3 bg-gray-50 p-4 rounded-xl">
-                                <div><span className="text-gray-400 text-xs block">Type:</span> <strong>{selectedIncident.incidentType}</strong></div>
-                                <div><span className="text-gray-400 text-xs block">Severity:</span> <span className={`px-2 py-0.5 rounded text-xs font-bold border ${getSeverityBadge(selectedIncident.severity)}`}>{selectedIncident.severity}</span></div>
-                                <div><span className="text-gray-400 text-xs block">Location:</span> {selectedIncident.location} {selectedIncident.locationDetails ? `(${selectedIncident.locationDetails})` : ''}</div>
-                                <div><span className="text-gray-400 text-xs block">Date & Time:</span> {new Date(selectedIncident.incidentDate).toLocaleDateString()} at {selectedIncident.incidentTime}</div>
-                                <div><span className="text-gray-400 text-xs block">Reported By:</span> {selectedIncident.reportedBy?.name || 'Security Desk'}</div>
-                                <div><span className="text-gray-400 text-xs block">Current Status:</span> <span className={`px-2 py-0.5 rounded text-xs font-bold ${getStatusBadge(selectedIncident.status)}`}>{selectedIncident.status}</span></div>
+                        <div className="p-5 space-y-3.5 overflow-y-auto flex-1 text-xs text-slate-700">
+                            {/* Metadata Grid */}
+                            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 bg-slate-50 p-3 rounded-lg border border-slate-200/80">
+                                <div>
+                                    <span className="text-slate-400 text-[10px] uppercase font-bold block">Type</span>
+                                    <span className="font-semibold text-slate-800">{selectedIncident.incidentType}</span>
+                                </div>
+                                <div>
+                                    <span className="text-slate-400 text-[10px] uppercase font-bold block">Severity</span>
+                                    <SeverityPill severity={selectedIncident.severity} />
+                                </div>
+                                <div>
+                                    <span className="text-slate-400 text-[10px] uppercase font-bold block">Status</span>
+                                    <StatusPill status={selectedIncident.status} />
+                                </div>
+                                <div>
+                                    <span className="text-slate-400 text-[10px] uppercase font-bold block">Location</span>
+                                    <span className="font-medium text-slate-800">{selectedIncident.location} {selectedIncident.locationDetails ? `(${selectedIncident.locationDetails})` : ''}</span>
+                                </div>
+                                <div>
+                                    <span className="text-slate-400 text-[10px] uppercase font-bold block">Occurred On</span>
+                                    <span className="text-slate-700">{formatDate(selectedIncident.incidentDate)} · {selectedIncident.incidentTime}</span>
+                                </div>
+                                <div>
+                                    <span className="text-slate-400 text-[10px] uppercase font-bold block">Reported By</span>
+                                    <span className="font-semibold text-slate-800">{selectedIncident.reportedBy?.name || 'Security Officer'}</span>
+                                    {selectedIncident.reportedBy?.staffPosition && (
+                                        <span className="text-[10px] text-slate-400 block">{selectedIncident.reportedBy.staffPosition}</span>
+                                    )}
+                                </div>
                             </div>
 
+                            {/* Description */}
                             <div>
-                                <h4 className="font-bold text-gray-900 mb-1">Description:</h4>
-                                <p className="bg-gray-50 p-3 rounded-xl text-gray-800 leading-relaxed">{selectedIncident.description}</p>
+                                <h4 className="font-bold text-slate-800 text-[11px] uppercase tracking-wide mb-1">Description:</h4>
+                                <p className="bg-slate-50 p-3 rounded-lg border border-slate-200/70 text-slate-800 leading-relaxed whitespace-pre-wrap">{selectedIncident.description}</p>
                             </div>
 
                             {selectedIncident.peopleInvolved && (
                                 <div>
-                                    <h4 className="font-bold text-gray-900 mb-1">People Involved / Suspects:</h4>
-                                    <p className="bg-gray-50 p-3 rounded-xl text-gray-800">{selectedIncident.peopleInvolved}</p>
+                                    <h4 className="font-bold text-slate-800 text-[11px] uppercase tracking-wide mb-1">People Involved / Suspects:</h4>
+                                    <p className="bg-slate-50 p-2.5 rounded-lg border border-slate-200/70 text-slate-700">{selectedIncident.peopleInvolved}</p>
                                 </div>
                             )}
 
                             {selectedIncident.immediateActionTaken && (
                                 <div>
-                                    <h4 className="font-bold text-gray-900 mb-1">Immediate Action Taken:</h4>
-                                    <p className="bg-gray-50 p-3 rounded-xl text-gray-800">{selectedIncident.immediateActionTaken}</p>
+                                    <h4 className="font-bold text-slate-800 text-[11px] uppercase tracking-wide mb-1">Immediate Action Taken:</h4>
+                                    <p className="bg-slate-50 p-2.5 rounded-lg border border-slate-200/70 text-slate-700">{selectedIncident.immediateActionTaken}</p>
                                 </div>
                             )}
 
                             {selectedIncident.resolutionNotes && (
                                 <div>
-                                    <h4 className="font-bold text-gray-900 mb-1">Resolution Notes:</h4>
-                                    <p className="bg-emerald-50 text-emerald-900 p-3 rounded-xl border border-emerald-200">{selectedIncident.resolutionNotes}</p>
+                                    <h4 className="font-bold text-emerald-800 text-[11px] uppercase tracking-wide mb-1">Resolution Notes:</h4>
+                                    <p className="bg-emerald-50 text-emerald-900 p-2.5 rounded-lg border border-emerald-200">{selectedIncident.resolutionNotes}</p>
                                 </div>
                             )}
 
-                            {/* Timeline */}
+                            {/* Audit Timeline */}
                             {selectedIncident.timeline?.length > 0 && (
                                 <div>
-                                    <h4 className="font-bold text-gray-900 mb-2">Audit Timeline:</h4>
-                                    <div className="space-y-2 border-l-2 border-red-200 pl-4 ml-2 text-xs">
+                                    <h4 className="font-bold text-slate-800 text-[11px] uppercase tracking-wide mb-2 flex items-center gap-1.5">
+                                        <FaHistory className="text-slate-400" /> Audit Timeline:
+                                    </h4>
+                                    <div className="space-y-2 border-l-2 border-slate-200 pl-3.5 ml-1.5 text-xs">
                                         {selectedIncident.timeline.map((t, idx) => (
                                             <div key={idx} className="relative">
-                                                <div className="font-medium text-gray-800">{t.action}</div>
-                                                <div className="text-gray-400">{new Date(t.time).toLocaleString()} · {t.officer}</div>
+                                                <div className="font-semibold text-slate-800">{t.action}</div>
+                                                <div className="text-[11px] text-slate-400">
+                                                    {new Date(t.time).toLocaleString('en-IN')} · {t.officer || 'Security Officer'}
+                                                </div>
                                             </div>
                                         ))}
                                     </div>
                                 </div>
                             )}
 
-                            {/* Update Status Section */}
-                            <div className="border-t border-gray-200 pt-4 space-y-3">
-                                <h4 className="font-bold text-gray-900">Update Incident Status:</h4>
-                                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                            {/* Status Workflow Updater */}
+                            <div className="border-t border-slate-200 pt-3.5 space-y-2.5">
+                                <h4 className="font-bold text-slate-900 text-xs">Update Incident Status:</h4>
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                                     <div>
-                                        <label className="block text-xs text-gray-500 mb-1 font-semibold">Change Status</label>
+                                        <label className={labelCls}>New Status</label>
                                         <select
                                             value={newStatus}
                                             onChange={(e) => setNewStatus(e.target.value)}
-                                            className="w-full px-3 py-2 border border-gray-300 rounded-xl focus:ring-2 focus:ring-red-500 focus:outline-none"
+                                            className={selectCls}
                                         >
-                                            <option value="Reported">Reported</option>
-                                            <option value="Under Investigation">Under Investigation</option>
-                                            <option value="Escalated">Escalated</option>
-                                            <option value="Resolved">Resolved</option>
-                                            <option value="Closed">Closed</option>
+                                            {INCIDENT_STATUSES.map(s => (
+                                                <option key={s} value={s}>{s}</option>
+                                            ))}
                                         </select>
                                     </div>
                                     <div>
-                                        <label className="block text-xs text-gray-500 mb-1 font-semibold">Resolution / Action Note</label>
+                                        <label className={labelCls}>
+                                            Resolution / Action Note {['Resolved', 'Closed'].includes(newStatus) && <span className="text-rose-600">*</span>}
+                                        </label>
                                         <input
                                             type="text"
-                                            placeholder="Notes about action or resolution..."
+                                            placeholder={['Resolved', 'Closed'].includes(newStatus) ? 'Required for resolution...' : 'Optional notes...'}
                                             value={statusNote}
                                             onChange={(e) => setStatusNote(e.target.value)}
-                                            className="w-full px-3 py-2 border border-gray-300 rounded-xl focus:ring-2 focus:ring-red-500 focus:outline-none"
+                                            className={inputCls}
                                         />
                                     </div>
                                 </div>
                             </div>
                         </div>
-                        <div className="p-4 border-t border-gray-100 flex justify-end gap-3 bg-gray-50">
+                        <div className="px-5 py-3 border-t border-slate-200 flex justify-end gap-2 bg-slate-50/75">
                             <button
                                 type="button"
                                 onClick={() => setShowDetailModal(false)}
-                                className="px-4 py-2 bg-gray-200 hover:bg-gray-300 text-gray-700 font-semibold rounded-xl text-sm"
+                                className={btnGhost}
                             >
                                 Close
                             </button>
                             <button
                                 type="button"
-                                disabled={updatingStatus}
+                                disabled={updatingStatus || newStatus === selectedIncident.status}
                                 onClick={handleUpdateStatus}
-                                className="px-4 py-2 bg-red-600 hover:bg-red-700 text-white font-semibold rounded-xl text-sm flex items-center gap-2"
+                                className={btnDanger}
                             >
-                                {updatingStatus && <FaSpinner className="animate-spin" />}
-                                Save Status Change
+                                {updatingStatus && <FaSpinner className="animate-spin text-xs" />}
+                                Update Status
                             </button>
                         </div>
                     </div>

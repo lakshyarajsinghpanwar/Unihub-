@@ -552,12 +552,27 @@ const getAvailability = asyncHandler(async (req, res) => {
             const floorData = await Promise.all(floors.map(async (f) => {
                 const rooms = await HostelRoom.find({ floor: f._id, status: 'Active' }).sort({ roomNumber: 1 }).lean();
                 const roomData = await Promise.all(rooms.map(async (r) => {
-                    const beds = await HostelBed.find({ room: r._id }).sort({ bedNumber: 1 }).select('_id bedNumber status').lean();
-                    const occupied = beds.filter(bd => bd.status === 'Occupied').length;
+                    const beds = await HostelBed.find({ room: r._id })
+                        .populate('occupiedBy', 'name enrollmentNo department course email')
+                        .sort({ bedNumber: 1 })
+                        .lean();
+                    const occupied = beds.filter(bd => bd.status === 'Occupied' || bd.occupiedBy).length;
                     return {
                         _id: r._id, roomNumber: r.roomNumber, capacity: r.capacity, roomType: r.roomType,
                         totalBeds: beds.length, occupied, available: beds.length - occupied,
-                        beds: beds.map(bd => ({ _id: bd._id, bedNumber: bd.bedNumber, status: bd.status }))
+                        beds: beds.map(bd => ({
+                            _id: bd._id,
+                            bedNumber: bd.bedNumber,
+                            status: bd.status,
+                            occupiedBy: bd.occupiedBy ? {
+                                _id: bd.occupiedBy._id,
+                                name: bd.occupiedBy.name,
+                                enrollmentNo: bd.occupiedBy.enrollmentNo,
+                                department: bd.occupiedBy.department,
+                                course: bd.occupiedBy.course,
+                                email: bd.occupiedBy.email
+                            } : null
+                        }))
                     };
                 }));
                 return { _id: f._id, floorNumber: f.floorNumber, floorName: f.floorName, rooms: roomData };
@@ -731,47 +746,179 @@ const getAllocationHistory = asyncHandler(async (req, res) => {
 // MESS MENU (Administrative Officer CRUD + publish)
 // ─────────────────────────────────────────────────────────────────────────────
 const getMessMenu = asyncHandler(async (req, res) => {
-    const { hostel } = req.query;
+    const { hostel, scope, viewHostel } = req.query;
+
+    // If viewing effective menu for a specific hostel
+    if (viewHostel || (hostel && scope !== 'all' && scope !== 'selected')) {
+        const targetHostel = viewHostel || hostel;
+        const candidateMenus = await MessMenu.find({
+            $or: [
+                { hostel: targetHostel },
+                { hostels: targetHostel },
+                { scope: 'all' }
+            ]
+        })
+        .populate('hostel', 'name code')
+        .populate('hostels', 'name code')
+        .sort({ dayOfWeek: 1, meal: 1 })
+        .lean();
+
+        // Resolve precedence: Single/direct hostel (3) > Selected hostels (2) > All hostels (1)
+        const slotMap = new Map();
+        for (const m of candidateMenus) {
+            const key = `${m.dayOfWeek}_${m.meal}`;
+            const existing = slotMap.get(key);
+            if (!existing) {
+                slotMap.set(key, m);
+            } else {
+                const getScore = (item) => {
+                    if (String(item.hostel?._id || item.hostel) === String(targetHostel)) return 3;
+                    if (item.scope === 'selected' && (item.hostels || []).some(h => String(h._id || h) === String(targetHostel))) return 2;
+                    if (item.scope === 'all') return 1;
+                    return 0;
+                };
+                if (getScore(m) > getScore(existing)) {
+                    slotMap.set(key, m);
+                }
+            }
+        }
+        return res.json(Array.from(slotMap.values()).sort((a, b) => a.dayOfWeek - b.dayOfWeek || a.meal.localeCompare(b.meal)));
+    }
+
     const filter = {};
-    if (hostel) filter.hostel = hostel;
-    const menus = await MessMenu.find(filter).sort({ dayOfWeek: 1, meal: 1 }).populate('hostel', 'name code').lean();
+    if (scope === 'all') {
+        filter.scope = 'all';
+    } else if (scope === 'selected') {
+        filter.scope = 'selected';
+    } else if (hostel) {
+        filter.$or = [
+            { hostel },
+            { hostels: hostel }
+        ];
+    }
+
+    const menus = await MessMenu.find(filter)
+        .populate('hostel', 'name code')
+        .populate('hostels', 'name code')
+        .sort({ dayOfWeek: 1, meal: 1 })
+        .lean();
     res.json(menus);
 });
 
 const upsertMessMenu = asyncHandler(async (req, res) => {
-    const { hostel, dayOfWeek, meal, items, note, published } = req.body;
-    if (!hostel || dayOfWeek === undefined || dayOfWeek === null || !meal) {
-        res.status(400); throw new Error('hostel, dayOfWeek, and meal are required');
+    const { id, scope = 'single', hostel, hostels, dayOfWeek, meal, items, note, published } = req.body;
+    if (dayOfWeek === undefined || dayOfWeek === null || !meal) {
+        res.status(400); throw new Error('dayOfWeek and meal are required');
     }
-    if (!Array.isArray(items)) { res.status(400); throw new Error('items must be an array'); }
-    const h = await Hostel.findById(hostel);
-    if (!h) { res.status(404); throw new Error('Hostel not found'); }
+    if (!Array.isArray(items)) {
+        res.status(400); throw new Error('items must be an array');
+    }
 
-    const entry = await MessMenu.findOneAndUpdate(
-        { hostel, dayOfWeek, meal },
-        {
-            hostel, dayOfWeek, meal, items,
-            note: note || '',
-            $set: { updatedBy: req.user._id },
-            $setOnInsert: { createdBy: req.user._id }
-        },
-        { new: true, upsert: true, runValidators: true }
-    );
-    if (published) {
-        entry.published = true;
-        entry.publishedBy = req.user._id;
-        entry.publishedAt = entry.publishedAt || new Date();
-        await entry.save();
+    if (scope === 'single') {
+        if (!hostel) { res.status(400); throw new Error('Hostel reference is required for single hostel scope'); }
+        const h = await Hostel.findById(hostel);
+        if (!h) { res.status(404); throw new Error('Hostel not found'); }
+    } else if (scope === 'selected') {
+        if (!Array.isArray(hostels) || hostels.length === 0) {
+            res.status(400); throw new Error('At least one hostel must be selected');
+        }
     }
+
+    let entry;
+    // 1. If explicit ID passed (editing existing entry)
+    if (id) {
+        entry = await MessMenu.findById(id);
+        if (entry) {
+            entry.scope = scope;
+            entry.hostel = scope === 'single' ? hostel : undefined;
+            entry.hostels = scope === 'selected' ? hostels : [];
+            entry.items = items;
+            entry.note = note || '';
+            entry.updatedBy = req.user._id;
+            if (published !== undefined) {
+                entry.published = Boolean(published);
+                if (published) {
+                    entry.publishedBy = req.user._id;
+                    entry.publishedAt = entry.publishedAt || new Date();
+                }
+            }
+            await entry.save();
+            await entry.populate(['hostel', 'hostels']);
+            return res.json(entry);
+        }
+    }
+
+    // 2. Otherwise match by scope/hostel/dayOfWeek/meal
+    const filter = { dayOfWeek, meal };
+    if (scope === 'all') {
+        filter.scope = 'all';
+    } else if (scope === 'selected') {
+        filter.scope = 'selected';
+        filter.hostels = { $all: hostels, $size: hostels.length };
+    } else {
+        filter.$or = [
+            { hostel, scope: 'single' },
+            { hostel, scope: { $exists: false } }
+        ];
+    }
+
+    entry = await MessMenu.findOne(filter);
+    if (entry) {
+        entry.scope = scope;
+        entry.hostel = scope === 'single' ? hostel : undefined;
+        entry.hostels = scope === 'selected' ? hostels : [];
+        entry.items = items;
+        entry.note = note || '';
+        entry.updatedBy = req.user._id;
+        if (published !== undefined) {
+            entry.published = Boolean(published);
+            if (published) {
+                entry.publishedBy = req.user._id;
+                entry.publishedAt = entry.publishedAt || new Date();
+            }
+        }
+        await entry.save();
+    } else {
+        entry = await MessMenu.create({
+            scope,
+            hostel: scope === 'single' ? hostel : undefined,
+            hostels: scope === 'selected' ? hostels : [],
+            dayOfWeek,
+            meal,
+            items,
+            note: note || '',
+            published: Boolean(published),
+            publishedBy: published ? req.user._id : undefined,
+            publishedAt: published ? new Date() : undefined,
+            createdBy: req.user._id,
+            updatedBy: req.user._id
+        });
+    }
+
+    await entry.populate(['hostel', 'hostels']);
     res.json(entry);
 });
 
 const publishMessMenu = asyncHandler(async (req, res) => {
-    // Publish a whole hostel menu (all days/meals entries found marked published)
-    const { hostel } = req.body;
-    if (!hostel) { res.status(400); throw new Error('hostel is required'); }
+    const { scope, hostel, hostels } = req.body;
+    let filter = {};
+
+    if (scope === 'all') {
+        filter = { scope: 'all' };
+    } else if (scope === 'selected') {
+        if (Array.isArray(hostels) && hostels.length > 0) {
+            filter = { scope: 'selected', hostels: { $in: hostels } };
+        } else {
+            filter = { scope: 'selected' };
+        }
+    } else if (hostel) {
+        filter = { $or: [{ hostel }, { scope: 'single', hostel }] };
+    } else {
+        res.status(400); throw new Error('Hostel or scope is required to publish menu');
+    }
+
     const result = await MessMenu.updateMany(
-        { hostel },
+        filter,
         { $set: { published: true, publishedBy: req.user._id, publishedAt: new Date() } }
     );
     res.json({ message: `Published ${result.modifiedCount} menu entries` });
@@ -1246,6 +1393,426 @@ const bulkDeleteHostelBeds = asyncHandler(async (req, res) => {
     });
 });
 
+// ─────────────────────────────────────────────────────────────────────────────
+// BULK MANAGEMENT OPERATIONS
+// ─────────────────────────────────────────────────────────────────────────────
+
+// @desc    Bulk create floors for a block
+// @route   POST /api/hostel-admin/floors/bulk
+// @access  Private/Administrative Officer
+const createFloorsBulk = asyncHandler(async (req, res) => {
+    const { hostel, block, startFloor, count, namingPrefix } = req.body;
+    if (!hostel || !block || startFloor === undefined || !count) {
+        res.status(400);
+        throw new Error('Hostel, block, startFloor, and count are required');
+    }
+
+    const blk = await HostelBlock.findById(block);
+    if (!blk || String(blk.hostel) !== String(hostel)) {
+        res.status(400);
+        throw new Error('Block does not belong to the selected hostel');
+    }
+    const h = await Hostel.findById(hostel);
+    if (!h || h.status !== 'Active') {
+        res.status(400);
+        throw new Error('Hostel is not active');
+    }
+
+    const start = Number(startFloor);
+    const numFloors = Number(count);
+    if (isNaN(start) || isNaN(numFloors) || numFloors < 1 || numFloors > 50) {
+        res.status(400);
+        throw new Error('Floor count must be a number between 1 and 50');
+    }
+
+    const floorNumbers = [];
+    for (let i = 0; i < numFloors; i++) {
+        floorNumbers.push(start + i);
+    }
+
+    // Check for collisions
+    const existing = await HostelFloor.find({ block, floorNumber: { $in: floorNumbers } }).lean();
+    if (existing.length > 0) {
+        const dupNumbers = existing.map(f => f.floorNumber).join(', ');
+        res.status(400);
+        throw new Error(`The following floor numbers already exist in block "${blk.name}": ${dupNumbers}`);
+    }
+
+    const docs = floorNumbers.map(num => ({
+        hostel,
+        block,
+        floorNumber: num,
+        floorName: namingPrefix ? `${namingPrefix.trim()} ${num}` : `Floor ${num}`,
+        status: 'Active'
+    }));
+
+    const created = await HostelFloor.insertMany(docs);
+
+    res.status(201).json({
+        success: true,
+        message: `Successfully created ${created.length} floors in block "${blk.name}".`,
+        createdCount: created.length,
+        floors: created
+    });
+});
+
+// @desc    Bulk create rooms for a floor (with auto beds generation)
+// @route   POST /api/hostel-admin/rooms/bulk
+// @access  Private/Administrative Officer
+const createRoomsBulk = asyncHandler(async (req, res) => {
+    const { hostel, block, floor, startNumber, count, capacity, roomType, createBeds, prefix } = req.body;
+    if (!hostel || !block || !floor || startNumber === undefined || !count || capacity === undefined) {
+        res.status(400);
+        throw new Error('Hostel, block, floor, startNumber, count, and capacity are required');
+    }
+
+    const link = await getFloorChain(floor);
+    if (!link.ok) {
+        res.status(400);
+        throw new Error(link.error);
+    }
+    if (String(block) !== String(link.block._id)) {
+        res.status(400);
+        throw new Error('Block does not match the selected floor');
+    }
+    if (link.hostel.status !== 'Active') {
+        res.status(400);
+        throw new Error('Hostel is not active');
+    }
+
+    const start = parseInt(startNumber, 10);
+    const numRooms = parseInt(count, 10);
+    const roomCap = parseInt(capacity, 10);
+
+    if (isNaN(start) || isNaN(numRooms) || numRooms < 1 || numRooms > 100) {
+        res.status(400);
+        throw new Error('Count must be a number between 1 and 100');
+    }
+    if (isNaN(roomCap) || roomCap < 1 || roomCap > 12) {
+        res.status(400);
+        throw new Error('Room capacity must be between 1 and 12');
+    }
+
+    const roomNumbers = [];
+    const pfx = prefix ? prefix.trim().toUpperCase() : '';
+    for (let i = 0; i < numRooms; i++) {
+        const num = start + i;
+        roomNumbers.push(pfx ? `${pfx}${num}` : String(num));
+    }
+
+    // Check duplicate room numbers on this floor
+    const existing = await HostelRoom.find({ floor, roomNumber: { $in: roomNumbers } }).lean();
+    if (existing.length > 0) {
+        const dupRooms = existing.map(r => r.roomNumber).join(', ');
+        res.status(400);
+        throw new Error(`The following room numbers already exist on this floor: ${dupRooms}`);
+    }
+
+    const roomDocs = roomNumbers.map(rNum => ({
+        hostel,
+        block,
+        floor,
+        roomNumber: rNum,
+        capacity: roomCap,
+        roomType: roomType || 'Shared',
+        status: 'Active'
+    }));
+
+    const createdRooms = await HostelRoom.insertMany(roomDocs);
+
+    let createdBedsCount = 0;
+    if (createBeds !== false) {
+        const bedDocs = [];
+        for (const room of createdRooms) {
+            for (let b = 1; b <= roomCap; b++) {
+                bedDocs.push({
+                    hostel,
+                    block,
+                    floor,
+                    room: room._id,
+                    bedNumber: String(b),
+                    status: 'Available'
+                });
+            }
+        }
+        if (bedDocs.length > 0) {
+            await HostelBed.insertMany(bedDocs);
+            createdBedsCount = bedDocs.length;
+        }
+    }
+
+    res.status(201).json({
+        success: true,
+        message: `Successfully created ${createdRooms.length} room(s) and ${createdBedsCount} bed(s).`,
+        createdRoomsCount: createdRooms.length,
+        createdBedsCount,
+        rooms: createdRooms
+    });
+});
+
+// @desc    Bulk create beds for selected rooms
+// @route   POST /api/hostel-admin/beds/bulk
+// @access  Private/Administrative Officer
+const createBedsBulk = asyncHandler(async (req, res) => {
+    const { roomIds, bedsPerRoom } = req.body;
+    if (!Array.isArray(roomIds) || roomIds.length === 0) {
+        res.status(400);
+        throw new Error('At least one room must be selected');
+    }
+    const countToAdd = parseInt(bedsPerRoom, 10);
+    if (isNaN(countToAdd) || countToAdd < 1 || countToAdd > 10) {
+        res.status(400);
+        throw new Error('Beds per room must be between 1 and 10');
+    }
+
+    const rooms = await HostelRoom.find({ _id: { $in: roomIds } });
+    if (rooms.length === 0) {
+        res.status(404);
+        throw new Error('No matching rooms found');
+    }
+
+    const bedDocs = [];
+    const skippedRooms = [];
+
+    for (const room of rooms) {
+        const existingBeds = await HostelBed.find({ room: room._id }).lean();
+        const availableSlots = room.capacity - existingBeds.length;
+        if (availableSlots <= 0) {
+            skippedRooms.push(room.roomNumber);
+            continue;
+        }
+
+        const toAdd = Math.min(countToAdd, availableSlots);
+        const existingNumbers = new Set(existingBeds.map(b => b.bedNumber));
+        let numCounter = 1;
+
+        for (let i = 0; i < toAdd; i++) {
+            while (existingNumbers.has(String(numCounter))) {
+                numCounter++;
+            }
+            existingNumbers.add(String(numCounter));
+            bedDocs.push({
+                hostel: room.hostel,
+                block: room.block,
+                floor: room.floor,
+                room: room._id,
+                bedNumber: String(numCounter),
+                status: 'Available'
+            });
+        }
+    }
+
+    if (bedDocs.length > 0) {
+        await HostelBed.insertMany(bedDocs);
+    }
+
+    res.status(201).json({
+        success: true,
+        message: `Created ${bedDocs.length} bed(s) across ${rooms.length - skippedRooms.length} room(s).${skippedRooms.length > 0 ? ` (${skippedRooms.length} room(s) skipped due to max capacity)` : ''}`,
+        createdBedsCount: bedDocs.length,
+        skippedRooms
+    });
+});
+
+// @desc    Bulk update rooms (roomType, status, capacity)
+// @route   PATCH /api/hostel-admin/rooms/bulk-update
+// @access  Private/Administrative Officer
+const bulkUpdateRooms = asyncHandler(async (req, res) => {
+    const { ids, roomType, status, capacity } = req.body;
+    if (!Array.isArray(ids) || ids.length === 0) {
+        res.status(400);
+        throw new Error('No rooms selected for update');
+    }
+
+    const updates = {};
+    if (roomType) updates.roomType = roomType;
+    if (status) updates.status = status;
+    if (capacity !== undefined) updates.capacity = Number(capacity);
+
+    if (Object.keys(updates).length === 0) {
+        res.status(400);
+        throw new Error('No valid update fields provided');
+    }
+
+    // If capacity is reduced, verify none of the rooms exceed it
+    if (updates.capacity !== undefined) {
+        for (const roomId of ids) {
+            const bedCount = await HostelBed.countDocuments({ room: roomId });
+            if (updates.capacity < bedCount) {
+                const r = await HostelRoom.findById(roomId);
+                res.status(400);
+                throw new Error(`Cannot reduce capacity to ${updates.capacity} for room "${r?.roomNumber || roomId}": it currently contains ${bedCount} beds.`);
+            }
+        }
+    }
+
+    const result = await HostelRoom.updateMany({ _id: { $in: ids } }, { $set: updates });
+
+    res.json({
+        success: true,
+        message: `Updated ${result.modifiedCount} room(s).`,
+        modifiedCount: result.modifiedCount
+    });
+});
+
+// @desc    Bulk update beds (status)
+// @route   PATCH /api/hostel-admin/beds/bulk-update
+// @access  Private/Administrative Officer
+const bulkUpdateBeds = asyncHandler(async (req, res) => {
+    const { ids, status } = req.body;
+    if (!Array.isArray(ids) || ids.length === 0) {
+        res.status(400);
+        throw new Error('No beds selected for update');
+    }
+    if (!status || !['Available', 'Maintenance', 'Inactive'].includes(status)) {
+        res.status(400);
+        throw new Error('Valid status (Available, Maintenance, Inactive) is required');
+    }
+
+    // If changing away from Occupied, ensure no active allocation
+    const occupiedBeds = await HostelBed.find({
+        _id: { $in: ids },
+        $or: [{ status: 'Occupied' }, { occupiedBy: { $ne: null } }]
+    }).lean();
+
+    if (occupiedBeds.length > 0) {
+        res.status(400);
+        throw new Error(`Cannot change status: ${occupiedBeds.length} of the selected beds are currently occupied. Release allocations first.`);
+    }
+
+    const result = await HostelBed.updateMany({ _id: { $in: ids } }, { $set: { status } });
+
+    res.json({
+        success: true,
+        message: `Updated ${result.modifiedCount} bed(s) to status "${status}".`,
+        modifiedCount: result.modifiedCount
+    });
+});
+
+// @desc    Check dependencies for bulk items before deletion
+// @route   POST /api/hostel-admin/dependency-check/bulk
+// @access  Private/Administrative Officer
+const checkBulkDependencies = asyncHandler(async (req, res) => {
+    const { type, ids } = req.body;
+    if (!type || !Array.isArray(ids) || ids.length === 0) {
+        res.status(400);
+        throw new Error('type and ids array are required');
+    }
+
+    let activeAllocations = 0;
+    let conflicts = [];
+    let childCounts = { blocks: 0, floors: 0, rooms: 0, beds: 0 };
+
+    if (type === 'floors') {
+        activeAllocations = await HostelAllocation.countDocuments({ floor: { $in: ids }, isActive: true });
+        childCounts.rooms = await HostelRoom.countDocuments({ floor: { $in: ids } });
+        childCounts.beds = await HostelBed.countDocuments({ floor: { $in: ids } });
+        if (activeAllocations > 0) {
+            conflicts = await HostelAllocation.find({ floor: { $in: ids }, isActive: true })
+                .populate('student', 'name enrollmentNo')
+                .select('roomNumber bedNumber floorNumber student')
+                .limit(10)
+                .lean();
+        }
+    } else if (type === 'rooms') {
+        activeAllocations = await HostelAllocation.countDocuments({ room: { $in: ids }, isActive: true });
+        childCounts.beds = await HostelBed.countDocuments({ room: { $in: ids } });
+        if (activeAllocations > 0) {
+            conflicts = await HostelAllocation.find({ room: { $in: ids }, isActive: true })
+                .populate('student', 'name enrollmentNo')
+                .select('roomNumber bedNumber floorNumber student')
+                .limit(10)
+                .lean();
+        }
+    } else if (type === 'beds') {
+        activeAllocations = await HostelAllocation.countDocuments({ bed: { $in: ids }, isActive: true });
+        if (activeAllocations > 0) {
+            conflicts = await HostelAllocation.find({ bed: { $in: ids }, isActive: true })
+                .populate('student', 'name enrollmentNo')
+                .select('roomNumber bedNumber student')
+                .limit(10)
+                .lean();
+        }
+    }
+
+    res.json({
+        canDelete: activeAllocations === 0,
+        activeAllocations,
+        selectedCount: ids.length,
+        childCounts,
+        conflicts: conflicts.map(c => ({
+            studentName: c.student?.name || 'Student',
+            enrollmentNo: c.student?.enrollmentNo || '',
+            roomNumber: c.roomNumber,
+            bedNumber: c.bedNumber
+        }))
+    });
+});
+
+// @desc    Bulk delete selected items (floors, rooms, beds) with dependency safety
+// @route   POST /api/hostel-admin/:type/bulk-delete
+// @access  Private/Administrative Officer
+const bulkDeleteSelected = asyncHandler(async (req, res) => {
+    const { type } = req.params;
+    const { ids } = req.body;
+
+    if (!['floors', 'rooms', 'beds'].includes(type)) {
+        res.status(400);
+        throw new Error('Invalid type for bulk deletion');
+    }
+    if (!Array.isArray(ids) || ids.length === 0) {
+        res.status(400);
+        throw new Error(`No ${type} selected for deletion`);
+    }
+
+    // Safety dependency check
+    let activeAlloc = 0;
+    if (type === 'floors') {
+        activeAlloc = await HostelAllocation.countDocuments({ floor: { $in: ids }, isActive: true });
+    } else if (type === 'rooms') {
+        activeAlloc = await HostelAllocation.countDocuments({ room: { $in: ids }, isActive: true });
+    } else if (type === 'beds') {
+        activeAlloc = await HostelAllocation.countDocuments({ bed: { $in: ids }, isActive: true });
+    }
+
+    if (activeAlloc > 0) {
+        res.status(400);
+        throw new Error(`Deletion blocked: ${activeAlloc} active student allocation(s) exist within the selected ${type}. Please release allocations first.`);
+    }
+
+    let deletedCounts = { floors: 0, rooms: 0, beds: 0 };
+
+    if (type === 'floors') {
+        const delBeds = await HostelBed.deleteMany({ floor: { $in: ids } });
+        const delRooms = await HostelRoom.deleteMany({ floor: { $in: ids } });
+        const delFloors = await HostelFloor.deleteMany({ _id: { $in: ids } });
+        deletedCounts = { floors: delFloors.deletedCount, rooms: delRooms.deletedCount, beds: delBeds.deletedCount };
+    } else if (type === 'rooms') {
+        const delBeds = await HostelBed.deleteMany({ room: { $in: ids } });
+        const delRooms = await HostelRoom.deleteMany({ _id: { $in: ids } });
+        deletedCounts = { rooms: delRooms.deletedCount, beds: delBeds.deletedCount };
+    } else if (type === 'beds') {
+        const delBeds = await HostelBed.deleteMany({ _id: { $in: ids } });
+        deletedCounts = { beds: delBeds.deletedCount };
+    }
+
+    await logHostelDeletion(
+        req,
+        `BULK_DELETE_${type.toUpperCase()}`,
+        type,
+        'MULTIPLE',
+        `${ids.length} selected ${type}`,
+        `Bulk deletion of ${ids.length} ${type} completed.`,
+        deletedCounts
+    );
+
+    res.json({
+        success: true,
+        message: `Successfully removed ${ids.length} ${type} and associated dependent records.`,
+        deletedCounts
+    });
+});
+
 module.exports = {
     getHostels, getHostelById, createHostel, updateHostel, deactivateHostel, deleteHostel,
     getBlocks, createBlock, updateBlock, deactivateBlock, deleteBlock,
@@ -1256,5 +1823,7 @@ module.exports = {
     getAllocations, getAllocationHistory,
     getMessMenu, upsertMessMenu, publishMessMenu, deleteMessMenuEntry,
     getInfrastructureSummary, getDependencySummary, bulkDeleteInfrastructure,
-    getHostelBedSummary, bulkDeleteHostelBeds
+    getHostelBedSummary, bulkDeleteHostelBeds,
+    createFloorsBulk, createRoomsBulk, createBedsBulk,
+    bulkUpdateRooms, bulkUpdateBeds, checkBulkDependencies, bulkDeleteSelected
 };

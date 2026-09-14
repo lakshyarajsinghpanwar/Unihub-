@@ -1,7 +1,10 @@
 import { Routes, Route, Navigate } from 'react-router-dom';
+import { useEffect } from 'react';
 import { AuthProvider } from './context/AuthContext';
 import { SocketProvider } from './context/SocketContext';
 import { NavigationProvider } from './context/NavigationContext';
+import { NotificationProvider } from './context/NotificationContext';
+import useAuth from './hooks/useAuth';
 import Login from './pages/Login';
 import Layout from './layouts/Layout';
 import Sidebar from './components/Sidebar';
@@ -171,16 +174,53 @@ import SecurityAlerts from './pages/Security/SecurityAlerts';
 import LostFound from './pages/Security/LostFound';
 import SafetyReports from './pages/Security/SafetyReports';
 
+// IT Administrator Modules
+import ManageUsers from './pages/ITAdmin/ManageUsers';
+import ResetPasswords from './pages/ITAdmin/ResetPasswords';
+import MonitorActivity from './pages/ITAdmin/MonitorActivity';
+import PlatformSettings from './pages/ITAdmin/PlatformSettings';
+import DataBackup from './pages/ITAdmin/DataBackup';
+import SystemLogs from './pages/ITAdmin/SystemLogs';
+
+// Component to safely redirect authenticated users to their authorized dashboard
+const AuthenticatedRedirect = () => {
+  const { user, loading } = useAuth();
+  if (loading) return null;
+  if (!user) return <Navigate to="/login" replace />;
+  if (user.role === 'admin') return <Navigate to="/admin" replace />;
+  if (user.role === 'faculty') return <Navigate to="/faculty" replace />;
+  if (user.role === 'staff') return <Navigate to="/staff" replace />;
+  return <Navigate to="/student" replace />;
+};
+
+// Component to handle profile deep-links without losing context
+const ProfileRedirect = () => {
+  const { user, loading } = useAuth();
+  useEffect(() => {
+    if (user) {
+      window.dispatchEvent(new CustomEvent('unihub:open-profile'));
+    }
+  }, [user]);
+  if (loading) return null;
+  if (!user) return <Navigate to="/login" replace />;
+  if (user.role === 'admin') return <Navigate to="/admin/notifications?tab=requests" replace />;
+  if (user.role === 'faculty') return <Navigate to="/faculty" replace />;
+  if (user.role === 'staff') return <Navigate to="/staff" replace />;
+  return <Navigate to="/student" replace />;
+};
+
 function App() {
   return (
     <AuthProvider>
       <SocketProvider>
         <NavigationProvider>
-          <ToastContainer position="top-right" autoClose={3000} hideProgressBar={false} className="!z-[9999]" />
-          <Routes>
-          <Route path="/login" element={<Login />} />
+          <NotificationProvider>
+            <ToastContainer position="top-right" autoClose={3000} hideProgressBar={false} className="!z-[9999]" />
+            <Routes>
+            <Route path="/login" element={<Login />} />
 
-          <Route path="/" element={<Navigate to="/login" replace />} />
+            <Route path="/" element={<AuthenticatedRedirect />} />
+            <Route path="/profile" element={<ProfileRedirect />} />
 
           {/* Student Routes */}
           <Route element={<ProtectedRoute allowedRoles={['student']} />}>
@@ -206,6 +246,7 @@ function App() {
             <Route path="/student/placement" element={<Layout role="student"><PlacementStudent /></Layout>} />
             <Route path="/student/library" element={<Layout role="student"><SelfServiceLibrary /></Layout>} />
             <Route path="/student/hostel" element={<Layout role="student"><StudentHostel /></Layout>} />
+            <Route path="/student/profile" element={<ProfileRedirect />} />
           </Route>
 
           {/* Faculty Routes */}
@@ -295,6 +336,7 @@ function App() {
             <Route path="/faculty/uni-stats" element={<Layout role="faculty"><FacultyModulePlaceholder /></Layout>} />
             <Route path="/faculty/faculty-performance" element={<Layout role="faculty"><FacultyModulePlaceholder /></Layout>} />
             <Route path="/faculty/approvals" element={<Layout role="faculty"><FacultyModulePlaceholder /></Layout>} />
+            <Route path="/faculty/profile" element={<ProfileRedirect />} />
           </Route>
 
           {/* Staff Routes */}
@@ -316,6 +358,16 @@ function App() {
               <Route path="/staff/alerts" element={<Layout role="staff"><SecurityAlerts /></Layout>} />
               <Route path="/staff/lost-found" element={<Layout role="staff"><LostFound /></Layout>} />
               <Route path="/staff/safety-reports" element={<Layout role="staff"><SafetyReports /></Layout>} />
+            </Route>
+
+            {/* IT Administrator modules */}
+            <Route element={<ProtectedRoute allowedPositions={['IT Administrator']} />}>
+              <Route path="/staff/manage-users" element={<Layout role="staff"><ManageUsers /></Layout>} />
+              <Route path="/staff/reset-passwords" element={<Layout role="staff"><ResetPasswords /></Layout>} />
+              <Route path="/staff/monitor" element={<Layout role="staff"><MonitorActivity /></Layout>} />
+              <Route path="/staff/settings" element={<Layout role="staff"><PlatformSettings /></Layout>} />
+              <Route path="/staff/backup" element={<Layout role="staff"><DataBackup /></Layout>} />
+              <Route path="/staff/logs" element={<Layout role="staff"><SystemLogs /></Layout>} />
             </Route>
 
             {/* Hostel Warden modules */}
@@ -340,6 +392,7 @@ function App() {
               <Route path="/staff/leave" element={<Layout role="staff"><AOLeaveManagement /></Layout>} />
               <Route path="/staff/verification" element={<Layout role="staff"><AODocumentVerification /></Layout>} />
               <Route path="/staff/notices" element={<Layout role="staff"><AOCircularsNotices /></Layout>} />
+              <Route path="/staff/circulars" element={<Layout role="staff"><AOCircularsNotices /></Layout>} />
               <Route path="/staff/meetings" element={<Layout role="staff"><AOMeetingSchedule /></Layout>} />
               <Route path="/staff/admin-reports" element={<Layout role="staff"><AOAdminReports /></Layout>} />
             </Route>
@@ -413,6 +466,7 @@ function App() {
               <Route path="/staff/library-members" element={<Layout role="staff"><LibraryMembers /></Layout>} />
               <Route path="/staff/library-reports" element={<Layout role="staff"><LibraryReports /></Layout>} />
             </Route>
+            <Route path="/staff/profile" element={<ProfileRedirect />} />
           </Route>
 
           {/* Admin Routes */}
@@ -470,10 +524,16 @@ function App() {
             <Route element={<ProtectedRoute allowedRoles={['admin']} allowedPermissions={['Database Management Access']} />}>
               <Route path="/admin/database-management" element={<Layout role="admin"><DatabaseManagement /></Layout>} />
             </Route>
+
+            {/* Admin Aliases for safe notification routing */}
+            <Route path="/admin/calendar" element={<Navigate to="/admin/academic-calendar" replace />} />
+            <Route path="/admin/profile" element={<Navigate to="/admin/notifications?tab=requests" replace />} />
           </Route>
 
-          <Route path="*" element={<Navigate to="/login" replace />} />
+          {/* Catch-all: gracefully forward authenticated users to their dashboard rather than dumping to login */}
+          <Route path="*" element={<AuthenticatedRedirect />} />
         </Routes>
+          </NotificationProvider>
         </NavigationProvider>
       </SocketProvider>
     </AuthProvider>

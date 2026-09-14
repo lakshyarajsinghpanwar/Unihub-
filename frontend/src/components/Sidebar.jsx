@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import {
     FaHome, FaUserGraduate,
@@ -9,6 +9,7 @@ import {
     FaChevronRight, FaUserCheck, FaClipboardList, FaCommentDots
 } from 'react-icons/fa';
 import useAuth from '../hooks/useAuth';
+import { getAuthorizedNavigation } from '../utils/moduleRegistry';
 import { STAFF_FEATURES } from '../constants/staffPositionFeatures';
 import { getFacultyFeatures } from '../constants/facultyPositionFeatures';
 
@@ -97,6 +98,61 @@ const NAV_GROUP_PATHS = {
         '/faculty/transport-request',
         '/faculty/library',
     ],
+    // Staff groups
+    staff_academic: [
+        '/staff/students',
+        '/staff/approvals',
+        '/staff/document-verification',
+        '/staff/calendar',
+        '/staff/exam-schedule',
+        '/staff/exam-timetable',
+        '/staff/exam-halls',
+        '/staff/internal-marks',
+        '/staff/results',
+        '/staff/publish',
+    ],
+    staff_campus: [
+        '/staff/map',
+        '/staff/transport-request',
+        '/staff/facilities',
+        '/staff/hostel-infrastructure',
+        '/staff/hostel-allocation',
+        '/staff/hostel-mess-admin',
+        '/staff/staff-mgmt',
+        '/staff/leave',
+        '/staff/verification',
+        '/staff/notices',
+        '/staff/meetings',
+    ],
+    staff_reports: [
+        '/staff/reports',
+        '/staff/statistics',
+        '/staff/admin-reports',
+        '/staff/exam-reports',
+        '/staff/finance-reports',
+        '/staff/placement-stats',
+    ],
+    staff_placement: [
+        '/staff/recruitment',
+        '/staff/internships',
+        '/staff/company-comms',
+        '/staff/placement-schedule',
+        '/staff/eligibility',
+        '/staff/resumes',
+        '/staff/placement-news',
+    ],
+    staff_finance: [
+        '/staff/fees',
+        '/staff/fee-structures',
+        '/staff/fee-tracking',
+        '/staff/payments',
+        '/staff/receipts',
+        '/staff/fee-alerts',
+    ],
+    staff_campus_nav: [
+        '/staff/map',
+        '/staff/transport-request',
+    ],
 };
 
 /** Returns the group ID that owns `pathname`, or null if none. */
@@ -113,14 +169,17 @@ const Sidebar = ({ role }) => {
 
     // ── Active-state helper (used for non-grouped flat menus: faculty, staff) ─────────────
     const isActive = (path) => {
-        if (location.pathname === path) return 'bg-primary text-white';
+        if (location.pathname === path) return 'bg-primary text-white font-medium shadow-xs';
+        if (path !== '/staff' && path !== '/faculty' && location.pathname.startsWith(path)) {
+            return 'bg-primary text-white font-medium shadow-xs';
+        }
         if (path === '/student/map' && (location.pathname === '/student/campus-map' || location.pathname === '/campus-map')) {
-            return 'bg-primary text-white';
+            return 'bg-primary text-white font-medium shadow-xs';
         }
         if (path === '/student/documents' && (location.pathname === '/student/document-verification' || location.pathname === '/student/doc-verification' || location.pathname === '/student/submit-documents')) {
-            return 'bg-primary text-white';
+            return 'bg-primary text-white font-medium shadow-xs';
         }
-        return 'text-gray-600 hover:bg-gray-100';
+        return 'text-gray-600 hover:bg-gray-100 hover:text-gray-900';
     };
 
     // ── Grouped item active-state helper (student, admin & faculty) ─────────────────
@@ -215,7 +274,12 @@ const Sidebar = ({ role }) => {
     // Expanded-groups state — lazily initialised with the active group on first render.
     const [expandedGroups, setExpandedGroups] = useState(() => {
         const activeId = getGroupForPath(location.pathname);
-        return activeId ? new Set([activeId]) : new Set();
+        const initial = activeId ? new Set([activeId]) : new Set();
+        if (role === 'staff') {
+            initial.add('staff_campus');
+            initial.add('staff_campus_nav');
+        }
+        return initial;
     });
 
     // Auto-expand the group that owns the current route whenever the path changes.
@@ -258,9 +322,7 @@ const Sidebar = ({ role }) => {
         // Standalone transport request is hidden for the Placement Officer:
         // transport requests for company visits are raised from the Company
         // Visit Scheduling module and forwarded to the Transport Manager.
-        // It is also hidden for the Librarian, whose menu is library-focused.
-        const isLibrarian = user?.staffPosition === 'Librarian';
-        if (!isPlacementOfficer && !isLibrarian) {
+        if (!isPlacementOfficer) {
             menu.push({ name: 'Request Transport', path: '/staff/transport-request', icon: <FaBus /> });
         }
 
@@ -329,14 +391,14 @@ const Sidebar = ({ role }) => {
 
         if (user?.staffPosition === 'Security Officer') {
             const existing = new Set(menu.map(m => m.path));
-            STAFF_FEATURES['Security Officer'].forEach(f => {
+            (STAFF_FEATURES['Security Officer'] || []).forEach(f => {
                 if (!existing.has(f.path)) menu.push({ name: f.name, path: f.path, icon: f.icon });
             });
         }
 
         if (user?.staffPosition === 'Hostel Warden') {
             const existing = new Set(menu.map(m => m.path));
-            STAFF_FEATURES['Hostel Warden'].forEach(f => {
+            (STAFF_FEATURES['Hostel Warden'] || []).forEach(f => {
                 if (!existing.has(f.path)) menu.push({ name: f.name, path: f.path, icon: f.icon });
             });
         }
@@ -346,12 +408,254 @@ const Sidebar = ({ role }) => {
             // are already part of the base staff menu (Academic Calendar) so no
             // duplicate links appear.
             const existing = new Set(menu.map(m => m.path));
-            STAFF_FEATURES['Librarian'].forEach(f => {
+            (STAFF_FEATURES['Librarian'] || []).forEach(f => {
                 if (!existing.has(f.path)) menu.push({ name: f.name, path: f.path, icon: f.icon });
             });
         }
 
         return menu;
+    };
+
+    const getStaffGroups = () => {
+        const position = user?.staffPosition;
+        const groups = [
+            { type: 'link', name: 'Dashboard', path: '/staff', icon: <FaHome /> }
+        ];
+
+        if (position === 'Registrar') {
+            groups.push({
+                type: 'group',
+                id: 'staff_academic',
+                name: 'Academic & Student',
+                icon: <FaUserGraduate />,
+                children: [
+                    { name: 'Academic Calendar', path: '/staff/calendar', icon: <FaCalendarAlt /> },
+                    { name: 'Student Records', path: '/staff/students', icon: <FaUserGraduate /> },
+                    { name: 'Approve Registrations', path: '/staff/approvals', icon: <FaClipboardCheck /> },
+                    { name: 'Document Verification', path: '/staff/document-verification', icon: <FaFileAlt /> },
+                    { name: 'Exam Schedule', path: '/staff/exam-schedule', icon: <FaTasks /> },
+                ]
+            });
+            groups.push({
+                type: 'group',
+                id: 'staff_campus',
+                name: 'Campus & Services',
+                icon: <FaBuilding />,
+                children: [
+                    { name: 'Campus Map', path: '/staff/map', icon: <FaMapMarkedAlt /> },
+                    { name: 'Request Transport', path: '/staff/transport-request', icon: <FaBus /> },
+                ]
+            });
+            groups.push({
+                type: 'group',
+                id: 'staff_reports',
+                name: 'Reports & Analytics',
+                icon: <FaChartBar />,
+                children: [
+                    { name: 'University Reports', path: '/staff/reports', icon: <FaChartBar /> },
+                    { name: 'Uni Statistics', path: '/staff/statistics', icon: <FaChartLine /> },
+                ]
+            });
+            return groups;
+        }
+
+        if (position === 'Administrative Officer') {
+            groups.push({
+                type: 'group',
+                id: 'staff_campus',
+                name: 'Campus & Facilities',
+                icon: <FaBuilding />,
+                children: [
+                    { name: 'Campus Map', path: '/staff/map', icon: <FaMapMarkedAlt /> },
+                    { name: 'Campus Facilities', path: '/staff/facilities', icon: <FaBuilding /> },
+                    { name: 'Hostel Infrastructure', path: '/staff/hostel-infrastructure', icon: <FaBuilding /> },
+                    { name: 'Hostel Allocation', path: '/staff/hostel-allocation', icon: <FaBed /> },
+                    { name: 'Hostel Mess Menu', path: '/staff/hostel-mess-admin', icon: <FaUtensils /> },
+                    { name: 'Request Transport', path: '/staff/transport-request', icon: <FaBus /> },
+                ]
+            });
+            groups.push({
+                type: 'group',
+                id: 'staff_academic',
+                name: 'Staff & Administration',
+                icon: <FaUsers />,
+                children: [
+                    { name: 'Staff Management', path: '/staff/staff-mgmt', icon: <FaUsers /> },
+                    { name: 'Leave Management', path: '/staff/leave', icon: <FaClock /> },
+                    { name: 'Doc Verification', path: '/staff/verification', icon: <FaFileAlt /> },
+                    { name: 'Circulars & Notices', path: '/staff/notices', icon: <FaBullhorn /> },
+                    { name: 'Meeting Schedule', path: '/staff/meetings', icon: <FaCalendarAlt /> },
+                    { name: 'Academic Calendar', path: '/staff/calendar', icon: <FaCalendarAlt /> },
+                ]
+            });
+            groups.push({
+                type: 'group',
+                id: 'staff_reports',
+                name: 'Reports & Analytics',
+                icon: <FaChartBar />,
+                children: [
+                    { name: 'Admin Reports', path: '/staff/admin-reports', icon: <FaChartBar /> },
+                ]
+            });
+            return groups;
+        }
+
+        if (position === 'Examination Officer') {
+            groups.push({
+                type: 'group',
+                id: 'staff_academic',
+                name: 'Examination Management',
+                icon: <FaTasks />,
+                children: [
+                    { name: 'Exam Schedule', path: '/staff/exam-schedule', icon: <FaTasks /> },
+                    { name: 'Exam Timetable', path: '/staff/exam-timetable', icon: <FaCalendarAlt /> },
+                    { name: 'Exam Halls', path: '/staff/exam-halls', icon: <FaBuilding /> },
+                    { name: 'Internal Marks', path: '/staff/internal-marks', icon: <FaClipboardCheck /> },
+                    { name: 'Results Mgmt', path: '/staff/results', icon: <FaGraduationCap /> },
+                    { name: 'Publish Results', path: '/staff/publish', icon: <FaBullhorn /> },
+                    { name: 'Academic Calendar', path: '/staff/calendar', icon: <FaCalendarAlt /> },
+                ]
+            });
+            groups.push({
+                type: 'group',
+                id: 'staff_campus',
+                name: 'Campus & Services',
+                icon: <FaBuilding />,
+                children: [
+                    { name: 'Campus Map', path: '/staff/map', icon: <FaMapMarkedAlt /> },
+                    { name: 'Request Transport', path: '/staff/transport-request', icon: <FaBus /> },
+                ]
+            });
+            groups.push({
+                type: 'group',
+                id: 'staff_reports',
+                name: 'Reports & Analytics',
+                icon: <FaChartBar />,
+                children: [
+                    { name: 'Exam Reports', path: '/staff/exam-reports', icon: <FaChartBar /> },
+                ]
+            });
+            return groups;
+        }
+
+        if (position === 'Finance Officer') {
+            groups.push({
+                type: 'group',
+                id: 'staff_finance',
+                name: 'Finance & Fee Management',
+                icon: <FaCreditCard />,
+                children: [
+                    { name: 'Student Fees', path: '/staff/fees', icon: <FaCreditCard /> },
+                    { name: 'Fee Structure', path: '/staff/fee-structures', icon: <FaCog /> },
+                    { name: 'Fee Tracking', path: '/staff/fee-tracking', icon: <FaHistory /> },
+                    { name: 'Payment Management', path: '/staff/payments', icon: <FaMoneyBillWave /> },
+                    { name: 'Generate Receipts', path: '/staff/receipts', icon: <FaReceipt /> },
+                    { name: 'Fee Alerts', path: '/staff/fee-alerts', icon: <FaBullhorn /> },
+                    { name: 'Academic Calendar', path: '/staff/calendar', icon: <FaCalendarAlt /> },
+                ]
+            });
+            groups.push({
+                type: 'group',
+                id: 'staff_campus',
+                name: 'Campus & Services',
+                icon: <FaBuilding />,
+                children: [
+                    { name: 'Campus Map', path: '/staff/map', icon: <FaMapMarkedAlt /> },
+                    { name: 'Request Transport', path: '/staff/transport-request', icon: <FaBus /> },
+                ]
+            });
+            groups.push({
+                type: 'group',
+                id: 'staff_reports',
+                name: 'Reports & Analytics',
+                icon: <FaChartBar />,
+                children: [
+                    { name: 'Financial Reports', path: '/staff/finance-reports', icon: <FaChartBar /> },
+                ]
+            });
+            return groups;
+        }
+
+        if (position === 'Placement Officer') {
+            groups.push({
+                type: 'group',
+                id: 'staff_placement',
+                name: 'Placement & Recruitment',
+                icon: <FaHandshake />,
+                children: [
+                    { name: 'Recruitment', path: '/staff/recruitment', icon: <FaBuilding /> },
+                    { name: 'Internships', path: '/staff/internships', icon: <FaUserGraduate /> },
+                    { name: 'Company Visit Scheduling', path: '/staff/company-comms', icon: <FaHandshake /> },
+                    { name: 'Placement Drive Schedule', path: '/staff/placement-schedule', icon: <FaCalendarAlt /> },
+                    { name: 'Eligibility', path: '/staff/eligibility', icon: <FaClipboardCheck /> },
+                    { name: 'Resume Database', path: '/staff/resumes', icon: <FaDatabase /> },
+                    { name: 'Announcements', path: '/staff/placement-news', icon: <FaBullhorn /> },
+                    { name: 'Academic Calendar', path: '/staff/calendar', icon: <FaCalendarAlt /> },
+                ]
+            });
+            groups.push({
+                type: 'group',
+                id: 'staff_campus',
+                name: 'Campus & Services',
+                icon: <FaBuilding />,
+                children: [
+                    { name: 'Campus Map', path: '/staff/map', icon: <FaMapMarkedAlt /> },
+                ]
+            });
+            groups.push({
+                type: 'group',
+                id: 'staff_reports',
+                name: 'Reports & Analytics',
+                icon: <FaChartBar />,
+                children: [
+                    { name: 'Statistics', path: '/staff/placement-stats', icon: <FaChartLine /> },
+                ]
+            });
+            return groups;
+        }
+
+        if (position === 'Transport Manager') {
+            groups.push({
+                type: 'group',
+                id: 'staff_transport_ops',
+                name: 'Transport Operations',
+                icon: <FaBus />,
+                children: [
+                    { name: 'Bus Routes', path: '/staff/bus-routes', icon: <FaMapMarkedAlt /> },
+                    { name: 'Vehicle Fleet', path: '/staff/vehicles', icon: <FaBus /> },
+                    { name: 'Drivers Management', path: '/staff/drivers', icon: <FaIdCard /> },
+                    { name: 'Bus Schedule', path: '/staff/bus-schedule', icon: <FaClock /> },
+                    { name: 'Transport Registration', path: '/staff/bus-reg', icon: <FaClipboardCheck /> },
+                    { name: 'Maintenance', path: '/staff/bus-maintenance', icon: <FaTools /> },
+                    { name: 'Announcements', path: '/staff/bus-news', icon: <FaBullhorn /> },
+                    { name: 'Academic Calendar', path: '/staff/calendar', icon: <FaCalendarAlt /> },
+                    { name: 'Company Transport', path: '/staff/company-transport', icon: <FaHandshake /> },
+                ]
+            });
+            groups.push({
+                type: 'group',
+                id: 'staff_campus',
+                name: 'Campus & Services',
+                icon: <FaBuilding />,
+                children: [
+                    { name: 'Campus Map', path: '/staff/map', icon: <FaMapMarkedAlt /> },
+                    { name: 'Request Transport', path: '/staff/transport-request', icon: <FaBus /> },
+                ]
+            });
+            return groups;
+        }
+
+        // For other staff positions (Security, Hostel Warden, Librarian, etc.)
+        const flatItems = getStaffMenu();
+        const nonDashboard = flatItems.filter(i => i.path !== '/staff');
+        groups.push({
+            type: 'group',
+            id: 'staff_campus',
+            name: `${position || 'Staff'} Services`,
+            icon: <FaBuilding />,
+            children: nonDashboard
+        });
+        return groups;
     };
 
     const getFacultyGroups = () => {
@@ -532,18 +836,19 @@ const Sidebar = ({ role }) => {
         return groups;
     };
 
-    const isGroupedRole = role === 'student' || role === 'admin' || role === 'faculty';
-    const groupedItems = role === 'admin' 
-        ? getAdminGroups() 
-        : role === 'faculty' 
-            ? getFacultyGroups() 
-            : studentGroups;
+    const isGroupedRole = role === 'student' || role === 'admin' || role === 'faculty' || role === 'staff';
+    const { standaloneLinks, groups } = useMemo(() => getAuthorizedNavigation(user, role), [user, role]);
+    const groupedItems = [
+        ...standaloneLinks.filter(l => l.path === '/student' || l.path === '/staff' || l.path === '/faculty' || l.path === '/admin'),
+        ...groups,
+        ...standaloneLinks.filter(l => l.path !== '/student' && l.path !== '/staff' && l.path !== '/faculty' && l.path !== '/admin')
+    ];
 
-    const menus = {
-        staff: getStaffMenu(),
-    };
-
-    const currentMenu = menus[role] || [];
+    const currentMenu = useMemo(() => {
+        if (isGroupedRole) return [];
+        if (role === 'staff') return getStaffMenu();
+        return [];
+    }, [isGroupedRole, role, user]);
 
     // ── Render ────────────────────────────────────────────────────────────
     return (
@@ -559,7 +864,7 @@ const Sidebar = ({ role }) => {
                     <div className="space-y-0.5">
                         {groupedItems.map((item) => {
                             // ── Standalone link (Dashboard, Document Verification) ──
-                            if (item.type === 'link') {
+                            if (item.type === 'link' || (!item.type && !item.children)) {
                                 const active = isChildActive(item.path);
                                 return (
                                     <Link
@@ -587,6 +892,7 @@ const Sidebar = ({ role }) => {
                                         {/* Group header — accessible toggle */}
                                         <button
                                             type="button"
+                                            title={item.name}
                                             aria-expanded={isExpanded}
                                             aria-controls={`nav-group-${item.id}`}
                                             onClick={() => toggleGroup(item.id)}
@@ -600,7 +906,7 @@ const Sidebar = ({ role }) => {
                                                 <span className={`text-sm shrink-0 ${groupHasActive ? 'text-blue-600' : 'text-gray-400'}`}>
                                                     {item.icon}
                                                 </span>
-                                                <span className="truncate">{item.name}</span>
+                                                <span className="truncate" title={item.name}>{item.name}</span>
                                             </span>
                                             <span
                                                 className={`shrink-0 ml-1 transition-transform duration-200 text-gray-400 ${
@@ -646,15 +952,15 @@ const Sidebar = ({ role }) => {
                         })}
                     </div>
                 ) : (
-                    // ── Flat navigation for faculty / staff (unchanged) ──
-                    <div className="space-y-1.5">
+                    // ── Flat navigation for faculty / staff (compact ERP design) ──
+                    <div className="space-y-0.5">
                         {currentMenu.map((item) => (
                             <Link
                                 key={item.path}
                                 to={item.path}
-                                className={`flex items-center space-x-3 px-3.5 py-2.5 rounded-xl transition-colors text-sm font-medium ${isActive(item.path)}`}
+                                className={`flex items-center space-x-2.5 px-3 py-2 rounded-lg transition-colors text-sm font-medium ${isActive(item.path)}`}
                             >
-                                <span className="text-lg shrink-0">{item.icon}</span>
+                                <span className="text-base shrink-0">{item.icon}</span>
                                 <span className="truncate">{item.name}</span>
                             </Link>
                         ))}

@@ -53,6 +53,10 @@ const ensureDriverExists = async (id) => {
     if (d.status !== 'Active') {
         return { error: `Driver is ${d.status.toLowerCase()} and cannot be assigned` };
     }
+    if (d.licenseExpiry && new Date(d.licenseExpiry) < new Date()) {
+        const expStr = new Date(d.licenseExpiry).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+        return { error: `Driver licence expired on ${expStr} and cannot be assigned` };
+    }
     return d;
 };
 
@@ -754,12 +758,42 @@ const getRegistrations = asyncHandler(async (req, res) => {
     }
 
     const registrations = await TransportRegistration.find(filter)
-        .populate('user', 'name email role enrollmentNo rollNumber department course semester studentStatus')
-        .populate('route', 'routeNumber routeName origin destination stop')
-        .populate('vehicle', 'registrationNumber modelName')
+        .populate('user', 'name email role enrollmentNo rollNumber department course semester studentStatus staffPosition')
+        .populate('route', 'routeNumber routeName origin destination stop stops')
+        .populate('vehicle', 'registrationNumber modelName seatingCapacity')
         .sort({ createdAt: -1 });
 
-    res.json(registrations);
+    const db = mongoose.connection.db;
+    const resolved = await Promise.all(registrations.map(async (doc) => {
+        const obj = doc.toObject();
+        if (!obj.user) {
+            const rawUserId = doc.requestedBy || obj.requestedBy;
+            if (rawUserId) {
+                // Reconcile historical unlinked user references via audit logs
+                const audit = await db.collection('aiauditlogs').findOne({ userId: rawUserId });
+                if (audit) {
+                    const matchedUser = await User.findOne({
+                        name: audit.userName,
+                        staffPosition: audit.position
+                    }).select('name email role enrollmentNo rollNumber department course semester studentStatus staffPosition').lean();
+
+                    if (matchedUser) {
+                        obj.user = matchedUser;
+                        return obj;
+                    }
+                }
+                // If still genuinely unresolvable in active directory, mark explicitly
+                obj.user = {
+                    _id: rawUserId,
+                    isMissing: true,
+                    rawId: String(rawUserId)
+                };
+            }
+        }
+        return obj;
+    }));
+
+    res.json(resolved);
 });
 
 // @desc    Create a transport registration request
@@ -777,7 +811,8 @@ const createRegistration = asyncHandler(async (req, res) => {
     if (!routeDoc) badRequest(res, 'Route does not exist');
     if (routeDoc.error) badRequest(res, routeDoc.error);
 
-    const targetUserId = userId || req.user._id;
+    const isManagerOrAdmin = req.user?.role === 'admin' || req.user?.staffPosition === 'Transport Manager';
+    const targetUserId = (isManagerOrAdmin && userId) ? userId : req.user._id;
     if (!isObjectId(targetUserId)) badRequest(res, 'Invalid user');
     const user = await User.findById(targetUserId).lean();
     if (!user) badRequest(res, 'User does not exist');
@@ -840,10 +875,23 @@ const updateRegistration = asyncHandler(async (req, res) => {
     if (status && !REG_STATUSES.includes(status)) badRequest(res, 'Invalid registration status');
 
     if (status === 'Approved' || status === 'Active') {
+        if (registration.status !== 'Pending' && registration.status !== status) {
+            badRequest(res, `Cannot approve a registration that is in "${registration.status}" status.`);
+        }
         const routeDoc = await ensureRouteExists(registration.route);
         if (!routeDoc) badRequest(res, 'Route does not exist');
         if (routeDoc.error) badRequest(res, routeDoc.error);
+
+        // Validate that confirmed stop belongs to route stops if configured
+        const effectiveStop = stop !== undefined ? stop : registration.stop;
+        if (effectiveStop && routeDoc.stops && routeDoc.stops.length > 0) {
+            const stopMatch = routeDoc.stops.some(s => s.name.trim().toLowerCase() === effectiveStop.trim().toLowerCase());
+            if (!stopMatch) {
+                badRequest(res, `Stop "${effectiveStop}" is not a valid stop on route ${routeDoc.routeNumber}. Configured stops: ${routeDoc.stops.map(s => s.name).join(', ')}`);
+            }
+        }
     }
+
     if (vehicle !== undefined) {
         if (!vehicle) {
             registration.vehicle = undefined;
@@ -851,9 +899,23 @@ const updateRegistration = asyncHandler(async (req, res) => {
             const vehicleDoc = await ensureVehicleExists(vehicle);
             if (!vehicleDoc) badRequest(res, 'Assigned vehicle does not exist');
             if (vehicleDoc.error) badRequest(res, vehicleDoc.error);
+            if (vehicleDoc.status !== 'Active') {
+                badRequest(res, `Cannot assign vehicle with status "${vehicleDoc.status}". Only Active vehicles can be assigned.`);
+            }
+            if (vehicleDoc.seatingCapacity) {
+                const activeCount = await TransportRegistration.countDocuments({
+                    vehicle,
+                    status: { $in: ['Approved', 'Active'] },
+                    _id: { $ne: registration._id }
+                });
+                if (activeCount >= vehicleDoc.seatingCapacity) {
+                    badRequest(res, `Vehicle ${vehicleDoc.registrationNumber} has reached its seating capacity (${vehicleDoc.seatingCapacity} seats).`);
+                }
+            }
             registration.vehicle = vehicle;
         }
     }
+
     if (stop !== undefined) registration.stop = stop;
     if (pickupTime !== undefined) registration.pickupTime = pickupTime;
     if (status) registration.status = status;
@@ -862,24 +924,28 @@ const updateRegistration = asyncHandler(async (req, res) => {
 
     await registration.save();
 
-    // Notify the registered user through the existing notification system
+    // Notify the registered user through the existing notification system with explicit route info
     if (status && ['Approved', 'Active', 'Rejected', 'Cancelled'].includes(status)) {
         const user = await User.findById(registration.user).lean();
         if (user) {
+            const routeDoc = await TransportRoute.findById(registration.route).lean();
+            const rInfo = routeDoc ? ` (${routeDoc.routeNumber})` : '';
             const title = status === 'Rejected'
-                ? 'Transport Registration Rejected'
+                ? `Transport Registration Rejected${rInfo}`
                 : status === 'Cancelled'
-                    ? 'Transport Registration Cancelled'
-                    : 'Transport Registration Approved';
+                    ? `Transport Registration Cancelled${rInfo}`
+                    : `Transport Registration Approved${rInfo}`;
+            const stopInfo = registration.stop ? ` at stop "${registration.stop}"` : '';
             const message = status === 'Rejected' || status === 'Cancelled'
-                ? `Your transport registration request has been marked as ${status.toLowerCase()}.${reviewNote ? ' Reason: ' + reviewNote : ''}`
-                : `Your transport registration has been approved. Please check your assigned route and timing under Request Transport.`;
+                ? `Your transport registration request for route ${routeDoc?.routeNumber || ''}${stopInfo} has been marked as ${status.toLowerCase()}.${reviewNote ? ' Reason: ' + reviewNote : ''}`
+                : `Your transport registration for route ${routeDoc?.routeNumber || ''}${stopInfo} has been approved. Please check your assigned route and timing under Request Transport.`;
 
             await Notification.create({
                 title,
                 message,
                 targetRole: user.role,
                 targetUser: user._id,
+                targetRoute: registration.route ? String(registration.route) : undefined,
                 source: 'transport',
                 createdBy: req.user._id
             });
@@ -888,14 +954,21 @@ const updateRegistration = asyncHandler(async (req, res) => {
 
     const populated = await TransportRegistration.findById(registration._id)
         .populate('user', 'name email role enrollmentNo department')
-        .populate('route', 'routeNumber routeName origin destination')
-        .populate('vehicle', 'registrationNumber modelName');
+        .populate('route', 'routeNumber routeName origin destination stops')
+        .populate('vehicle', 'registrationNumber modelName seatingCapacity');
     res.json(populated);
 });
 
 // --------------------------------------------------------------- maintenance ----
 
 const MAINT_STATUSES = ['Scheduled', 'In Progress', 'Completed', 'Cancelled'];
+
+const VALID_MAINT_TRANSITIONS = {
+    'Scheduled': ['In Progress', 'Cancelled', 'Scheduled'],
+    'In Progress': ['Completed', 'Cancelled', 'Scheduled', 'In Progress'],
+    'Completed': ['Completed'],
+    'Cancelled': ['Cancelled']
+};
 
 // @desc    List maintenance records
 // @route   GET /api/transport/maintenance
@@ -924,7 +997,7 @@ const getMaintenance = asyncHandler(async (req, res) => {
 // @desc    Create maintenance record
 // @route   POST /api/transport/maintenance
 const createMaintenance = asyncHandler(async (req, res) => {
-    const { vehicle, type, date, description, cost, status } = req.body;
+    const { vehicle, type, date, description, cost, status, acknowledgeConflicts } = req.body;
 
     if (!vehicle || !type || !date) {
         badRequest(res, 'Vehicle, maintenance type and date are required');
@@ -935,6 +1008,21 @@ const createMaintenance = asyncHandler(async (req, res) => {
 
     let finalStatus = status || 'Scheduled';
     if (!MAINT_STATUSES.includes(finalStatus)) badRequest(res, 'Invalid maintenance status');
+
+    if (finalStatus === 'In Progress') {
+        const activeTrips = await TransportSchedule.find({
+            vehicle,
+            status: 'Scheduled'
+        }).populate('route', 'routeNumber routeName origin destination').lean();
+
+        if (activeTrips.length > 0 && !acknowledgeConflicts) {
+            return res.status(409).json({
+                conflict: true,
+                message: `Vehicle has ${activeTrips.length} active scheduled trip(s) assigned. Confirmation required before placing vehicle offline into maintenance downtime.`,
+                affectedTrips: activeTrips
+            });
+        }
+    }
 
     try {
         const record = await TransportMaintenance.create({
@@ -967,6 +1055,29 @@ const updateMaintenance = asyncHandler(async (req, res) => {
     const record = await TransportMaintenance.findById(req.params.id);
     if (!record) notFound(res, 'Maintenance record not found');
 
+    const { status, acknowledgeConflicts } = req.body;
+    if (status && status !== record.status) {
+        const allowed = VALID_MAINT_TRANSITIONS[record.status] || [];
+        if (!allowed.includes(status)) {
+            return badRequest(res, `Cannot transition maintenance from "${record.status}" to "${status}". Allowed: ${allowed.join(', ')}`);
+        }
+    }
+
+    if (status === 'In Progress' && record.status !== 'In Progress') {
+        const activeTrips = await TransportSchedule.find({
+            vehicle: record.vehicle,
+            status: 'Scheduled'
+        }).populate('route', 'routeNumber routeName origin destination').lean();
+
+        if (activeTrips.length > 0 && !acknowledgeConflicts) {
+            return res.status(409).json({
+                conflict: true,
+                message: `Vehicle has ${activeTrips.length} active scheduled trip(s) assigned. Confirmation required before placing vehicle offline into maintenance downtime.`,
+                affectedTrips: activeTrips
+            });
+        }
+    }
+
     const updatable = ['type', 'date', 'description', 'cost', 'status'];
     updatable.forEach(k => {
         if (req.body[k] !== undefined) record[k] = req.body[k];
@@ -982,9 +1093,12 @@ const updateMaintenance = asyncHandler(async (req, res) => {
 
     await record.save();
 
-    // Completed → vehicle returns to active service (unless deliberately retired)
+    // Status sync: Completed returns vehicle to active, In Progress takes offline
     if (record.status === 'Completed' && vehicleDoc.status === 'In Maintenance') {
         await TransportVehicle.updateOne({ _id: record.vehicle, status: 'In Maintenance' }, { status: 'Active' });
+    }
+    if (record.status === 'In Progress' && vehicleDoc.status === 'Active') {
+        await TransportVehicle.updateOne({ _id: record.vehicle, status: 'Active' }, { status: 'In Maintenance' });
     }
 
     const populated = await TransportMaintenance.findById(record._id)
@@ -992,14 +1106,36 @@ const updateMaintenance = asyncHandler(async (req, res) => {
     res.json(populated);
 });
 
-// @desc    Set maintenance status shortcut (complete/cancel)
+// @desc    Set maintenance status shortcut (complete/cancel/in-progress)
 // @route   POST /api/transport/maintenance/:id/status
 const setMaintenanceStatus = asyncHandler(async (req, res) => {
     const record = await TransportMaintenance.findById(req.params.id);
     if (!record) notFound(res, 'Maintenance record not found');
 
-    const { status } = req.body;
+    const { status, acknowledgeConflicts } = req.body;
     if (!MAINT_STATUSES.includes(status)) badRequest(res, 'Invalid maintenance status');
+
+    if (status !== record.status) {
+        const allowed = VALID_MAINT_TRANSITIONS[record.status] || [];
+        if (!allowed.includes(status)) {
+            return badRequest(res, `Cannot transition maintenance from "${record.status}" to "${status}". Allowed: ${allowed.join(', ')}`);
+        }
+    }
+
+    if (status === 'In Progress' && record.status !== 'In Progress') {
+        const activeTrips = await TransportSchedule.find({
+            vehicle: record.vehicle,
+            status: 'Scheduled'
+        }).populate('route', 'routeNumber routeName origin destination').lean();
+
+        if (activeTrips.length > 0 && !acknowledgeConflicts) {
+            return res.status(409).json({
+                conflict: true,
+                message: `Vehicle has ${activeTrips.length} active scheduled trip(s) assigned. Confirmation required before placing vehicle offline into maintenance downtime.`,
+                affectedTrips: activeTrips
+            });
+        }
+    }
 
     record.status = status;
     if (status === 'Completed') record.completedAt = new Date();
@@ -1023,6 +1159,46 @@ const setMaintenanceStatus = asyncHandler(async (req, res) => {
 
 // ------------------------------------------------------------- announcements ----
 
+// @desc    List transport announcements/bulletins
+// @route   GET /api/transport/announcements
+const getAnnouncements = asyncHandler(async (req, res) => {
+    const { search, audience } = req.query;
+    const filter = { source: 'transport' };
+
+    if (search) {
+        filter.$or = [
+            { title: { $regex: search, $options: 'i' } },
+            { message: { $regex: search, $options: 'i' } }
+        ];
+    }
+
+    const notifications = await Notification.find(filter)
+        .populate('createdBy', 'name email staffPosition')
+        .populate('targetUser', 'name email role staffPosition department enrollmentNo')
+        .sort({ createdAt: -1 })
+        .limit(100)
+        .lean();
+
+    // Populate targetRoute if present
+    const routeIds = notifications
+        .filter(n => n.targetRoute && isObjectId(n.targetRoute))
+        .map(n => n.targetRoute);
+
+    if (routeIds.length > 0) {
+        const routes = await TransportRoute.find({ _id: { $in: routeIds } })
+            .select('routeNumber routeName origin destination')
+            .lean();
+        const routeMap = new Map(routes.map(r => [String(r._id), r]));
+        notifications.forEach(n => {
+            if (n.targetRoute && routeMap.has(String(n.targetRoute))) {
+                n.targetRoute = routeMap.get(String(n.targetRoute));
+            }
+        });
+    }
+
+    res.json(notifications);
+});
+
 // @desc    Public: list active routes for the "Request Transport" UI
 // @route   GET /api/transport/public/routes
 // @access  Private (student/staff/faculty/admin)
@@ -1040,10 +1216,43 @@ const getPublicRoutes = asyncHandler(async (req, res) => {
 // @access  Private
 const getMyRegistrations = asyncHandler(async (req, res) => {
     const registrations = await TransportRegistration.find({ user: req.user._id })
-        .populate('route', 'routeNumber routeName origin destination stop')
+        .populate('user', 'name email role department staffPosition')
+        .populate('route', 'routeNumber routeName origin destination stop stops')
         .populate('vehicle', 'registrationNumber modelName')
+        .populate('reviewedBy', 'name email role staffPosition')
         .sort({ createdAt: -1 });
     res.json(registrations);
+});
+
+// @desc    Public: Cancel own pending transport registration
+// @route   POST /api/transport/public/registrations/:id/cancel
+// @access  Private (student/staff/faculty/admin)
+const cancelMyRegistration = asyncHandler(async (req, res) => {
+    const registration = await TransportRegistration.findById(req.params.id);
+    if (!registration) notFound(res, 'Registration not found');
+
+    if (registration.user.toString() !== req.user._id.toString()) {
+        return res.status(403).json({ message: 'You can only cancel your own transport request' });
+    }
+
+    if (registration.status !== 'Pending') {
+        return badRequest(res, `Cannot cancel request in "${registration.status}" status. Only pending requests can be cancelled.`);
+    }
+
+    registration.status = 'Cancelled';
+    await registration.save();
+
+    // Notify Transport Manager
+    await Notification.create({
+        title: 'Transport Request Cancelled',
+        message: `${req.user.name} (${req.user.role.toUpperCase()}${req.user.staffPosition ? ' · ' + req.user.staffPosition : ''}) has cancelled their transport request.`,
+        targetRole: 'staff',
+        targetPosition: 'Transport Manager',
+        source: 'transport',
+        createdBy: req.user._id
+    });
+
+    res.json({ message: 'Transport request cancelled successfully', registration });
 });
 
 // @desc    Publish a transport announcement through the existing notification system
@@ -1057,6 +1266,11 @@ const createAnnouncement = asyncHandler(async (req, res) => {
     const role = targetRole || 'all';
     if (!['all', 'student', 'faculty', 'staff'].includes(role)) {
         badRequest(res, 'Invalid target role');
+    }
+
+    // Security: Restrict un-scoped campus-wide broadcast to administrators
+    if (role === 'all' && !targetRoute && !targetUser && req.user?.role !== 'admin') {
+        return badRequest(res, 'Campus-wide announcements require administrator privileges. Transport Managers may broadcast to transport users, route-specific riders, or staff/student commuters.');
     }
 
     if (targetRoute) {
@@ -1114,5 +1328,7 @@ module.exports = {
     setMaintenanceStatus,
     getPublicRoutes,
     getMyRegistrations,
+    cancelMyRegistration,
+    getAnnouncements,
     createAnnouncement
 };

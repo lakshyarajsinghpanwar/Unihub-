@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import axios from 'axios';
 import { toast } from 'react-toastify';
 import { 
@@ -20,7 +21,11 @@ const FACULTY_POSITIONS = [
 ];
 
 const GlobalNotifications = () => {
-    const [activeTab, setActiveTab] = useState('announcements');
+    const [searchParams] = useSearchParams();
+    const tabParam = searchParams.get('tab');
+    const requestIdParam = searchParams.get('requestId');
+
+    const [activeTab, setActiveTab] = useState(tabParam === 'requests' ? 'requests' : 'announcements');
     const [notifications, setNotifications] = useState([]);
     const [profileRequests, setProfileRequests] = useState([]);
     const [departmentsList, setDepartmentsList] = useState([]);
@@ -50,6 +55,23 @@ const GlobalNotifications = () => {
             fetchProfileRequests();
         }
     }, [activeTab]);
+
+    useEffect(() => {
+        if (tabParam === 'requests') {
+            setActiveTab('requests');
+        }
+    }, [tabParam]);
+
+    useEffect(() => {
+        if (requestIdParam && profileRequests.length > 0) {
+            setTimeout(() => {
+                const el = document.getElementById(`pcr-${requestIdParam}`);
+                if (el) {
+                    el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                }
+            }, 300);
+        }
+    }, [requestIdParam, profileRequests]);
 
     const fetchDepartments = async () => {
         try {
@@ -450,10 +472,17 @@ const GlobalNotifications = () => {
                         </div>
                     ) : (
                         <div className="space-y-3.5">
-                            {profileRequests.map((req) => (
+                            {profileRequests.map((req) => {
+                                const isTargeted = requestIdParam && (req.requestId === requestIdParam || req._id === requestIdParam);
+                                return (
                                 <div 
                                     key={req._id} 
-                                    className="p-4 bg-gray-50/70 border border-gray-200/80 rounded-xl space-y-3 transition"
+                                    id={`pcr-${req.requestId || req._id}`}
+                                    className={`p-4 rounded-xl space-y-3 transition ${
+                                        isTargeted 
+                                            ? 'bg-blue-50/80 border-2 border-blue-500 shadow-md ring-4 ring-blue-100' 
+                                            : 'bg-gray-50/70 border border-gray-200/80'
+                                    }`}
                                 >
                                     <div className="flex flex-col sm:flex-row justify-between sm:items-center gap-2 border-b border-gray-200/60 pb-2.5">
                                         <div>
@@ -516,7 +545,8 @@ const GlobalNotifications = () => {
                                         </button>
                                     </div>
                                 </div>
-                            ))}
+                                );
+                            })}
                         </div>
                     )}
                 </div>

@@ -8,32 +8,46 @@ export const CAL_API = 'http://localhost:5001/api/calendar';
 export const NOTIFY_API = 'http://localhost:5001/api/notifications';
 
 export const statusConfig = {
-    'draft': { bg: 'bg-gray-100 text-gray-700 border-gray-200', label: 'Draft' },
+    'draft': { bg: 'bg-slate-100 text-slate-700 border-slate-200', label: 'Draft' },
     'pending_registrar': { bg: 'bg-amber-50 text-amber-700 border-amber-200', label: 'Pending Registrar' },
     'pending_approval': { bg: 'bg-yellow-50 text-yellow-800 border-yellow-200', label: 'Pending Approval' },
     'approved': { bg: 'bg-blue-50 text-blue-700 border-blue-200', label: 'Approved' },
     'rejected': { bg: 'bg-rose-50 text-rose-700 border-rose-200', label: 'Rejected' },
     'published': { bg: 'bg-emerald-50 text-emerald-700 border-emerald-200', label: 'Published' },
-    'archived': { bg: 'bg-slate-800 text-slate-200 border-slate-700', label: 'Archived' },
-    'cancelled': { bg: 'bg-red-100 text-red-700 border-red-300', label: 'Cancelled' },
+    'archived': { bg: 'bg-slate-100 text-slate-500 border-slate-200', label: 'Archived' },
+    'cancelled': { bg: 'bg-rose-50 text-rose-700 border-rose-200', label: 'Cancelled' },
+    'scheduled': { bg: 'bg-blue-50 text-blue-700 border-blue-200', label: 'Scheduled' },
+    'completed': { bg: 'bg-emerald-50 text-emerald-700 border-emerald-200', label: 'Completed' },
 };
 
 export const resultStatusConfig = {
-    'prepared': { bg: 'bg-gray-100 text-gray-700 border-gray-200', label: 'Prepared' },
+    'prepared': { bg: 'bg-slate-100 text-slate-700 border-slate-200', label: 'Prepared' },
     'under_review': { bg: 'bg-amber-50 text-amber-700 border-amber-200', label: 'Under Review' },
-    'finalized': { bg: 'bg-blue-50 text-blue-700 border-blue-200', label: 'Finalized' },
+    'finalized': { bg: 'bg-blue-50 text-blue-700 border-blue-200', label: 'Ready to Publish' },
     'published': { bg: 'bg-emerald-50 text-emerald-700 border-emerald-200', label: 'Published' },
-    'archived': { bg: 'bg-slate-800 text-slate-200 border-slate-700', label: 'Archived' },
+    'reopened': { bg: 'bg-amber-50 text-amber-700 border-amber-200', label: 'Reopened for Correction' },
+    'archived': { bg: 'bg-slate-100 text-slate-500 border-slate-200', label: 'Archived' },
+};
+
+export const seatingStatusConfig = {
+    'open': { bg: 'bg-slate-100 text-slate-700 border-slate-200', label: 'Open' },
+    'published': { bg: 'bg-emerald-50 text-emerald-700 border-emerald-200', label: 'Published' },
+    'incomplete': { bg: 'bg-amber-50 text-amber-700 border-amber-200', label: 'Seating Incomplete' },
+    'complete': { bg: 'bg-blue-50 text-blue-700 border-blue-200', label: 'Fully Seated' },
 };
 
 export const StatusPill = ({ status, map }) => {
-    const c = (map || statusConfig)[status] || statusConfig.draft;
+    const c = (map || statusConfig)[status] || (map || statusConfig).draft || { bg: 'bg-slate-100 text-slate-700 border-slate-200', label: status || '—' };
     return (
-        <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold border ${c.bg}`}>
+        <span className={`inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-bold border ${c.bg}`}>
             {c.label}
         </span>
     );
 };
+
+export const ResultStatusBadge = ({ status }) => (
+    <StatusPill status={status} map={resultStatusConfig} />
+);
 
 const typeColors = {
     'Mid Semester': 'bg-sky-50 text-sky-700 border-sky-200',

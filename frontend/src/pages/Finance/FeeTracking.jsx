@@ -63,13 +63,21 @@ const FeeTracking = () => {
         if (!exportCsv(rows, 'fee-tracking.csv')) toast.error('Nothing to export');
     };
 
-    const statCard = (label, value, icon, color, sub) => (
-        <div className="bg-white border rounded-xl p-4 flex items-center gap-3">
-            <div className={`text-2xl ${color}`}>{icon}</div>
+    const statCard = (label, value, icon, colorClass, bgClass, borderClass, sub) => (
+        <div className={`bg-white border ${borderClass || 'border-slate-200/90'} rounded-xl p-3.5 flex flex-col justify-between min-h-[96px] shadow-2xs hover:border-slate-300 transition-all`}>
+            <div className="flex items-center justify-between gap-2">
+                <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider truncate">{label}</span>
+                <span className={`w-7 h-7 rounded-lg flex items-center justify-center text-xs shrink-0 ${bgClass} ${colorClass}`}>
+                    {icon}
+                </span>
+            </div>
             <div>
-                <div className="text-xl font-bold text-gray-800">{value}</div>
-                <div className="text-xs uppercase tracking-wide text-gray-500">{label}</div>
-                {sub && <div className="text-[11px] text-gray-400">{sub}</div>}
+                <div className="text-xl font-bold tracking-tight text-slate-800 truncate">{value}</div>
+                {sub ? (
+                    <div className="text-[10px] font-medium text-slate-400 mt-0.5 truncate">{sub}</div>
+                ) : (
+                    <div className="text-[10px] font-medium text-transparent mt-0.5 select-none">—</div>
+                )}
             </div>
         </div>
     );
@@ -135,21 +143,21 @@ const FeeTracking = () => {
             </div>
 
             {stats && (
-                <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-4">
-                    {statCard('Total Billed', formatMoney(stats.summary.totalBilled), <FaWallet />, 'text-indigo-600')}
-                    {statCard('Collected', formatMoney(stats.summary.totalCollected), <FaCoins />, 'text-emerald-600', `${stats.summary.collectionPercentage}% collected`)}
-                    {statCard('Pending', formatMoney(stats.summary.totalPending), <FaClock />, 'text-amber-600')}
-                    {statCard('Overdue', formatMoney(stats.summary.totalOverdue), <FaExclamationTriangle />, 'text-rose-600', `${stats.summary.overdueStudents} student(s)`)}
-                    {statCard('Paid Students', stats.summary.paidStudents, <FaUserCheck />, 'text-teal-600')}
-                    {statCard('Partially Paid', stats.summary.partiallyPaidStudents, <FaUserCheck />, 'text-sky-600')}
-                    {statCard('Pending', stats.summary.pendingStudents, <FaUserCheck />, 'text-amber-600', `${stats.summary.partialPendingStudents} not fully paid`)}
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-7 gap-3">
+                    {statCard('Total Billed', formatMoney(stats.summary.totalBilled), <FaWallet />, 'text-indigo-600', 'bg-indigo-50', 'border-indigo-100/80')}
+                    {statCard('Collected', formatMoney(stats.summary.totalCollected), <FaCoins />, 'text-emerald-600', 'bg-emerald-50', 'border-emerald-100/80', `${stats.summary.collectionPercentage}% collected`)}
+                    {statCard('Pending Amount', formatMoney(stats.summary.totalPending), <FaClock />, 'text-amber-600', 'bg-amber-50', 'border-amber-100/80', 'Outstanding balance')}
+                    {statCard('Overdue', formatMoney(stats.summary.totalOverdue), <FaExclamationTriangle />, 'text-rose-600', 'bg-rose-50', 'border-rose-100/80', `${stats.summary.overdueStudents} student(s)`)}
+                    {statCard('Paid Students', stats.summary.paidStudents, <FaUserCheck />, 'text-teal-600', 'bg-teal-50', 'border-teal-100/80', '100% cleared')}
+                    {statCard('Partially Paid', stats.summary.partiallyPaidStudents, <FaUserCheck />, 'text-sky-600', 'bg-sky-50', 'border-sky-100/80', 'Partial payments')}
+                    {statCard('Outstanding Students', stats.summary.pendingStudents, <FaUserCheck />, 'text-amber-600', 'bg-amber-50', 'border-amber-100/80', `${stats.summary.partialPendingStudents} not fully paid`)}
                 </div>
             )}
 
-            <div className="flex gap-1.5 border rounded-lg overflow-hidden w-fit">
+            <div className="flex bg-slate-100 p-1 border border-slate-200 rounded-xl w-fit text-xs font-semibold">
                 {['accounts', 'transactions'].map(t => (
                     <button key={t} onClick={() => setTab(t)}
-                        className={`px-4 py-2 text-xs font-semibold capitalize ${tab === t ? 'bg-indigo-600 text-white' : 'bg-white text-gray-600 hover:bg-gray-50'}`}>
+                        className={`px-4 py-2 rounded-lg capitalize transition-all ${tab === t ? 'bg-white text-slate-900 shadow-xs border border-slate-200/80 font-bold' : 'text-slate-600 hover:text-slate-900'}`}>
                         {t === 'accounts' ? `Fee Accounts (${fees.length})` : `Transactions (${txns.length})`}
                     </button>
                 ))}

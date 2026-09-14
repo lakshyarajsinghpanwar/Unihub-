@@ -43,7 +43,14 @@ const {
     getDependencySummary,
     bulkDeleteInfrastructure,
     getHostelBedSummary,
-    bulkDeleteHostelBeds
+    bulkDeleteHostelBeds,
+    createFloorsBulk,
+    createRoomsBulk,
+    createBedsBulk,
+    bulkUpdateRooms,
+    bulkUpdateBeds,
+    checkBulkDependencies,
+    bulkDeleteSelected
 } = require('../controllers/hostelAdminController');
 
 const { protect } = require('../middleware/authMiddleware');
@@ -57,7 +64,9 @@ router.use(protect, authorize('staff', 'admin'));
 // ── Super Action: Bulk Infrastructure Management ────────────────────────────
 router.get('/infrastructure/summary', getInfrastructureSummary);
 router.get('/dependency-summary/:type/:id', getDependencySummary);
+router.post('/dependency-check/bulk', authorizeHostelManager, checkBulkDependencies);
 router.delete('/infrastructure/bulk-delete', authorizeHostelManager, bulkDeleteInfrastructure);
+router.post('/:type/bulk-delete', authorizeHostelManager, bulkDeleteSelected);
 
 // ── Hostel Bed Bulk Deletion ────────────────────────────────────────────────
 router.get('/hostels/:id/bed-summary', getHostelBedSummary);
@@ -87,6 +96,8 @@ router.route('/blocks/:id')
 router.patch('/blocks/:id/deactivate', authorizeHostelManager, deactivateBlock);
 
 // ── Floors ──────────────────────────────────────────────────────────────────
+router.post('/floors/bulk', authorizeHostelManager, createFloorsBulk);
+
 router.route('/floors')
     .get(getFloors)
     .post(authorizeHostelManager, createFloor);
@@ -98,6 +109,9 @@ router.route('/floors/:id')
 router.patch('/floors/:id/deactivate', authorizeHostelManager, deactivateFloor);
 
 // ── Rooms ───────────────────────────────────────────────────────────────────
+router.post('/rooms/bulk', authorizeHostelManager, createRoomsBulk);
+router.patch('/rooms/bulk-update', authorizeHostelManager, bulkUpdateRooms);
+
 router.route('/rooms')
     .get(getRooms)
     .post(authorizeHostelManager, createRoom);
@@ -110,6 +124,9 @@ router.route('/rooms/:id')
 router.patch('/rooms/:id/deactivate', authorizeHostelManager, deactivateRoom);
 
 // ── Beds ────────────────────────────────────────────────────────────────────
+router.post('/beds/bulk', authorizeHostelManager, createBedsBulk);
+router.patch('/beds/bulk-update', authorizeHostelManager, bulkUpdateBeds);
+
 router.route('/beds')
     .get(getBeds)
     .post(authorizeHostelManager, createBed);

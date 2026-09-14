@@ -164,7 +164,13 @@ const authorizeTool = (toolName, params = {}, userCtx) => {
         'getAdminPendingLocationContributions',
         'executeAdminApproveLocationContribution',
         'executeAdminRejectLocationContribution',
-        'getAiManagementMetrics'
+        'getAiManagementMetrics',
+        'getStaffMembersByPosition',
+        'prepareAdminDocumentRequirement',
+        'executeAdminDocumentRequirement',
+        'prepareAdminSubject',
+        'executeAdminSubject',
+        'getAdminSubjectsQuery'
     ];
 
     if (adminTools.includes(toolName)) {
@@ -376,7 +382,10 @@ const authorizeTool = (toolName, params = {}, userCtx) => {
         'prepareUserCampusLocationSuggestion',
         'executeUserCampusLocationSuggestion',
         'updateUserAiPreference',
-        'getUserAiPreferences'
+        'getUserAiPreferences',
+        'getCampusBuildingInfo',
+        'getDepartmentTimetable',
+        'getFacultyByDepartment'
     ];
 
     if (universalTools.includes(toolName)) {

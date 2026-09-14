@@ -1,11 +1,11 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import axios from 'axios';
 import { toast } from 'react-toastify';
 import { 
     FaClock, FaCalendarAlt, FaUniversity, FaLayerGroup, FaSync, 
     FaChevronRight, FaCheckCircle, FaExclamationTriangle, FaTimes, 
     FaUserTie, FaDoorOpen, FaBuilding, FaCheck, FaExclamationCircle, FaThList,
-    FaCalendarWeek, FaExpandArrowsAlt, FaCompressArrowsAlt, FaFilter
+    FaCalendarWeek, FaExpandArrowsAlt, FaCompressArrowsAlt, FaFilter, FaFlask
 } from 'react-icons/fa';
 import AdminPageHeader from '../../../components/Admin/AdminPageHeader';
 import AdminModal from '../../../components/Admin/AdminModal';
@@ -32,6 +32,10 @@ const SLOT_PATTERNS = {
 const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
 const TimetableView = () => {
+    const todayDayName = useMemo(() => {
+        return ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][new Date().getDay()];
+    }, []);
+
     const [timetables, setTimetables] = useState([]);
     const [loading, setLoading] = useState(true);
     const [selectedDept, setSelectedDept] = useState('');
@@ -522,88 +526,122 @@ const TimetableView = () => {
                             {/* SCHEDULE PRESENTATION */}
                             {activeDivision ? (
                                 <>
-                                    {/* ── MODE 1: WEEK VIEW (Responsive Grid/Table) ── */}
+                                    {/* ── MODE 1: WEEK VIEW (Image 1 Standard Grid: DAYS as rows, SLOTS as columns) ── */}
                                     {viewMode === 'week' && (
-                                        <div className="w-full overflow-x-auto rounded-2xl border border-gray-200/90 shadow-2xs">
-                                            <table className="w-full table-fixed text-xs text-left border-collapse min-w-[700px]">
+                                        <div className="w-full overflow-x-auto rounded-lg border border-slate-200 bg-white shadow-xs">
+                                            <table className="w-full min-w-[760px] border-collapse text-left text-xs">
                                                 <thead>
-                                                    <tr className="bg-gray-50/90 text-gray-500 font-bold uppercase text-[10px] border-b border-gray-200/80">
-                                                        <th className="py-3 px-3 w-28 text-center sticky left-0 bg-gray-50 z-10 border-r border-gray-200/70">
-                                                            Day
+                                                    <tr className="bg-slate-50/90 border-b border-slate-200 text-slate-700">
+                                                        {/* LEFTMOST COLUMN HEADER: DAY */}
+                                                        <th className="w-32 sm:w-36 px-3.5 py-3 text-xs font-bold uppercase tracking-wider text-slate-500 border-r border-slate-200">
+                                                            DAY
                                                         </th>
-                                                        {slotDefinitions.map((s, idx) => (
-                                                            <th key={idx} className="py-2.5 px-2 text-center border-r border-gray-200/60 last:border-r-0">
-                                                                <div className="font-black text-gray-800 text-[11px]">{s.label}</div>
-                                                                <div className="font-semibold text-gray-400 text-[10px] tracking-tight">{s.time}</div>
+                                                        {slotDefinitions.map((slotMeta, slotIdx) => (
+                                                            <th
+                                                                key={slotIdx}
+                                                                className="px-2.5 py-2.5 text-center text-xs font-bold tracking-wide border-r last:border-r-0 border-slate-200"
+                                                            >
+                                                                <div className="text-slate-800 font-extrabold text-[11px] uppercase tracking-wider">
+                                                                    {slotMeta.label}
+                                                                </div>
+                                                                <div className="text-slate-500 font-mono text-[10px] font-normal mt-0.5 whitespace-nowrap">
+                                                                    {slotMeta.time}
+                                                                </div>
                                                             </th>
                                                         ))}
                                                     </tr>
                                                 </thead>
-                                                <tbody className="divide-y divide-gray-100 font-medium">
+                                                <tbody>
                                                     {DAYS.map((dayName) => {
+                                                        const isToday = dayName.toLowerCase() === todayDayName.toLowerCase();
                                                         const daySched = activeDivision.schedule?.find(s => s.day === dayName);
+
                                                         return (
-                                                            <tr key={dayName} className="hover:bg-gray-50/40 transition-colors">
-                                                                {/* Sticky Day Column */}
-                                                                <td className="py-3 px-3 font-black text-xs text-gray-900 text-center sticky left-0 bg-white z-10 border-r border-gray-200/70 shadow-2xs">
-                                                                    <span>{dayName}</span>
+                                                            <tr
+                                                                key={dayName}
+                                                                className={`border-b last:border-b-0 border-slate-200 hover:bg-slate-50/30 transition-colors ${
+                                                                    isToday ? 'bg-blue-50/15' : ''
+                                                                }`}
+                                                            >
+                                                                {/* First Column: Day Name */}
+                                                                <td className={`px-3.5 py-3 border-r border-slate-200 align-top ${
+                                                                    isToday ? 'bg-blue-50/60 font-black text-blue-900' : 'bg-slate-50/70 font-bold text-slate-800'
+                                                                }`}>
+                                                                    <div className="flex items-center gap-1.5">
+                                                                        <span className="text-xs uppercase tracking-wider">{dayName}</span>
+                                                                        {isToday && (
+                                                                            <span className="px-1.5 py-0.2 text-[8px] font-black uppercase tracking-widest bg-blue-600 text-white rounded">
+                                                                                TODAY
+                                                                            </span>
+                                                                        )}
+                                                                    </div>
                                                                     {dayName === 'Saturday' && (
-                                                                        <span className="block text-[9px] font-medium text-gray-400 mt-0.5">Even wks</span>
+                                                                        <span className="block text-[9px] font-medium text-slate-400 mt-0.5">Even wks</span>
                                                                     )}
                                                                 </td>
 
-                                                                {/* 6 Slots */}
-                                                                {[0, 1, 2, 3, 4, 5].map((slotIdx) => {
+                                                                {/* Slot Columns */}
+                                                                {slotDefinitions.map((slotMeta, slotIdx) => {
                                                                     const slot = daySched?.slots?.[slotIdx];
+                                                                    const isEmpty = !slot || slot.isEmpty || !slot.subject;
                                                                     const isContinuation = slot?.isContinuation || String(slot?.subject || '').toLowerCase().includes('(cont');
 
+                                                                    if (isEmpty) {
+                                                                        return (
+                                                                            <td
+                                                                                key={slotIdx}
+                                                                                className={`px-2 py-2 text-center align-middle border-r last:border-r-0 border-slate-200 ${
+                                                                                    isToday ? 'bg-blue-50/20' : 'bg-white'
+                                                                                }`}
+                                                                            >
+                                                                                <span className="text-slate-300 text-sm font-light select-none">—</span>
+                                                                            </td>
+                                                                        );
+                                                                    }
+
                                                                     return (
-                                                                        <td key={slotIdx} className="p-1.5 align-top border-r border-gray-100 last:border-r-0">
-                                                                            {slot && !slot.isEmpty && slot.subject ? (
-                                                                                <div className={`p-2 rounded-xl border text-[11px] flex flex-col justify-between h-full min-h-[72px] transition-all hover:shadow-xs ${
-                                                                                    slot.isLab 
-                                                                                        ? 'bg-purple-50/70 border-purple-200 text-purple-950'
-                                                                                        : 'bg-blue-50/70 border-blue-200 text-blue-950'
-                                                                                }`}>
-                                                                                    <div>
-                                                                                        <div className="flex items-start justify-between gap-1 mb-1">
-                                                                                            <span className="font-bold text-[11px] leading-tight line-clamp-2" title={slot.subject}>
-                                                                                                {slot.subject.replace(/\s*\(cont\.?\)/i, '')}
-                                                                                            </span>
-                                                                                            <span className={`px-1.5 py-0.2 rounded text-[8px] font-black uppercase tracking-wider shrink-0 ${
-                                                                                                slot.isLab ? 'bg-purple-200 text-purple-800' : 'bg-blue-200 text-blue-800'
-                                                                                            }`}>
-                                                                                                {slot.isLab ? 'Lab' : 'Th'}
-                                                                                            </span>
-                                                                                        </div>
-                                                                                        {isContinuation && (
-                                                                                            <span className="inline-block text-[9px] font-black text-amber-800 bg-amber-100/90 px-1 py-0.2 rounded mb-1">
-                                                                                                (cont.)
-                                                                                            </span>
-                                                                                        )}
-                                                                                    </div>
-                                                                                    <div className="space-y-0.5 pt-1 border-t border-gray-200/50 text-[10px] text-gray-600">
-                                                                                        <div className="flex items-center gap-1 truncate" title={slot.teachingStaffName}>
-                                                                                            <FaUserTie size={9} className="text-gray-400 shrink-0" />
-                                                                                            <span className="truncate">{slot.teachingStaffName || 'No Faculty'}</span>
-                                                                                        </div>
-                                                                                        <div className="flex items-center gap-1 truncate" title={slot.roomName}>
-                                                                                            <FaDoorOpen size={9} className="text-gray-400 shrink-0" />
-                                                                                            <span className="truncate">{slot.roomName || 'No Room'}</span>
-                                                                                        </div>
-                                                                                        {slot.buildingName && (
-                                                                                            <div className="flex items-center gap-1 truncate text-[9px] text-gray-400" title={slot.buildingName}>
-                                                                                                <FaBuilding size={8} className="text-gray-400 shrink-0" />
-                                                                                                <span className="truncate">{slot.buildingName}</span>
-                                                                                            </div>
-                                                                                        )}
-                                                                                    </div>
+                                                                        <td
+                                                                            key={slotIdx}
+                                                                            className={`p-1.5 align-top border-r last:border-r-0 border-slate-200 ${
+                                                                                isToday ? 'bg-blue-50/20' : 'bg-white'
+                                                                            }`}
+                                                                        >
+                                                                            <div className={`p-2 rounded-md border text-left transition-all ${
+                                                                                slot.isLab
+                                                                                    ? 'bg-amber-50/70 hover:bg-amber-100/70 border-amber-200/90 border-l-[3px] border-l-amber-500 text-slate-800'
+                                                                                    : 'bg-white hover:bg-blue-50/50 border-slate-200 hover:border-blue-300 border-l-[3px] border-l-blue-600 text-slate-800 shadow-2xs'
+                                                                            }`}>
+                                                                                <div className="flex items-start justify-between gap-1 mb-1">
+                                                                                    <h4 className="text-xs font-bold text-slate-900 leading-tight tracking-tight line-clamp-2" title={slot.subject}>
+                                                                                        {slot.subject.replace(/\s*\(cont\.?\)/i, '')}
+                                                                                    </h4>
+                                                                                    {slot.isLab && (
+                                                                                        <span className="shrink-0 inline-flex items-center gap-0.5 text-[8px] font-black uppercase tracking-wider px-1.5 py-0.2 rounded bg-amber-100 text-amber-800 border border-amber-300">
+                                                                                            <FaFlask size={7} /> LAB
+                                                                                        </span>
+                                                                                    )}
                                                                                 </div>
-                                                                            ) : (
-                                                                                <div className="h-full min-h-[72px] rounded-xl bg-gray-50/40 border border-dashed border-gray-200/70 flex items-center justify-center text-gray-300 text-xs select-none">
-                                                                                    —
+
+                                                                                {isContinuation && (
+                                                                                    <span className="inline-block text-[8px] font-black text-amber-800 bg-amber-100/80 px-1 py-0.2 rounded mb-1">
+                                                                                        (cont.)
+                                                                                    </span>
+                                                                                )}
+
+                                                                                {slot.teachingStaffName && (
+                                                                                    <div className="flex items-center gap-1 text-[11px] font-semibold text-slate-700 truncate" title={slot.teachingStaffName}>
+                                                                                        <FaUserTie size={9} className="text-slate-400 shrink-0" />
+                                                                                        <span className="truncate">{slot.teachingStaffName}</span>
+                                                                                    </div>
+                                                                                )}
+
+                                                                                <div className="flex items-center gap-1 text-[10px] text-slate-500 font-medium mt-0.5 truncate">
+                                                                                    <FaDoorOpen size={8} className="text-slate-400 shrink-0" />
+                                                                                    <span className="truncate">
+                                                                                        {slot.roomName ? `${slot.roomName}${slot.buildingName ? ` · ${slot.buildingName}` : ''}` : (slot.buildingName || 'Room TBA')}
+                                                                                    </span>
                                                                                 </div>
-                                                                            )}
+                                                                            </div>
                                                                         </td>
                                                                     );
                                                                 })}

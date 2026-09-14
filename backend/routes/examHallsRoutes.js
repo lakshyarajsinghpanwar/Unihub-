@@ -10,6 +10,7 @@ const {
     clearSeating,
     publishSeating,
     reopenSeating,
+    aiProposeSeating,
 } = require('../controllers/examHallsController');
 const { protect } = require('../middleware/authMiddleware');
 const { authorize } = require('../middleware/roleMiddleware');
@@ -26,6 +27,7 @@ router.get('/exams/:examId/halls', authorize('staff', 'admin'), officer, getAvai
 router.get('/:examId', authorize('staff', 'admin'), officer, getSeatingPlan);
 router.get('/:examId/candidates', authorize('staff', 'admin'), officer, getAllocateCandidates);
 router.post('/:examId/allocate', authorize('staff', 'admin'), officer, allocateStudents);
+router.post('/:examId/ai-propose', authorize('staff', 'admin'), officer, aiProposeSeating);
 router.delete('/:examId/allocations/:allocationId', authorize('staff', 'admin'), officer, removeAllocation);
 router.delete('/:examId', authorize('staff', 'admin'), officer, clearSeating);
 router.post('/:examId/publish', authorize('staff', 'admin'), officer, publishSeating);

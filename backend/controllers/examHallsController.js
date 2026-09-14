@@ -368,9 +368,181 @@ const reopenSeating = async (req, res) => {
         }
         exam.seatingStatus = 'open';
         exam.seatingPublishedAt = undefined;
-        exam.seatingPublishedBy = undefined;
         await exam.save();
-        res.json({ message: 'Seating plan reopened. Allocations can be edited again (students already notified should be re-informed on publish).' });
+        res.json({ message: `Seating plan for ${exam.division} reopened for editing.` });
+    } catch (error) {
+        res.status(500).json({ message: error.message });
+    }
+};
+
+// UniHub AI Constrained Auto-Allocation Solver
+const aiProposeSeating = async (req, res) => {
+    try {
+        const exam = await ExamSchedule.findById(req.params.examId);
+        if (!exam) return res.status(404).json({ message: 'Exam not found' });
+        if (exam.status === 'cancelled' || exam.status === 'archived') {
+            return res.status(400).json({ message: 'Cannot allocate seating for a cancelled or archived exam' });
+        }
+        if (seatingLocked(exam)) {
+            return res.status(400).json({ message: 'Seating plan is already published and locked. Reopen before re-allocating.' });
+        }
+
+        // 1. Fetch official student roster for this class
+        const students = await User.find({
+            role: 'student',
+            department: exam.department,
+            semester: exam.semester,
+            division: exam.division,
+        }).select('name rollNumber enrollmentNumber').sort({ rollNumber: 1, name: 1 });
+
+        if (students.length === 0) {
+            return res.status(400).json({ message: 'No registered students found for this class (department/semester/division).' });
+        }
+
+        // 2. Identify already seated students
+        const existingSeats = await ExamSeating.find({ examination: exam._id });
+        const alreadyAllocated = new Set(existingSeats.map(s => String(s.student)));
+        const unallocated = students.filter(s => !alreadyAllocated.has(String(s._id)));
+
+        if (unallocated.length === 0) {
+            return res.status(400).json({ message: 'All eligible students for this examination are already seated.' });
+        }
+
+        // 3. Find available active halls without date/time slot conflicts
+        const conflictingExams = await ExamSchedule.find({
+            _id: { $ne: exam._id },
+            isActive: true,
+            status: { $nin: ['archived', 'rejected', 'cancelled'] },
+            examDate: exam.examDate,
+            $or: [
+                { startTime: { $lt: exam.endTime, $gte: exam.startTime } },
+                { endTime: { $gt: exam.startTime, $lte: exam.endTime } },
+                { startTime: { $lte: exam.startTime }, endTime: { $gte: exam.endTime } },
+            ],
+        }).select('room venue');
+
+        const bookedRoomIds = new Set();
+        const bookedVenues = new Set();
+        conflictingExams.forEach(c => {
+            if (c.room) bookedRoomIds.add(String(c.room._id || c.room));
+            if (c.venue) bookedVenues.add(String(c.venue).toLowerCase().trim());
+        });
+
+        // Compute current occupancy per room for this exam
+        const perRoomCurrent = {};
+        existingSeats.forEach(s => {
+            const rid = String(s.room);
+            perRoomCurrent[rid] = (perRoomCurrent[rid] || 0) + 1;
+        });
+
+        const allRooms = await Room.find({ status: 'Active' }).populate('building', 'name').sort({ capacity: 1 });
+        const freeHalls = allRooms
+            .filter(r => {
+                const rid = String(r._id);
+                const isConflict = bookedRoomIds.has(rid) || bookedVenues.has(String(r.roomNumber).toLowerCase().trim());
+                return !isConflict;
+            })
+            .map(r => ({
+                _id: r._id,
+                roomNumber: r.roomNumber,
+                building: r.building?.name || 'Academic Block',
+                capacity: r.capacity,
+                currentAllocated: perRoomCurrent[String(r._id)] || 0,
+                remainingCapacity: Math.max(0, r.capacity - (perRoomCurrent[String(r._id)] || 0))
+            }))
+            .filter(r => r.remainingCapacity > 0);
+
+        const totalAvailableCapacity = freeHalls.reduce((acc, h) => acc + h.remainingCapacity, 0);
+        if (totalAvailableCapacity < unallocated.length) {
+            return res.status(400).json({
+                message: `Automatic allocation cannot be completed: Available hall capacity (${totalAvailableCapacity}) is less than required unseated students (${unallocated.length}).`
+            });
+        }
+
+        // 4. Constrained Optimization Logic:
+        // Prefer keeping students together in a single hall if possible (best fit with minimum waste)
+        let selectedPlanRooms = [];
+        const singleHallCandidate = freeHalls
+            .filter(h => h.remainingCapacity >= unallocated.length)
+            .sort((a, b) => a.remainingCapacity - b.remainingCapacity)[0];
+
+        if (singleHallCandidate) {
+            selectedPlanRooms = [{ room: singleHallCandidate, count: unallocated.length }];
+        } else {
+            // Multi-hall packing: pick largest remaining rooms until full roster is covered
+            const sortedByCapacityDesc = [...freeHalls].sort((a, b) => b.remainingCapacity - a.remainingCapacity);
+            let needed = unallocated.length;
+            for (const h of sortedByCapacityDesc) {
+                if (needed <= 0) break;
+                const take = Math.min(needed, h.remainingCapacity);
+                selectedPlanRooms.push({ room: h, count: take });
+                needed -= take;
+            }
+        }
+
+        // 5. Partition students and assign deterministic seats
+        let studentIdx = 0;
+        const proposedAllocations = [];
+        const allocatedStudentIds = new Set();
+
+        for (const planItem of selectedPlanRooms) {
+            const batch = unallocated.slice(studentIdx, studentIdx + planItem.count);
+            studentIdx += planItem.count;
+
+            const roomStudents = batch.map((s, idx) => {
+                allocatedStudentIds.add(String(s._id));
+                const seatNum = `${planItem.room.roomNumber}-${planItem.room.currentAllocated + idx + 1}`;
+                return {
+                    _id: s._id,
+                    name: s.name,
+                    rollNumber: s.rollNumber || '—',
+                    enrollmentNumber: s.enrollmentNumber || '—',
+                    seatNumber: seatNum
+                };
+            });
+
+            proposedAllocations.push({
+                roomId: planItem.room._id,
+                roomNumber: planItem.room.roomNumber,
+                building: planItem.room.building,
+                capacity: planItem.room.capacity,
+                remainingCapacity: planItem.room.remainingCapacity,
+                seatsCount: roomStudents.length,
+                studentIds: roomStudents.map(s => s._id),
+                students: roomStudents
+            });
+        }
+
+        // 6. Deterministic Validation Engine
+        // Check 1: Every unallocated student got placed
+        if (allocatedStudentIds.size !== unallocated.length) {
+            return res.status(500).json({ message: 'Validation failed: Mismatch in total allocated student count.' });
+        }
+
+        // Check 2: No capacity violated
+        for (const alloc of proposedAllocations) {
+            if (alloc.seatsCount > alloc.remainingCapacity) {
+                return res.status(500).json({ message: `Validation failed: Capacity exceeded for room ${alloc.roomNumber}.` });
+            }
+            // Check 3: Unique seat numbers in room
+            const seatSet = new Set(alloc.students.map(s => s.seatNumber));
+            if (seatSet.size !== alloc.students.length) {
+                return res.status(500).json({ message: `Validation failed: Duplicate seat numbers generated in room ${alloc.roomNumber}.` });
+            }
+        }
+
+        res.json({
+            success: true,
+            summary: {
+                totalCandidates: students.length,
+                previouslyAllocated: existingSeats.length,
+                toAllocate: unallocated.length,
+                hallsUsed: proposedAllocations.length,
+                unassignedCount: 0,
+                conflictsCount: 0
+            },
+            proposedAllocations
+        });
     } catch (error) {
         res.status(500).json({ message: error.message });
     }
@@ -386,4 +558,5 @@ module.exports = {
     clearSeating,
     publishSeating,
     reopenSeating,
+    aiProposeSeating,
 };

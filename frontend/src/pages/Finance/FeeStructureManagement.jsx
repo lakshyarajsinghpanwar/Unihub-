@@ -310,6 +310,8 @@ const FeeStructureManagement = () => {
 
     const runDuplicate = async (e) => {
         e.preventDefault();
+        const confirmMsg = `Duplicate all active fee structures from ${dup.sourceAcademicYear} to ${dup.targetAcademicYear}? Existing target records will be preserved.`;
+        if (!window.confirm(confirmMsg)) return;
         setDupBusy(true);
         try {
             const res = await axios.post(`${FINANCE_API}/fee-structures/duplicate`, {

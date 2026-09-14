@@ -57,6 +57,7 @@ router.get('/events/registrar', getRegistrarDashboard); // registrar dashboard
 router.get('/events/hod', getHODCalendar);            // HOD dept calendar
 router.get('/events/faculty', getFacultyCalendar);    // faculty calendar
 router.get('/events/preview', getEventsPreview);      // semester preview
+router.get('/events/calendar-view', getEventsPreview); // semester calendar view alias
 
 /* ─── Analytics & Logs ──────────────────────── */
 router.get('/analytics', getAnalytics);

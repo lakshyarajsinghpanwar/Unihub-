@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import axios from 'axios';
 import { toast } from 'react-toastify';
 import { 
-    FaCalendarAlt, FaPlus, FaSync, FaEdit, FaTrashAlt, 
+    FaCalendarAlt, FaPlus, FaSync, FaEdit, FaTrash, FaTrashAlt, 
     FaFilter, FaMapMarkerAlt, FaCalendarDay, FaExclamationCircle, FaTimes 
 } from 'react-icons/fa';
 import AdminPageHeader from '../../../components/Admin/AdminPageHeader';
@@ -39,10 +39,11 @@ const AcademicCalendarAdmin = () => {
         setLoading(true);
         try {
             const token = localStorage.getItem('token');
-            const res = await axios.get('http://localhost:5001/api/academic-calendar', {
+            const res = await axios.get('http://localhost:5001/api/calendar/events/admin', {
                 headers: { Authorization: `Bearer ${token}` }
             });
-            setEvents(res.data);
+            // API returns { success: true, data: [...] }
+            setEvents(Array.isArray(res.data) ? res.data : (res.data?.data || []));
         } catch (error) {
             console.error('Error fetching calendar events:', error);
             toast.error(error.response?.data?.message || 'Failed to load calendar events');
@@ -91,10 +92,10 @@ const AcademicCalendarAdmin = () => {
             const config = { headers: { Authorization: `Bearer ${token}` } };
             
             if (editingEvent) {
-                await axios.put(`http://localhost:5001/api/academic-calendar/${editingEvent._id}`, formData, config);
+                await axios.put(`http://localhost:5001/api/calendar/events/${editingEvent._id}`, formData, config);
                 toast.success('Calendar event updated successfully!');
             } else {
-                await axios.post('http://localhost:5001/api/academic-calendar', formData, config);
+                await axios.post('http://localhost:5001/api/calendar/events', formData, config);
                 toast.success('Calendar event created successfully!');
             }
             setShowModal(false);
@@ -111,7 +112,7 @@ const AcademicCalendarAdmin = () => {
         if (!window.confirm('Are you sure you want to delete this event? This will remove it from all university portals.')) return;
         try {
             const token = localStorage.getItem('token');
-            await axios.delete(`http://localhost:5001/api/academic-calendar/${id}`, {
+            await axios.delete(`http://localhost:5001/api/calendar/events/${id}`, {
                 headers: { Authorization: `Bearer ${token}` }
             });
             toast.success('Event deleted successfully');

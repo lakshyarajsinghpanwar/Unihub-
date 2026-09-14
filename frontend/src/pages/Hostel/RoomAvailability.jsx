@@ -1,146 +1,208 @@
-import { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import axios from 'axios';
 import {
-    FaSync, FaDoorOpen, FaBed, FaUsers, FaExclamationTriangle, FaBuilding
+    FaBed, FaDoorOpen, FaPercent, FaBuilding, FaCheckCircle
 } from 'react-icons/fa';
-
-const API = 'http://localhost:5001';
+import {
+    HOSTEL_API,
+    HostelPageHeader,
+    HostelSummaryStrip,
+    HostelEmptyState,
+    HostelLoadingState,
+    HostelErrorState,
+    useAuthConfig
+} from './HostelShared';
 
 const RoomAvailability = () => {
     const [data, setData] = useState({ floors: [], totalBeds: 0, occupied: 0, available: 0 });
     const [loading, setLoading] = useState(true);
+    const [refreshing, setRefreshing] = useState(false);
     const [error, setError] = useState(null);
-    const [unauthorized, setUnauthorized] = useState(false);
 
-    const token = localStorage.getItem('token');
-    const config = { headers: { Authorization: `Bearer ${token}` } };
+    const config = useAuthConfig();
 
-    const fetchData = useCallback(async () => {
-        setLoading(true);
+    const fetchData = useCallback(async (isManual = false) => {
+        if (isManual) setRefreshing(true);
+        else setLoading(true);
         setError(null);
-        setUnauthorized(false);
+
         try {
-            const res = await axios.get(`${API}/api/hostel/availability`, config);
+            const res = await axios.get(`${HOSTEL_API}/availability`, config);
             setData(res.data);
         } catch (e) {
-            if (e.response?.status === 403) { setUnauthorized(true); setError('Not authorized'); }
-            else setError(e.response?.data?.message || 'Failed to load availability.');
+            setError(e.response?.data?.message || 'Failed to load bed and room availability.');
         } finally {
             setLoading(false);
+            setRefreshing(false);
         }
     }, []);
 
-    useEffect(() => { fetchData(); }, [fetchData]);
+    useEffect(() => {
+        fetchData();
+    }, [fetchData]);
 
     const pct = data.totalBeds ? Math.round((data.occupied / data.totalBeds) * 100) : 0;
 
+    const summaryItems = [
+        {
+            label: 'Total Beds',
+            value: data.totalBeds || 0,
+            sub: 'capacity',
+            icon: <FaBed />,
+            helper: 'Assigned floors',
+            helperClass: 'text-gray-500'
+        },
+        {
+            label: 'Occupied',
+            value: data.occupied || 0,
+            sub: 'resident beds',
+            icon: <FaBuilding />,
+            helper: 'Allocated now',
+            helperClass: 'text-blue-600'
+        },
+        {
+            label: 'Available',
+            value: data.available || 0,
+            sub: 'vacant beds',
+            icon: <FaDoorOpen />,
+            helper: 'Ready for allocation',
+            helperClass: 'text-emerald-600'
+        },
+        {
+            label: 'Occupancy Rate',
+            value: `${pct}%`,
+            sub: 'capacity utilized',
+            icon: <FaPercent />,
+            helper: pct > 80 ? 'High occupancy' : 'Normal capacity',
+            helperClass: pct > 80 ? 'text-amber-600' : 'text-blue-600'
+        }
+    ];
+
     return (
-        <div className="space-y-6">
-            <div className="bg-gradient-to-r from-blue-700 via-indigo-700 to-indigo-900 rounded-3xl p-8 text-white shadow-xl">
-                <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-                    <div>
-                        <span className="text-xs font-black uppercase tracking-widest text-blue-200">Hostel Warden</span>
-                        <h1 className="text-3xl font-black tracking-tight mt-1">Room Availability</h1>
-                        <p className="text-blue-100 text-sm mt-1">Live bed occupancy in your assigned floors (read-only).</p>
-                    </div>
-                    <button onClick={fetchData} className="flex items-center gap-2 px-5 py-3 bg-white/10 hover:bg-white/20 backdrop-blur-md border border-white/20 rounded-2xl text-sm font-bold transition-all">
-                        <FaSync className={loading ? 'animate-spin' : ''} /> Refresh
-                    </button>
+        <div className="space-y-4">
+            {/* Compact Header */}
+            <HostelPageHeader
+                title="Room Availability"
+                subtitle="Live bed occupancy for your assigned floors (read-only)."
+                section="Hostel Management"
+                actions={
+                    <span className="inline-flex items-center gap-1 px-2 py-1 rounded text-xs font-semibold bg-gray-100 text-gray-600 border border-gray-200">
+                        <FaCheckCircle className="text-[10px] text-gray-500" /> Read-Only
+                    </span>
+                }
+                onRefresh={() => fetchData(true)}
+                refreshing={refreshing}
+            />
+
+            {/* Compact Summary Strip */}
+            <HostelSummaryStrip items={summaryItems} />
+
+            {/* Compact Occupancy Progress Bar */}
+            <div className="bg-white p-3.5 rounded-lg border border-gray-200 shadow-2xs">
+                <div className="flex items-center justify-between text-xs font-semibold mb-1.5">
+                    <span className="text-gray-800">Overall Assigned Floors Occupancy</span>
+                    <span className="text-blue-700 font-mono font-bold">{data.occupied} / {data.totalBeds} beds ({pct}%)</span>
                 </div>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mt-6 pt-6 border-t border-white/10">
-                    <div className="bg-white/10 backdrop-blur-md rounded-2xl p-4">
-                        <p className="text-xs font-bold text-blue-200 uppercase tracking-wider">Total Beds</p>
-                        <p className="text-2xl font-black mt-1">{data.totalBeds}</p>
-                    </div>
-                    <div className="bg-white/10 backdrop-blur-md rounded-2xl p-4">
-                        <p className="text-xs font-bold text-green-200 uppercase tracking-wider">Occupied</p>
-                        <p className="text-2xl font-black mt-1">{data.occupied}</p>
-                    </div>
-                    <div className="bg-white/10 backdrop-blur-md rounded-2xl p-4">
-                        <p className="text-xs font-bold text-amber-200 uppercase tracking-wider">Available</p>
-                        <p className="text-2xl font-black mt-1">{data.available}</p>
-                    </div>
-                    <div className="bg-white/10 backdrop-blur-md rounded-2xl p-4">
-                        <p className="text-xs font-bold text-purple-200 uppercase tracking-wider">Occupancy</p>
-                        <p className="text-2xl font-black mt-1">{pct}%</p>
-                    </div>
+                <div className="w-full h-2.5 bg-gray-100 rounded-full overflow-hidden">
+                    <div
+                        className="h-full bg-blue-600 rounded-full transition-all duration-500"
+                        style={{ width: `${pct}%` }}
+                    />
                 </div>
             </div>
 
-            {unauthorized ? (
-                <div className="bg-red-50 border border-red-200 rounded-2xl p-12 text-center">
-                    <FaExclamationTriangle className="mx-auto text-4xl text-red-400 mb-3" />
-                    <h3 className="text-xl font-bold text-red-800">Access Forbidden</h3>
-                </div>
-            ) : error && loading === false ? (
-                <div className="bg-white rounded-2xl p-12 text-center text-red-500 font-bold">{error}</div>
+            {loading ? (
+                <HostelLoadingState message="Calculating real-time bed availability..." />
+            ) : error ? (
+                <HostelErrorState message={error} onRetry={() => fetchData(true)} />
+            ) : !data.floors || data.floors.length === 0 ? (
+                <HostelEmptyState
+                    title="No assigned floors found"
+                    message="You do not have any active floor assignments or rooms configured."
+                />
             ) : (
-                <>
-                    {/* Occupancy bar */}
-                    <div className="bg-white rounded-2xl p-6 shadow-sm border border-gray-100">
-                        <div className="flex items-center justify-between mb-2">
-                            <h2 className="text-base font-black text-gray-900">Assigned Floors Occupancy</h2>
-                            <span className="text-sm font-black text-blue-700">{data.occupied} / {data.totalBeds}</span>
-                        </div>
-                        <div className="w-full h-4 bg-gray-100 rounded-full overflow-hidden">
-                            <div className="h-full bg-gradient-to-r from-blue-500 to-indigo-600 rounded-full transition-all" style={{ width: `${pct}%` }} />
-                        </div>
-                    </div>
-
-                    {safeFloorList(data.floors).map((floor) => (
-                        <div key={floor._id || floor.floorNumber} className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
-                            <div className="p-5 border-b border-gray-100 flex items-center justify-between">
-                                <div>
-                                    <h2 className="text-base font-black text-gray-900">Floor {floor.floorNumber} {floor.floorName ? `· ${floor.floorName}` : ''}</h2>
-                                    <p className="text-xs text-gray-500 font-medium">{floor.occupied} / {floor.totalBeds} beds occupied · {floor.available} available</p>
-                                </div>
-                                <span className={`px-2 py-1 rounded-full text-[10px] font-black ${floor.status === 'Active' ? 'bg-green-100 text-green-700' : 'bg-gray-100 text-gray-600'}`}>{floor.status}</span>
-                            </div>
-                            {safeRoomList(floor.rooms).length === 0 ? (
-                                <div className="p-10 text-center text-gray-400">
-                                    <FaBuilding className="mx-auto text-4xl mb-3 text-gray-300" />
-                                    <p className="text-base font-bold text-gray-700">No rooms on this floor</p>
-                                </div>
-                            ) : (
-                                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 p-5">
-                                    {safeRoomList(floor.rooms).map((r) => (
-                                        <div key={r._id || r.roomNumber} className="p-4 bg-gray-50 rounded-2xl border border-gray-100 hover:border-blue-300 transition-all">
-                                            <div className="flex items-center justify-between">
-                                                <span className="text-lg font-black text-gray-900 flex items-center gap-2"><FaDoorOpen className="text-blue-500" />{r.roomNumber}</span>
-                                                <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${r.available > 0 ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'}`}>
-                                                    {r.available}/{r.totalBeds} free
-                                                </span>
-                                            </div>
-                                            {safeBedList(r.beds).length > 0 && (
-                                                <div className="mt-3 flex flex-wrap gap-1">
-                                                    {safeBedList(r.beds).map((b) => (
-                                                        <span key={b._id || b.bedNumber} title={`Bed ${b.bedNumber}: ${b.status}`}
-                                                            className={`px-1.5 py-0.5 rounded-lg text-[10px] font-bold ${b.status === 'Occupied' ? 'bg-blue-600 text-white' : b.status === 'Inactive' ? 'bg-gray-200 text-gray-400' : 'bg-green-100 text-green-700'}`}>
-                                                            {b.bedNumber}
-                                                        </span>
-                                                    ))}
-                                                </div>
-                                            )}
+                <div className="space-y-3">
+                    {data.floors.map((floor) => {
+                        const floorPct = floor.totalBeds ? Math.round((floor.occupied / floor.totalBeds) * 100) : 0;
+                        return (
+                            <div
+                                key={floor._id || floor.floorNumber}
+                                className="bg-white rounded-lg border border-gray-200 overflow-hidden shadow-2xs"
+                            >
+                                {/* Floor Header */}
+                                <div className="px-4 py-2.5 border-b border-gray-200 bg-gray-50/70 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                                    <div>
+                                        <div className="flex items-center gap-2">
+                                            <h3 className="text-xs font-bold text-gray-900 uppercase tracking-wide">
+                                                Floor {floor.floorNumber} {floor.floorName ? `· ${floor.floorName}` : ''}
+                                            </h3>
+                                            <span className="px-1.5 py-0.2 rounded text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                                {floor.status || 'Active'}
+                                            </span>
                                         </div>
-                                    ))}
+                                        <p className="text-[11px] text-gray-500 mt-0.5">
+                                            {floor.occupied} / {floor.totalBeds} beds occupied · {floor.available} available
+                                        </p>
+                                    </div>
+                                    <div className="flex items-center gap-2 shrink-0">
+                                        <div className="w-24 h-2 bg-gray-200 rounded-full overflow-hidden hidden sm:block">
+                                            <div
+                                                className="h-full bg-blue-600 rounded-full"
+                                                style={{ width: `${floorPct}%` }}
+                                            />
+                                        </div>
+                                        <span className="text-xs font-mono font-bold text-gray-700">{floorPct}%</span>
+                                    </div>
                                 </div>
-                            )}
-                        </div>
-                    ))}
-                    {!loading && safeFloorList(data.floors).length === 0 && (
-                        <div className="bg-white rounded-2xl p-12 text-center text-gray-400">
-                            <FaBed className="mx-auto text-4xl mb-3 text-gray-300" />
-                            <p className="text-base font-bold text-gray-700">No availability data</p>
-                        </div>
-                    )}
-                </>
+
+                                {/* Compact Room Tiles Grid */}
+                                <div className="p-3">
+                                    {!floor.rooms || floor.rooms.length === 0 ? (
+                                        <div className="p-4 text-center text-gray-400 text-xs">
+                                            No rooms configured on this floor.
+                                        </div>
+                                    ) : (
+                                        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 xl:grid-cols-8 gap-2">
+                                            {floor.rooms.map((room, rIdx) => {
+                                                const isFullyOccupied = room.available === 0;
+                                                const isPartiallyOccupied = room.occupied > 0 && room.available > 0;
+                                                return (
+                                                    <div
+                                                        key={rIdx}
+                                                        className={`p-2 rounded-md border text-xs transition-colors ${
+                                                            isFullyOccupied
+                                                                ? 'bg-rose-50/50 border-rose-200'
+                                                                : isPartiallyOccupied
+                                                                ? 'bg-amber-50/40 border-amber-200'
+                                                                : 'bg-white border-gray-200'
+                                                        }`}
+                                                    >
+                                                        <div className="flex items-center justify-between">
+                                                            <span className="font-bold text-gray-900">
+                                                                Room {room.roomNumber}
+                                                            </span>
+                                                        </div>
+                                                        <div className="mt-1 flex items-baseline justify-between text-[11px]">
+                                                            <span className={isFullyOccupied ? 'text-rose-700 font-semibold' : 'text-gray-600'}>
+                                                                {room.available}/{room.totalBeds} free
+                                                            </span>
+                                                            <span className="text-[10px] text-gray-400">
+                                                                {room.occupied} occ
+                                                            </span>
+                                                        </div>
+                                                    </div>
+                                                );
+                                            })}
+                                        </div>
+                                    )}
+                                </div>
+                            </div>
+                        );
+                    })}
+                </div>
             )}
         </div>
     );
 };
-
-const safeFloorList = (floors) => Array.isArray(floors) ? floors : [];
-const safeRoomList = (rooms) => Array.isArray(rooms) ? rooms : [];
-const safeBedList = (beds) => Array.isArray(beds) ? beds : [];
 
 export default RoomAvailability;

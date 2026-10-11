@@ -375,6 +375,10 @@ const AiDrawer = ({ isOpen, onClose }) => {
     const [loading, setLoading] = useState(false);
     const [pendingAction, setPendingAction] = useState(null);
     const messagesEndRef = useRef(null);
+    // Monotonic request sequence: guarantees each response is bound to the turn
+    // that produced it and that a slower earlier response can never overwrite a
+    // newer one (out-of-order / concurrent responses).
+    const requestSeqRef = useRef(0);
 
     const token = localStorage.getItem('token');
     const authConfig = { headers: { Authorization: `Bearer ${token}` } };
@@ -413,6 +417,9 @@ const AiDrawer = ({ isOpen, onClose }) => {
             timestamp: new Date()
         };
 
+        const seq = requestSeqRef.current + 1;
+        requestSeqRef.current = seq;
+
         setMessages(prev => [...prev, userMsg]);
         if (!textToSend) setInputText('');
         setLoading(true);
@@ -432,6 +439,9 @@ const AiDrawer = ({ isOpen, onClose }) => {
                 conversationHistory: messages.map(m => ({ sender: m.sender, text: m.text }))
             }, authConfig);
 
+            // Ignore responses from superseded turns.
+            if (seq !== requestSeqRef.current) return;
+
             // Update pending action state for multi-turn continuations
             if (res.data.pendingAction !== undefined) {
                 setPendingAction(res.data.pendingAction);
@@ -442,11 +452,18 @@ const AiDrawer = ({ isOpen, onClose }) => {
                 setNavigationRoute(res.data.navigationRoute);
             }
 
+            const isEmpty = !res.data.message || !String(res.data.message).trim();
             const aiMsg = {
-                id: 'ai-' + Date.now(),
+                id: 'ai-' + seq + '-' + Date.now(),
+                requestId: res.data.requestId,
                 sender: 'ai',
-                text: res.data.message,
+                status: isEmpty ? 'empty' : 'success',
+                text: isEmpty
+                    ? 'UniHub AI returned no content for that request. Please try rephrasing.'
+                    : res.data.message,
                 intent: res.data.intent,
+                toolUsed: res.data.toolUsed,
+                resultKind: res.data.resultKind,
                 preparedAction: res.data.preparedAction,
                 navigationRoute: res.data.navigationRoute,
                 authorizationResult: res.data.authorizationResult,
@@ -456,16 +473,18 @@ const AiDrawer = ({ isOpen, onClose }) => {
 
             setMessages(prev => [...prev, aiMsg]);
         } catch (error) {
+            if (seq !== requestSeqRef.current) return;
             console.error('AI chat failed:', error);
             const errorMsg = {
-                id: 'ai-err-' + Date.now(),
+                id: 'ai-err-' + seq + '-' + Date.now(),
                 sender: 'ai',
+                status: 'error',
                 text: `⚠️ **UniHub AI was unable to process your request.** (${error.response?.data?.message || 'Server error'}). Please try again.`,
                 timestamp: new Date()
             };
             setMessages(prev => [...prev, errorMsg]);
         } finally {
-            setLoading(false);
+            if (seq === requestSeqRef.current) setLoading(false);
         }
     };
 

@@ -170,12 +170,31 @@ const authorizeTool = (toolName, params = {}, userCtx) => {
         'executeAdminDocumentRequirement',
         'prepareAdminSubject',
         'executeAdminSubject',
-        'getAdminSubjectsQuery'
+        'getAdminSubjectsQuery',
+        'getSystemConfiguration',
+        'prepareBuildingStructure',
+        'executeBuildingStructure',
+        'getAdminStudentsList'
     ];
 
     if (adminTools.includes(toolName)) {
+        if (toolName === 'getAdminStudentsList' && (staffPosition === 'Registrar' || ['HOD', 'Dean'].includes(facultyPosition))) {
+            return { allowed: true };
+        }
         if (role !== 'admin') {
             return { allowed: false, reason: `Tool '${toolName}' requires Administrator authorization.` };
+        }
+        return { allowed: true };
+    }
+
+    // Staff & Faculty Leave Workflow (Only Faculty & Staff, denied for Student)
+    const staffLeaveTools = [
+        'prepareStaffLeave',
+        'executeStaffLeave'
+    ];
+    if (staffLeaveTools.includes(toolName)) {
+        if (!['faculty', 'staff', 'admin'].includes(role)) {
+            return { allowed: false, reason: 'Access Denied: Staff leave workflows are restricted to faculty and staff accounts. Students must apply through Hostel Leave.' };
         }
         return { allowed: true };
     }
@@ -385,11 +404,24 @@ const authorizeTool = (toolName, params = {}, userCtx) => {
         'getUserAiPreferences',
         'getCampusBuildingInfo',
         'getDepartmentTimetable',
-        'getFacultyByDepartment'
+        'getFacultyByDepartment',
+        'getUserNotifications'
     ];
 
     if (universalTools.includes(toolName)) {
         return { allowed: true };
+    }
+
+    // Campus Facilities management (building creation) — Admin or Administrative Officer
+    const facilityManagerTools = [
+        'prepareBuildingStructure',
+        'executeBuildingStructure'
+    ];
+    if (facilityManagerTools.includes(toolName)) {
+        if (role === 'admin' || staffPosition === 'Administrative Officer') {
+            return { allowed: true };
+        }
+        return { allowed: false, reason: 'Building structure management requires Administrator or Administrative Officer authorization.' };
     }
 
     // Super Admin fallback for any other valid tools

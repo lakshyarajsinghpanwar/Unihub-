@@ -56,6 +56,11 @@ const DocumentVerification = require('../models/DocumentVerification');
 const AiMemory = require('../models/AiMemory');
 const AiFeedback = require('../models/AiFeedback');
 const AiAuditLog = require('../models/AiAuditLog');
+const SystemConfig = require('../models/SystemConfig');
+const FacilityAuditLog = require('../models/FacilityAuditLog');
+const LeaveRequest = require('../models/LeaveRequest');
+const { notifyAdministrativeOfficers } = require('../utils/notificationHelpers');
+const { buildVisibilityQuery } = require('../controllers/notificationController');
 const { validateCampusCoordinates } = require('../utils/campusBoundary');
 
 const { calculateAttendanceMetrics, classifyComplaint } = require('./aiAnalyticsService');
@@ -2351,6 +2356,155 @@ const TOOL_DEFINITIONS = {
         };
     },
 
+    prepareStaffLeave: async (params, userContext) => {
+        // Enforce that only staff or faculty members can apply
+        if (!['faculty', 'staff'].includes(userContext.role)) {
+            return {
+                isComplete: false,
+                denied: true,
+                message: 'Staff leave applications are only available for teaching faculty and operational staff. Students should apply for Hostel Leave or submit academic requests.'
+            };
+        }
+
+        const { leaveType, fromDate, toDate, startDate, endDate, reason } = params || {};
+        const fromRaw = fromDate || startDate;
+        const toRaw = toDate || endDate;
+
+        const missingFields = [];
+        if (!fromRaw) missingFields.push('start date (startDate)');
+        if (!toRaw) missingFields.push('end date (endDate)');
+        if (!reason) missingFields.push('reason for leave');
+
+        if (missingFields.length > 0) {
+            return {
+                isComplete: false,
+                missingFields,
+                promptMessage: `To apply for staff leave, please provide:\n${missingFields.map(f => `• ${f}`).join('\n')}\n\nSupported leave types: Casual (default), Medical, Earned, Emergency.`
+            };
+        }
+
+        const from = parseUniHubDate(fromRaw);
+        const to = parseUniHubDate(toRaw);
+        if (!from || !to || isNaN(from.getTime()) || isNaN(to.getTime())) {
+            return { isComplete: false, error: 'Invalid date format. Please use dates like "tomorrow", "12/10/2026", or "12 Oct 2026".' };
+        }
+        if (to < from) {
+            return { isComplete: false, error: 'End date cannot be before start date.' };
+        }
+
+        // Calculate leave days
+        const startNorm = new Date(from);
+        const endNorm = new Date(to);
+        startNorm.setHours(0, 0, 0, 0);
+        endNorm.setHours(0, 0, 0, 0);
+        const days = Math.round((endNorm - startNorm) / (1000 * 60 * 60 * 24)) + 1;
+
+        // Check overlapping requests
+        const overlap = await LeaveRequest.findOne({
+            staff: userContext.userId,
+            status: { $in: ['Pending', 'Approved'] },
+            startDate: { $lte: endNorm },
+            endDate: { $gte: startNorm }
+        });
+        if (overlap) {
+            return {
+                isComplete: false,
+                error: `You already have an existing leave application (${overlap.leaveType}, Status: ${overlap.status}) overlapping these dates.`
+            };
+        }
+
+        const validTypes = ['Casual', 'Medical', 'Earned', 'Emergency', 'Other'];
+        let resolvedType = 'Casual';
+        if (leaveType) {
+            const match = validTypes.find(t => t.toLowerCase() === leaveType.toLowerCase());
+            if (match) resolvedType = match;
+        }
+
+        return {
+            isComplete: true,
+            requiresConfirmation: true,
+            actionType: 'APPLY_STAFF_LEAVE',
+            summary: {
+                leaveType: resolvedType,
+                startDate: from.toISOString(),
+                endDate: to.toISOString(),
+                days,
+                reason,
+                staffName: userContext.name,
+                department: userContext.department
+            },
+            confirmationMessage: `Please confirm submitting a **${resolvedType} Leave** application for **${days} day${days > 1 ? 's' : ''}** (${formatDateDisplay(from)} to ${formatDateDisplay(to)}). Reason: "${reason}".`
+        };
+    },
+
+    executeStaffLeave: async (params, userContext) => {
+        if (!['faculty', 'staff'].includes(userContext.role)) {
+            throw new Error('Only faculty and staff members can submit staff leave requests.');
+        }
+
+        const { leaveType, startDate, endDate, reason } = params || {};
+        if (!startDate || !endDate || !reason) {
+            throw new Error('Missing required leave parameters (startDate, endDate, reason).');
+        }
+
+        const from = new Date(startDate);
+        const to = new Date(endDate);
+        if (isNaN(from.getTime()) || isNaN(to.getTime()) || to < from) {
+            throw new Error('Invalid leave date range.');
+        }
+
+        from.setHours(0, 0, 0, 0);
+        to.setHours(0, 0, 0, 0);
+        const days = Math.round((to - from) / (1000 * 60 * 60 * 24)) + 1;
+
+        // Duplicate check
+        const overlap = await LeaveRequest.findOne({
+            staff: userContext.userId,
+            status: { $in: ['Pending', 'Approved'] },
+            startDate: { $lte: to },
+            endDate: { $gte: from }
+        });
+        if (overlap) {
+            throw new Error(`You already have a leave application overlapping these dates.`);
+        }
+
+        const leave = await LeaveRequest.create({
+            staff: userContext.userId,
+            staffName: userContext.name,
+            staffId: userContext.staffId || userContext.userId,
+            staffPosition: userContext.facultyPosition || userContext.staffPosition || 'Staff',
+            staffDepartment: userContext.department,
+            leaveType: leaveType || 'Casual',
+            startDate: from,
+            endDate: to,
+            days,
+            reason,
+            status: 'Pending'
+        });
+
+        // Notify Administrative Officers
+        try {
+            await notifyAdministrativeOfficers({
+                title: 'New Staff Leave Application (via AI)',
+                message: `${userContext.name} applied for ${leaveType || 'Casual'} leave (${days} day${days > 1 ? 's' : ''}, ${formatDateDisplay(from)} to ${formatDateDisplay(to)}).`,
+                createdBy: userContext.userId
+            });
+        } catch (err) {
+            console.error('[AI Staff Leave Notification Error]:', err.message);
+        }
+
+        return {
+            success: true,
+            leaveId: leave._id.toString(),
+            leaveType: leave.leaveType,
+            days: leave.days,
+            startDate: formatDateDisplay(from),
+            endDate: formatDateDisplay(to),
+            status: 'Pending',
+            message: `Your **${leave.leaveType} Leave** application for ${days} day${days > 1 ? 's' : ''} (${formatDateDisplay(from)} → ${formatDateDisplay(to)}) has been submitted successfully with status **Pending Review**.`
+        };
+    },
+
     prepareComplaint: async (params, userContext) => {
         const { title, description, category } = params;
         const missingFields = [];
@@ -2806,9 +2960,76 @@ const TOOL_DEFINITIONS = {
         };
     },
 
+    getAdminStudentsList: async (params, userContext) => {
+        const filter = { role: 'student' };
+        
+        // Department scoping for Department Admin or HOD
+        if (userContext.role === 'admin' && userContext.adminRole === 'Department Admin' && userContext.department) {
+            filter.department = new RegExp(`^${userContext.department}$`, 'i');
+        } else if (userContext.role === 'faculty' && userContext.facultyPosition === 'HOD' && userContext.department) {
+            filter.department = new RegExp(`^${userContext.department}$`, 'i');
+        } else if (params?.department) {
+            filter.department = new RegExp(params.department.trim(), 'i');
+        }
+
+        if (params?.semester) {
+            filter.semester = Number(params.semester);
+        }
+        if (params?.division) {
+            filter.division = new RegExp(`^${params.division.trim()}$`, 'i');
+        }
+        if (params?.search) {
+            filter.$or = [
+                { name: new RegExp(params.search.trim(), 'i') },
+                { enrollmentNo: new RegExp(params.search.trim(), 'i') },
+                { email: new RegExp(params.search.trim(), 'i') }
+            ];
+        }
+
+        const totalStudents = await User.countDocuments({ role: 'student' });
+        const matchingCount = await User.countDocuments(filter);
+
+        if (params?.queryType === 'count') {
+            return {
+                success: true,
+                isCountOnly: true,
+                totalStudents,
+                matchingCount,
+                department: params?.department || userContext.department || 'All Departments'
+            };
+        }
+
+        const students = await User.find(filter)
+            .select('name enrollmentNo rollNumber email department course semester year division isHostelite adminWorkStatus')
+            .sort({ department: 1, semester: 1, division: 1, rollNumber: 1 })
+            .limit(params?.limit ? Number(params.limit) : 25)
+            .lean();
+
+        return {
+            success: true,
+            isCountOnly: false,
+            totalStudents,
+            matchingCount,
+            returnedCount: students.length,
+            department: params?.department || null,
+            students: students.map(s => ({
+                id: s._id,
+                name: s.name,
+                enrollmentNo: s.enrollmentNo || s.rollNumber || 'N/A',
+                email: s.email,
+                department: s.department || 'N/A',
+                course: s.course || 'B.Tech',
+                semester: s.semester || 1,
+                division: s.division || 'N/A',
+                isHostelite: !!s.isHostelite,
+                status: s.adminWorkStatus || 'Active'
+            }))
+        };
+    },
+
     getAdminNonTeachingStaffDistribution: async (params, userContext) => {
         const staffList = await User.find({ role: 'staff' })
-            .select('name staffPosition staffDepartment department workStatus shiftTiming')
+            .select('name staffPosition staffDepartment department workStatus shiftTiming email staffId')
             .lean();
 
         const byPosition = {};
@@ -2827,10 +3048,13 @@ const TOOL_DEFINITIONS = {
             byPosition,
             byDepartment,
             staffMembers: staffList.map(s => ({
+                staffId: s.staffId || 'N/A',
                 name: s.name,
                 position: s.staffPosition || 'Staff',
                 department: s.staffDepartment || s.department || 'Administration',
-                status: s.workStatus || 'Active'
+                status: s.workStatus || 'Active',
+                email: s.email || 'N/A',
+                shiftTiming: s.shiftTiming || '9:30 AM – 4:20 PM'
             }))
         };
     },
@@ -4147,44 +4371,90 @@ const TOOL_DEFINITIONS = {
         };
     },
 
-    // ── Staff Members by Position ────────────────────────────────────
+    // ── Staff Members by Position & Directory Lookup ─────────────────
     getStaffMembersByPosition: async (params, userContext) => {
-        const { staffPosition, position, department } = params || {};
-        const targetPosition = (staffPosition || position || 'Security Officer').trim();
-
-        let regex = new RegExp(targetPosition, 'i');
-        if (/security/i.test(targetPosition)) {
-            regex = /security/i;
-        } else if (/warden/i.test(targetPosition)) {
-            regex = /warden/i;
-        } else if (/librar/i.test(targetPosition)) {
-            regex = /librar/i;
-        } else if (/finance/i.test(targetPosition)) {
-            regex = /finance/i;
-        } else if (/transport/i.test(targetPosition)) {
-            regex = /transport/i;
-        } else if (/placement/i.test(targetPosition)) {
-            regex = /placement/i;
-        } else if (/registrar/i.test(targetPosition)) {
-            regex = /registrar/i;
+        if (params?.index !== undefined) {
+            const allStaff = await User.find({ role: 'staff' })
+                .select('name email staffId staffPosition staffDepartment staffType phoneNumber workStatus shiftTiming')
+                .sort({ staffId: 1, name: 1 })
+                .lean();
+            const targetMember = allStaff[params.index] || allStaff[0];
+            if (targetMember) {
+                return {
+                    success: true,
+                    positionQueried: targetMember.name,
+                    count: 1,
+                    isAmbiguous: false,
+                    staff: [{
+                        id: targetMember._id,
+                        name: targetMember.name,
+                        email: targetMember.email,
+                        staffId: targetMember.staffId || 'N/A',
+                        position: targetMember.staffPosition,
+                        department: targetMember.staffDepartment || 'Administration',
+                        staffType: targetMember.staffType || 'Regular',
+                        workStatus: targetMember.workStatus || 'Active',
+                        shiftTiming: targetMember.shiftTiming || '9:30 AM – 4:20 PM',
+                        phoneNumber: targetMember.phoneNumber || 'N/A'
+                    }]
+                };
+            }
         }
 
-        const filter = {
-            role: 'staff',
-            staffPosition: regex
-        };
+        const { staffPosition, position, department, name, query } = params || {};
+        const target = (staffPosition || position || query || name || 'Security Officer').trim();
+
+        let regex = new RegExp(target, 'i');
+        if (/security/i.test(target)) {
+            regex = /security/i;
+        } else if (/warden/i.test(target)) {
+            regex = /warden/i;
+        } else if (/librar/i.test(target)) {
+            regex = /librar/i;
+        } else if (/finance|account/i.test(target)) {
+            regex = /finance/i;
+        } else if (/transport|bus|driver/i.test(target)) {
+            regex = /transport/i;
+        } else if (/placement|tpo/i.test(target)) {
+            regex = /placement/i;
+        } else if (/registrar/i.test(target)) {
+            regex = /registrar/i;
+        } else if (/it\s*(?:admin|administrator)|information\s*tech/i.test(target)) {
+            regex = /IT Administrator|Information Technology/i;
+        } else if (/admin(?:istrative)?\s*officer/i.test(target)) {
+            regex = /Administrative Officer/i;
+        } else if (/exam(?:ination)?\s*officer/i.test(target)) {
+            regex = /Examination Officer/i;
+        }
+
+        const idMatch = target.match(/\b(\d{6,})\b/);
+        const namePart = target.replace(/\b\d{6,}\b/g, '').replace(/\b(?:staff\s+id|id|staff\s+member)\b/gi, '').trim();
+
+        let filter = { role: 'staff' };
+        if (idMatch) {
+            filter.staffId = idMatch[1];
+        } else {
+            filter.$or = [
+                { staffPosition: regex },
+                { name: new RegExp(namePart || target, 'i') },
+                { staffId: target }
+            ];
+        }
         if (department) {
             filter.staffDepartment = new RegExp(department.trim(), 'i');
         }
 
         const staffMembers = await User.find(filter)
-            .select('name email staffId staffPosition staffDepartment staffType phoneNumber')
+            .select('name email staffId staffPosition staffDepartment staffType phoneNumber workStatus shiftTiming')
             .lean();
+
+        const isAmbiguous = staffMembers.length > 1 && new Set(staffMembers.map(s => s.name.toLowerCase().trim())).size === 1;
 
         return {
             success: true,
-            positionQueried: targetPosition,
+            positionQueried: target,
             count: staffMembers.length,
+            isAmbiguous,
             staff: staffMembers.map(s => ({
                 id: s._id,
                 name: s.name,
@@ -4192,29 +4462,35 @@ const TOOL_DEFINITIONS = {
                 staffId: s.staffId || 'N/A',
                 position: s.staffPosition,
                 department: s.staffDepartment || 'Administration',
-                staffType: s.staffType || 'Regular'
+                staffType: s.staffType || 'Regular',
+                workStatus: s.workStatus || 'Active',
+                shiftTiming: s.shiftTiming || '9:30 AM – 4:20 PM',
+                phoneNumber: s.phoneNumber || 'N/A'
             }))
         };
     },
 
-    // ── Faculty by Department ────────────────────────────────────────
+    // ── Faculty by Department / Directory ───────────────────────────
     getFacultyByDepartment: async (params, userContext) => {
-        const deptQuery = (params?.department || 'Computer Science & Engineering').trim();
-        let regex = /computer|cse/i;
-        if (deptQuery && !/cse|computer/i.test(deptQuery)) {
-            regex = new RegExp(deptQuery, 'i');
+        const filter = { role: 'faculty' };
+        let deptLabel = 'University Teaching Faculty';
+        if (params?.department && params.department.toLowerCase() !== 'all') {
+            const deptQuery = params.department.trim();
+            deptLabel = deptQuery;
+            let regex = /computer|cse/i;
+            if (deptQuery && !/cse|computer/i.test(deptQuery)) {
+                regex = new RegExp(deptQuery, 'i');
+            }
+            filter.department = regex;
         }
 
-        const facultyList = await User.find({
-            role: 'faculty',
-            department: regex
-        })
+        const facultyList = await User.find(filter)
             .select('name email department facultyPosition designation subjects divisions')
             .lean();
 
         return {
             success: true,
-            department: deptQuery,
+            department: deptLabel,
             count: facultyList.length,
             faculty: facultyList.map(f => ({
                 id: f._id,
@@ -4264,6 +4540,15 @@ const TOOL_DEFINITIONS = {
             schedule = tt.generatedOptions[optIdx]?.divisions || [];
         }
 
+        // Filter by division if specified (e.g. 1CSE1)
+        if (params?.division && schedule.length > 0) {
+            const cleanDiv = params.division.trim().toUpperCase();
+            const filteredDivs = schedule.filter(d => d.division && d.division.trim().toUpperCase() === cleanDiv);
+            if (filteredDivs.length > 0) {
+                schedule = filteredDivs;
+            }
+        }
+
         return {
             success: true,
             found: true,
@@ -4294,10 +4579,11 @@ const TOOL_DEFINITIONS = {
     // ── Campus Building & Facilities Info ────────────────────────────
     getCampusBuildingInfo: async (params, userContext) => {
         const q = (params?.buildingQuery || params?.building || params?.name || '').trim();
-        if (!q) {
+        if (!q || /^(?:a\s+building|the\s+building|building|facilities|campus|campus\s+facilities)$/i.test(q)) {
             const buildings = await Building.find().select('name code numberOfFloors locationArea description').lean();
             return {
                 success: true,
+                found: true,
                 totalBuildings: buildings.length,
                 buildings
             };
@@ -4614,6 +4900,217 @@ const TOOL_DEFINITIONS = {
                 isTheory: s.isTheory,
                 isLab: s.isLab
             }))
+        };
+    },
+
+    // ── System Configuration (read-only, whitelisted safe fields) ─────
+    getSystemConfiguration: async (params, userContext) => {
+        // Whitelist of non-sensitive configuration fields that are safe to
+        // surface to an authorized administrator. Secrets/credentials are
+        // NEVER stored in this collection and are never included here.
+        const SAFE_CONFIG_FIELDS = [
+            'portalName',
+            'universityName',
+            'supportEmail',
+            'contactPhone',
+            'websiteUrl',
+            'sessionTimeoutMinutes',
+            'maxLoginAttempts',
+            'passwordMinLength',
+            'emailNotificationsEnabled',
+            'systemAlertsEnabled',
+            'maintenanceMode',
+            'maintenanceMessage'
+        ];
+
+        const config = await SystemConfig.findOne({ singleton: 'global' }).lean();
+        if (!config) {
+            return {
+                success: true,
+                found: false,
+                message: 'No persisted system configuration record exists yet. UniHub is running on built-in defaults; no custom configuration has been saved.'
+            };
+        }
+
+        const safe = {};
+        for (const field of SAFE_CONFIG_FIELDS) {
+            if (config[field] !== undefined) safe[field] = config[field];
+        }
+        safe.updatedAt = config.updatedAt;
+
+        return {
+            success: true,
+            found: true,
+            fieldCount: Object.keys(safe).length,
+            config: safe
+        };
+    },
+
+    // ── Notification Retrieval (per-user authorized visibility) ───────
+    getUserNotifications: async (params, userContext) => {
+        const userId = userContext.userId;
+        const requestedFilter = String(params?.filter || '').toLowerCase();
+        const filter = ['unread', 'recent', 'all'].includes(requestedFilter) ? requestedFilter : 'recent';
+        const limit = Math.min(Math.max(parseInt(params?.limit, 10) || 10, 1), 25);
+
+        // Reuse the authoritative notification audience/visibility policy.
+        const visibilityUser = { ...userContext, _id: userId };
+        const baseQuery = await buildVisibilityQuery(visibilityUser);
+
+        const query = { ...baseQuery };
+        if (filter === 'unread') query.readBy = { $ne: userId };
+
+        const [notifications, unreadCount] = await Promise.all([
+            Notification.find(query).sort({ createdAt: -1 }).limit(limit).lean(),
+            Notification.countDocuments({ ...baseQuery, readBy: { $ne: userId } })
+        ]);
+
+        return {
+            success: true,
+            filter,
+            count: notifications.length,
+            unreadCount,
+            detailIndex: Number.isInteger(params?.index) ? params.index : null,
+            notifications: notifications.map(n => ({
+                id: n._id,
+                title: n.title,
+                message: n.message,
+                source: n.source || 'general',
+                targetRole: n.targetRole,
+                actionLabel: n.actionLabel,
+                actionUrl: n.actionUrl,
+                createdAt: n.createdAt,
+                isRead: Array.isArray(n.readBy) && n.readBy.some(id => String(id) === String(userId))
+            }))
+        };
+    },
+
+    // ── Campus Building Structure Creation (prepare / confirm / execute) ──
+    prepareBuildingStructure: async (params) => {
+        let { name, code, numberOfFloors, locationArea, status, description } = params || {};
+
+        const missingFields = [];
+        if (!name || !String(name).trim()) missingFields.push('name');
+        if (!code || !String(code).trim()) missingFields.push('code');
+
+        if (missingFields.length > 0) {
+            return {
+                isComplete: false,
+                missingFields,
+                promptMessage: 'To create a campus building structure in the Campus Facilities module I need the required fields:\n• **Building Name** (e.g. "New Academic Block")\n• **Building Code** (unique, e.g. `NAB`)\n\nOptional fields (defaults apply): Number of Floors (default 1), Location Area (default "Main Campus"), Status (`Active`/`Inactive`/`Maintenance`), Description.\n\nYou can reply in one line, for example:\n`Name: New Academic Block, Code: NAB, Floors: 4, Location: North Campus`'
+            };
+        }
+
+        name = String(name).trim();
+        code = String(code).trim().toUpperCase();
+
+        const existing = await Building.findOne({ code });
+        if (existing) {
+            return {
+                isComplete: false,
+                error: `A building with code "${code}" already exists ("${existing.name}"). Please specify a different unique building code.`
+            };
+        }
+
+        const numFloors = Math.max(1, parseInt(numberOfFloors, 10) || 1);
+        const validStatus = ['Active', 'Inactive', 'Maintenance'];
+        const normStatus = validStatus.includes(status) ? status : 'Active';
+        const normLocation = locationArea && String(locationArea).trim() ? String(locationArea).trim() : 'Main Campus';
+
+        return {
+            isComplete: true,
+            requiresConfirmation: true,
+            actionType: 'CREATE_BUILDING_STRUCTURE',
+            summary: {
+                name,
+                code,
+                numberOfFloors: numFloors,
+                locationArea: normLocation,
+                status: normStatus,
+                description: description ? String(description).trim() : ''
+            },
+            confirmationMessage: `Please confirm creating building "${name}" (Code: \`${code}\`) with ${numFloors} floor${numFloors !== 1 ? 's' : ''} in ${normLocation} (Status: ${normStatus}).`
+        };
+    },
+
+    executeBuildingStructure: async (params, userContext) => {
+        let { name, code, numberOfFloors, locationArea, status, description } = params || {};
+
+        if (!name || !String(name).trim() || !code || !String(code).trim()) {
+            throw new Error('Building name and code are required to create a building structure.');
+        }
+
+        name = String(name).trim();
+        const normalizedCode = String(code).trim().toUpperCase();
+
+        // Duplicate / uniqueness check (mirrors Campus Facilities creation workflow)
+        const existing = await Building.findOne({ code: normalizedCode });
+        if (existing) {
+            throw new Error(`Building with code "${normalizedCode}" already exists.`);
+        }
+
+        const numFloors = Math.max(1, parseInt(numberOfFloors, 10) || 1);
+        const validStatus = ['Active', 'Inactive', 'Maintenance'];
+
+        const building = await Building.create({
+            name,
+            code: normalizedCode,
+            numberOfFloors: numFloors,
+            locationArea: locationArea && String(locationArea).trim() ? String(locationArea).trim() : 'Main Campus',
+            status: validStatus.includes(status) ? status : 'Active',
+            description: description ? String(description).trim() : ''
+        });
+
+        // Auto-create default floors (same hierarchy rule as the facilities controller)
+        const floorDocs = [];
+        for (let i = 0; i < numFloors; i++) {
+            floorDocs.push({
+                building: building._id,
+                floorNumber: i,
+                floorName: i === 0 ? 'Ground Floor' : `Floor ${i}`,
+                status: 'Active'
+            });
+        }
+        if (floorDocs.length > 0) await Floor.insertMany(floorDocs);
+
+        // Audit trail (same schema/action used by the Campus Facilities controller)
+        try {
+            await FacilityAuditLog.create({
+                action: 'BUILDING_STRUCTURE_CREATED',
+                performedBy: {
+                    userId: userContext.userId,
+                    name: userContext.name || 'Administrator',
+                    email: userContext.email || '',
+                    role: userContext.role || '',
+                    staffPosition: userContext.staffPosition || ''
+                },
+                building: {
+                    id: building._id,
+                    name: building.name,
+                    code: building.code
+                },
+                summary: `Created building structure "${building.name}" (${building.code}) with ${floorDocs.length} floor(s) via UniHub AI Assistant`,
+                floorsAffected: floorDocs.length,
+                roomsAffected: 0,
+                details: { floorCount: floorDocs.length, source: 'AI_ASSISTANT' },
+                status: 'SUCCESS'
+            });
+        } catch (auditErr) {
+            console.error('[AI Building Audit Log Error]:', auditErr.message);
+        }
+
+        return {
+            success: true,
+            message: `Building structure "${building.name}" (\`${building.code}\`) created successfully with ${floorDocs.length} floor${floorDocs.length !== 1 ? 's' : ''}.`,
+            building: {
+                id: building._id,
+                name: building.name,
+                code: building.code,
+                numberOfFloors: building.numberOfFloors,
+                locationArea: building.locationArea,
+                status: building.status
+            },
+            floorsCreated: floorDocs.length
         };
     }
 };

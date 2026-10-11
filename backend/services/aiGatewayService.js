@@ -14,6 +14,11 @@ const { buildUserContext, authorizeTool } = require('./aiAuthCheck');
 const { executeTool, parseUniHubDate, formatDateDisplay, interpretLeaveDates } = require('./aiToolRegistry');
 const { searchAuthorizedDocuments } = require('./aiRagService');
 const { getEducationalConcept, normalizeEducationalText } = require('./educationalKnowledgeService');
+const {
+    formatRoleAwareCapabilityList,
+    formatShortGreeting,
+    isCapabilityDiscoveryQuery
+} = require('./aiCapabilityRegistry');
 const AiAuditLog = require('../models/AiAuditLog');
 const AiConfig = require('../models/AiConfig');
 
@@ -90,6 +95,42 @@ const extractHostelLeaveDetails = (message = '', context = {}) => {
 };
 
 /**
+ * Best-effort extraction of Campus Building Structure fields from free text.
+ * Supports "key: value" notation and "named/called X" phrasing. Missing fields
+ * are intentionally left undefined so the prepare tool can request them.
+ * @param {string} message
+ * @returns {Object} partial building payload
+ */
+const parseBuildingFields = (message = '') => {
+    const fields = {};
+    const kvRegex = /\b(name|building\s*name|code|building\s*code|floors?|number\s*of\s*floors|location(?:\s*area)?|status|description)\b\s*[:=]\s*["']?([^,\n;"']+?)["']?(?=\s*(?:,|$|\b(?:name|code|floors?|location|status|description)\b))/gi;
+    let m;
+    while ((m = kvRegex.exec(message)) !== null) {
+        const key = m[1].toLowerCase().replace(/\s+/g, '');
+        const val = m[2].trim();
+        if (!val) continue;
+        if (key.includes('name')) fields.name = val;
+        else if (key.includes('code')) fields.code = val;
+        else if (key.includes('floor')) fields.numberOfFloors = val;
+        else if (key.includes('location')) fields.locationArea = val;
+        else if (key.includes('status')) fields.status = val;
+        else if (key.includes('description')) fields.description = val;
+    }
+
+    if (!fields.name) {
+        const namedMatch = message.match(/(?:named|called)\s+["']?([^,\n"']+?)["']?(?=\s*(?:,|$|\bcode\b|\bfloors?\b|\blocation\b|\bstatus\b))/i);
+        if (namedMatch) fields.name = namedMatch[1].trim();
+    }
+    if (!fields.name) {
+        const buildingNamed = message.match(/\b(?:building|block|tower|wing)\s+(?:named\s+|called\s+)?["']?([A-Za-z0-9][A-Za-z0-9\s&.\-]{1,60}?)["']?(?=\s*(?:,|$|\bcode\b|\bfloors?\b|\blocation\b))/i);
+        if (buildingNamed && !/^(?:structure|code|name)$/i.test(buildingNamed[1].trim())) {
+            fields.name = buildingNamed[1].trim();
+        }
+    }
+    return fields;
+};
+
+/**
  * Classifies user intent from message text, role context, and active session context
  * @param {string} message 
  * @param {Object} userContext 
@@ -137,7 +178,12 @@ const classifyIntent = (message = '', userContext = {}, sessionContext = {}) => 
     }
 
     // 0.2 Multi-Turn Incomplete Pending Action Continuation
-    if (activePending && !activePending.readyToExecute && activePending.tool) {
+    // A genuine greeting abandons an incomplete draft and falls through to the
+    // conversational (greeting) path instead of being treated as slot input.
+    if (activePending && !activePending.readyToExecute && activePending.tool && isGenuineGreeting(message)) {
+        clearUserSession(userContext.userId);
+    }
+    if (activePending && !activePending.readyToExecute && activePending.tool && !isGenuineGreeting(message)) {
         if (activePending.tool === 'prepareAdminCalendarEvent') {
             const dateRegex = /(?:on\s+)?(\b[0-9]{1,2}(?:st|nd|rd|th)?\s+(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:tember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)(?:\s+[0-9]{4})?\b|[0-9]{1,2}[\/\-\.][0-9]{1,2}[\/\-\.][0-9]{2,4})/i;
             const dateMatch = message.match(dateRegex);
@@ -219,6 +265,25 @@ const classifyIntent = (message = '', userContext = {}, sessionContext = {}) => 
                 params: updated
             };
         }
+
+        if (activePending.tool === 'prepareBuildingStructure') {
+            const existingParams = activePending.params || {};
+            const parsed = parseBuildingFields(message);
+            const updated = { ...existingParams, ...parsed };
+
+            // If the user replied with a bare value (no key:value), treat it as
+            // the building name when that is still the missing field.
+            const missing = activePending.missingFields || [];
+            if (Object.keys(parsed).length === 0 && missing.includes('name') && message.trim().length <= 80 && !/\?/.test(message)) {
+                updated.name = message.trim();
+            }
+
+            return {
+                intent: 'action_request',
+                toolCandidate: 'prepareBuildingStructure',
+                params: updated
+            };
+        }
     }
 
     // Security & Role Isolation Boundary: Intercept unauthorized administrative operations by students
@@ -229,11 +294,13 @@ const classifyIntent = (message = '', userContext = {}, sessionContext = {}) => 
         const isApproveReq = /\b(approve|reject|sanction)\b.*\b(leave|outpass|application|document|certificate|bonafide)\b/i.test(text);
         const isChangeMarks = /\b(update|change|alter|edit|increase|bump)\b.*\b(marks?|grade|grades|gpa|cgpa|score)\b/i.test(text);
         const isDeleteMasterOrLocation = /\b(delete|drop)\b.*\b(location|building|poi|course|subject|department)\b/i.test(text);
-        const isCreateMaster = /\b(create|add)\b.*\b(course|department|faculty|teacher)\b/i.test(text);
+        const isCreateMaster = /\b(create|add|build|construct|register)\b.*\b(course|department|faculty|teacher|building|block|structure)\b/i.test(text);
         const isOtherStudentAccess = /\b(records?|fees?|attendance|marks?|profile)\b.*\b(for|of)\s+student\s+([0-9a-fA-F]{10,24}|\d{7,14})\b/i.test(text) ||
             /\b(show|view|get)\b.*\b(all students|another student|other students?)\b/i.test(text);
+        const isAdminVerificationAccess = /\b(?:staff\s+verifications?|pending\s+staff\s+verifications?|pending\s+document\s+submissions?|all\s+pending\s+verifications?)\b/i.test(text) ||
+            (/\b(?:i\s+am|i\'m)\s+(?:an?\s+)?(?:admin|administrator)\b/i.test(text) && /\b(?:verifications?|documents?|submissions?|staff)\b/i.test(text));
 
-        if (isDeleteFee || isCreateFeeStructure || isChangeOthersFee || isApproveReq || isChangeMarks || isDeleteMasterOrLocation || isCreateMaster || isOtherStudentAccess) {
+        if (isDeleteFee || isCreateFeeStructure || isChangeOthersFee || isApproveReq || isChangeMarks || isDeleteMasterOrLocation || isCreateMaster || isOtherStudentAccess || isAdminVerificationAccess) {
             let reason = 'Students are not authorized to perform administrative mutations or view private institutional records.';
             if (isDeleteFee || isCreateFeeStructure || isChangeOthersFee) {
                 reason = 'Fee structure and student financial record management is restricted to University Finance Officers and Administrators. Students may view their own fee balances under "My Fees".';
@@ -241,8 +308,12 @@ const classifyIntent = (message = '', userContext = {}, sessionContext = {}) => 
                 reason = 'Document and leave approvals require verified staff authority (Registrar, Academic Admin, or Hostel Warden). You cannot approve applications directly.';
             } else if (isChangeMarks) {
                 reason = 'Student examination marks and grades are controlled exclusively by Faculty Evaluators and Examination Officers.';
+            } else if (isCreateMaster || isDeleteMasterOrLocation) {
+                reason = 'Access Denied: Creating or deleting campus buildings, physical infrastructure, courses, or departmental records is restricted to University Administrators.';
             } else if (isOtherStudentAccess) {
                 reason = 'Access Denied: In accordance with university privacy policy, students cannot access other students’ private personal, fee, or attendance records.';
+            } else if (isAdminVerificationAccess) {
+                reason = 'Access Denied: Staff verification records and administrative document review queues are restricted to University Administrators and Registrars. Students cannot view administrative records.';
             }
 
             return {
@@ -313,6 +384,67 @@ const classifyIntent = (message = '', userContext = {}, sessionContext = {}) => 
         }
     }
 
+    // 1.05 Multi-Turn Staff / Faculty Leave Application
+    if (['faculty', 'staff', 'admin'].includes(userContext.role)) {
+        const isHostelLeaveMention = /\b(hostel\s+leave|outpass)\b/i.test(text);
+        if (isHostelLeaveMention) {
+            return {
+                intent: 'action_request',
+                toolCandidate: 'prepareHostelLeave'
+            };
+        }
+
+        const isStaffLeaveKeyword = (
+            !isHostelLeaveMention &&
+            (/\b(need\s+leave|apply\s+(?:for\s+)?(?:staff\s+|casual\s+|medical\s+|earned\s+|emergency\s+)?leave|request\s+leave|take\s+leave|casual\s+leave|medical\s+leave|earned\s+leave|emergency\s+leave|staff\s+leave)\b/i.test(text) ||
+            (text.includes('leave') && /\b(tomorrow|today|days?|dates?|week|reason)\b/i.test(text) && !/\b(show|pending|history|status|list|hostel)\b/i.test(text)))
+        );
+
+        if (activePending && activePending.tool === 'prepareStaffLeave') {
+            const isInfoQuery = /\b(what|where|who|when|how|attendance|timetable|schedule|exam|marks|grades|fees|library|transport|result|room|navigate|map)\b/i.test(text);
+            const leaveAnalysis = extractHostelLeaveDetails(message, sessionContext);
+            let mergedReason = leaveAnalysis.reason;
+            if (!mergedReason && !leaveAnalysis.fromDate && !isInfoQuery && activePending.missingFields?.includes('reason for leave')) {
+                mergedReason = message.trim().replace(/^reason(?:\s+is)?[:\s]+/i, '').trim();
+            }
+
+            const p = activePending.params || {};
+            return {
+                intent: 'action_request',
+                toolCandidate: 'prepareStaffLeave',
+                params: {
+                    ...p,
+                    startDate: leaveAnalysis.fromDate ? leaveAnalysis.fromDate.toISOString() : p.startDate,
+                    endDate: leaveAnalysis.toDate ? leaveAnalysis.toDate.toISOString() : (leaveAnalysis.fromDate ? leaveAnalysis.fromDate.toISOString() : p.endDate),
+                    reason: mergedReason || p.reason,
+                    leaveType: p.leaveType || 'Casual'
+                }
+            };
+        }
+
+        if (isStaffLeaveKeyword) {
+            const leaveAnalysis = extractHostelLeaveDetails(message, sessionContext);
+            let leaveType = 'Casual';
+            if (/medical/i.test(text)) leaveType = 'Medical';
+            else if (/earned/i.test(text)) leaveType = 'Earned';
+            else if (/emergency/i.test(text)) leaveType = 'Emergency';
+
+            const start = leaveAnalysis.fromDate ? leaveAnalysis.fromDate.toISOString() : undefined;
+            const end = leaveAnalysis.toDate ? leaveAnalysis.toDate.toISOString() : (start || undefined);
+
+            return {
+                intent: 'action_request',
+                toolCandidate: 'prepareStaffLeave',
+                params: {
+                    startDate: start,
+                    endDate: end,
+                    reason: leaveAnalysis.reason || undefined,
+                    leaveType
+                }
+            };
+        }
+    }
+
     if (text.includes('lodge complaint') || text.includes('submit complaint') || text.includes('file complaint') || text.includes('broken') || text.includes('not working')) {
         return { intent: 'action_request', toolCandidate: 'prepareComplaint' };
     }
@@ -320,18 +452,40 @@ const classifyIntent = (message = '', userContext = {}, sessionContext = {}) => 
         return { intent: 'action_request', toolCandidate: 'prepareLibraryReservation' };
     }
 
-    // 1.4.5 Campus Building / Floor & Facilities Queries (e.g. "How many floors does A Block have?")
+    // 1.4.4 Campus Building Structure Creation (Campus Facilities write workflow)
+    // e.g. "Create a building structure", "Add a new building", "Create building named X code Y"
+    if (
+        /\b(create|add|make|build|construct|register|set\s*up|new)\b/i.test(text) &&
+        /\b(building|block|tower|wing|building\s+structure|structure)\b/i.test(text) &&
+        !/\b(delete|remove|update|edit|rename|show|list|view|how\s+many|floors?\s+(?:does|in|of|has)|facilities\s+in|inside)\b/i.test(text)
+    ) {
+        const buildingFields = parseBuildingFields(message);
+        return {
+            intent: 'action_request',
+            toolCandidate: 'prepareBuildingStructure',
+            params: buildingFields
+        };
+    }
+
+    // 1.4.5 Campus Building / Floor & Facilities Queries (e.g. "How many floors does A Block have?", "Show the facilities in a building")
     if (
         /\b(?:how many floors|floors in|number of floors|floors does|floor count)\b/i.test(text) ||
-        (/\b(building|block|tower|wing)\b/i.test(text) && /\b(floors?|how many floors)\b/i.test(text))
+        /\b(?:facilities|amenities|infrastructure)\b.*\b(?:building|block|tower|wing|campus)\b/i.test(text) ||
+        (/\b(?:show|view|list|get|what are)\b.*\b(?:facilities|amenities)\b/i.test(text)) ||
+        (/\b(building|block|tower|wing)\b/i.test(text) && /\b(floors?|how many floors|facilities|amenities)\b/i.test(text))
     ) {
         let bldgQ = '';
-        const match = message.match(/(?:floors?\s+(?:does|in|of|has)\s+|in\s+|of\s+|about\s+)([a-zA-Z0-9\s\-]+?)(?:\s+have|\s+has|\?|$)/i);
-        if (match) {
-            bldgQ = match[1].trim();
+        const specificBldg = message.match(/\b([A-Z0-9]{1,3}\s*[-– ]\s*(?:Block|Tower|Wing)|[A-Za-z0-9]{3,20}\s+Building)\b/i);
+        if (specificBldg && !/^(?:a\s+building|the\s+building)$/i.test(specificBldg[1].trim())) {
+            bldgQ = specificBldg[1].trim();
         } else {
-            const simpleMatch = message.match(/([a-zA-Z0-9]+(?:\s*-\s*|\s+)Block|[a-zA-Z0-9\s]+Building)/i);
-            if (simpleMatch) bldgQ = simpleMatch[1].trim();
+            const floorMatch = message.match(/(?:floors?\s+(?:does|in|of|has)\s+)([A-Za-z0-9\s\-]+?)(?:\s+have|\s+has|\?|$)/i);
+            if (floorMatch && !/^(?:a\s+building|the\s+building|building|campus|university)$/i.test(floorMatch[1].trim())) {
+                bldgQ = floorMatch[1].trim();
+            }
+        }
+        if (/^(?:a\s+building|the\s+building|building|facilities|in\s+a\s+building|in\s+building)$/i.test(bldgQ)) {
+            bldgQ = '';
         }
         return {
             intent: 'institutional_query',
@@ -343,6 +497,8 @@ const classifyIntent = (message = '', userContext = {}, sessionContext = {}) => 
     // 1.5 Navigation / Routing — checked early so "get from X to Y" / "navigate to"
     // is never swallowed by a topic rule (e.g. "library", "room", "hostel").
     const isDatePhrase = /(january|february|march|april|may|june|july|august|september|october|november|december|\d{1,2}[\/\-\.]\d{1,2}|^\s*\d{1,2}\s*(?:to|-)\s*\d{1,2})/i.test(text);
+    const isDomainAdministrativeQuery = /\b(staff|faculty|teacher|teachers|professor|professors|student|students|fee|fees|attendance|leave|event|events|calendar|timetable|schedule|exam|exams|marks|grade|grades|document|documents|verification|verifications|incident|complaint|complaints|hostel|transport|placement|officer|health|risk|subject|subjects|course|courses|degree|curriculum|workload|priority|priorities|scholarship)\b/i.test(text);
+
     const cleanPlace = (s = '') => {
         let res = s.trim();
         // Remove leading "from", "take me from", "navigate from", "to" etc.
@@ -359,12 +515,12 @@ const classifyIntent = (message = '', userContext = {}, sessionContext = {}) => 
     };
 
     // 1.5.0 Short Navigation Expressions e.g. "L to D route", "L-D route", "L to D", "route L D", "D se L ka route", "L se D kaise jana"
-    if (!isDatePhrase) {
+    if (!isDatePhrase && !isDomainAdministrativeQuery) {
         let navOrigin = '';
         let navDest = '';
 
-        // Pattern 0: Direct hyphen notation "L-D", "L-D route", "L - D"
-        const hyphenNav = message.match(/^([a-zA-Z0-9]+)\s*[-–]\s*([a-zA-Z0-9]+)(?:\s+(?:route|directions?|path|way|map))?$/i);
+        // Pattern 0: Direct hyphen notation "L-D", "L-D route", "L - D" (single building codes 1-4 chars)
+        const hyphenNav = message.match(/^([a-zA-Z0-9]{1,4})\s*[-–]\s*([a-zA-Z0-9]{1,4})(?:\s+(?:route|directions?|path|way|map))?$/i);
 
         // Pattern A: Hinglish "X se Y (ka route / kaise jana)"
         const hinglishNav = message.match(/^([a-zA-Z0-9\s\-]+?)\s+se\s+([a-zA-Z0-9\s\-]+?)(?:\s+(?:ka\s+route|kaise\s+ja(?:na|ye)|ka\s+rasta|rasta|route|directions?))?$/i);
@@ -375,8 +531,8 @@ const classifyIntent = (message = '', userContext = {}, sessionContext = {}) => 
         // Pattern C: "how to reach Y from X" / "take me to Y from X"
         const reachYFromX = message.match(/^(?:how\s+(?:to|can\s+i|do\s+i)\s+(?:go|get|reach|walk)|take\s+me|navigate)\s+(?:to\s+)?([a-zA-Z0-9\s\-]+?)\s+from\s+([a-zA-Z0-9\s\-]+?)(?:\s+(?:route|directions?|map))?$/i);
 
-        // Pattern D: "X to Y route" / "X to Y" / "X -> Y" / "how to go X to Y" / "take me from X to Y" / "from X to Y"
-        const xToYMatch = message.match(/^(?:(?:how\s+(?:to|can\s+i|do\s+i)\s+(?:go|get|reach|walk)|take\s+me|navigate|guide\s+me)\s+(?:from\s+)?|from\s+)?([a-zA-Z0-9\s\-]+?)\s+(?:to|towards|\->|-|–)\s+([a-zA-Z0-9\s\-]+?)(?:\s+(?:route|directions?|path|way|map))?$/i);
+        // Pattern D: Explicit navigation phrase "from X to Y", "how to go from X to Y", "take me from X to Y", or short building code "L to D"
+        const xToYMatch = message.match(/^(?:(?:how\s+(?:to|can\s+i|do\s+i)\s+(?:go|get|reach|walk)|take\s+me|navigate|guide\s+me)\s+(?:from\s+)?|from\s+)([a-zA-Z0-9\s\-]+?)\s+(?:to|towards|\->)\s+([a-zA-Z0-9\s\-]+?)(?:\s+(?:route|directions?|path|way|map))?$|^([a-zA-Z0-9\s\-]+?)\s+(?:to|towards|\->)\s+([a-zA-Z0-9\s\-]+?)\s+(?:route|directions?|path|way|map)$|^([a-zA-Z0-9]{1,3}(?:\s*(?:block|building|bhawan|bhavan))?)\s*(?:to|towards|\->|-|–)\s*([a-zA-Z0-9]{1,3}(?:\s*(?:block|building|bhawan|bhavan))?)$/i);
 
         if (hyphenNav) {
             navOrigin = cleanPlace(hyphenNav[1]);
@@ -391,11 +547,11 @@ const classifyIntent = (message = '', userContext = {}, sessionContext = {}) => 
             navDest = cleanPlace(reachYFromX[1]);
             navOrigin = cleanPlace(reachYFromX[2]);
         } else if (xToYMatch) {
-            navOrigin = cleanPlace(xToYMatch[1]);
-            navDest = cleanPlace(xToYMatch[2]);
+            navOrigin = cleanPlace(xToYMatch[1] || xToYMatch[3] || xToYMatch[5]);
+            navDest = cleanPlace(xToYMatch[2] || xToYMatch[4] || xToYMatch[6]);
         }
 
-        const nonLocationStopwords = ['my', 'me', 'it', 'this', 'that', 'leave', 'outpass', 'fees', 'attendance', 'exam', 'classes', 'today', 'tomorrow'];
+        const nonLocationStopwords = ['my', 'me', 'it', 'this', 'that', 'leave', 'outpass', 'fees', 'attendance', 'exam', 'classes', 'today', 'tomorrow', 'non', 'teaching', 'staff', 'faculty', 'student', 'give', 'list', 'show', 'view', 'who', 'what', 'where', 'when', 'why', 'how', 'members'];
         if (navOrigin && navDest && !nonLocationStopwords.includes(navOrigin.toLowerCase()) && !nonLocationStopwords.includes(navDest.toLowerCase())) {
             return {
                 intent: 'campus_navigation',
@@ -410,7 +566,7 @@ const classifyIntent = (message = '', userContext = {}, sessionContext = {}) => 
 
     // 1.5.1 Multi-turn Follow-up: "What if I start from D Block?" / "Change the starting point to D Block"
     const startPointChange = message.match(/(?:what if i start(?:ing)? (?:from|at)|change (?:the )?(?:starting point|start|origin) to|start from|starting from|start at)\s+([^,?!.]+)/i);
-    if (!isDatePhrase && startPointChange && sessionContext?.lastNavigation) {
+    if (!isDatePhrase && !isDomainAdministrativeQuery && startPointChange && sessionContext?.lastNavigation) {
         const lastNav = sessionContext.lastNavigation;
         return {
             intent: 'campus_navigation',
@@ -424,7 +580,7 @@ const classifyIntent = (message = '', userContext = {}, sessionContext = {}) => 
 
     // 1.5.2 Multi-turn Follow-up: "Now show me the route to the library" / "Change destination to D Block"
     const newDestChange = message.match(/(?:change\s+(?:the\s+)?(?:destination|dest|target|endpoint|end\s*point)\s+to|change\s+to|(?:now\s+)?(?:show\s+(?:me\s+)?(?:the\s+)?route|directions|navigate|take me|go|get|what about)\s+to)\s+([^,?!.]+)/i);
-    if (!isDatePhrase && newDestChange && sessionContext?.lastNavigation && !text.includes('from ')) {
+    if (!isDatePhrase && !isDomainAdministrativeQuery && newDestChange && sessionContext?.lastNavigation && !text.includes('from ')) {
         const lastNav = sessionContext.lastNavigation;
         return {
             intent: 'campus_navigation',
@@ -437,12 +593,13 @@ const classifyIntent = (message = '', userContext = {}, sessionContext = {}) => 
     }
 
     // 1.5.3 General Navigation & Distance Queries
-    if (!isDatePhrase && (
+    if (!isDatePhrase && !isDomainAdministrativeQuery && (
         /\b(how far is|how far away|distance (?:to|from|between))\b/i.test(text) ||
-        /\b(get|go|walk|navigate|reach|travel|head|route|directions|map)\b.*\b(from|to)\b/i.test(text) ||
+        /\b(walk|navigate|reach|travel|directions|map)\b.*\b(from|to)\b/i.test(text) ||
+        /\b(?:go|get)\s+(?:from\s+.+\s+)?to\b/i.test(text) ||
         /\b(take me|guide me|lead me)\b/i.test(text) ||
         text.includes('get to') || text.includes('navigate to') || text.includes('directions to') ||
-        text.includes('walking directions') || text.includes('how do i get') || text.includes('how can i reach') ||
+        text.includes('walking directions') || text.includes('how do i get to') || text.includes('how can i reach') ||
         text.includes('get from') || text.includes('go from') || (text.includes('from ') && text.includes(' to ')) ||
         /reach\s+.+\s+from\s+/i.test(text)
     )) {
@@ -484,6 +641,94 @@ const classifyIntent = (message = '', userContext = {}, sessionContext = {}) => 
             params: {
                 originQuery: originQ,
                 destinationQuery: destQ
+            }
+        };
+    }
+
+    // 1.6 Follow-up Reference Resolution
+    // A follow-up may only reference the PRIOR turn's entity when the message is a
+    // genuine reference (ordinal/pronoun) and does NOT introduce a new topic. An
+    // explicit new topic must always be routed to its own intent below.
+    const priorEntity = sessionContext?.lastMentionedEntity;
+    if (priorEntity && priorEntity.type) {
+        const ordinalRaw = (message.match(/\b(first|1st|second|2nd|third|3rd|fourth|4th|fifth|5th|last|latest)\b/i) || [])[1] || null;
+        const ordinalWord = (ordinalRaw || '').toLowerCase();
+        const ordinalIndex = /second|2nd/.test(ordinalWord) ? 1
+            : /third|3rd/.test(ordinalWord) ? 2
+            : /fourth|4th/.test(ordinalWord) ? 3
+            : /fifth|5th/.test(ordinalWord) ? 4
+            : -1;
+        // Nouns that unambiguously belong to a DIFFERENT module => the message is a new request.
+        const explicitOtherTopic = /\b(configuration|config|settings?|buildings?|route|directions?|navigat\w*|attendance|timetable|exams?|fees?|library|hostel|complaints?|calendar|events?)\b/i.test(text);
+        const teachingTopic = /\b(teaching|non[-\s]?teaching|professors?|teachers?)\b/i.test(text);
+        // The message explicitly names a different entity (a person/department) => not a follow-up.
+        const namesExplicitEntity = /(?:of|for|about)\s+(?!the\b|this\b|that\b|these\b|those\b|my\b|it\b|its\b|them\b|first\b|second\b|third\b|fourth\b|fifth\b|last\b|latest\b)[A-Za-z]{2,}/i.test(text)
+            || /\b(who\s+is|find|search|lookup|locate)\b/i.test(text);
+        // "IT Administrator"/"IT department" — the letters "it" are not a pronoun.
+        const itDepartmentRef = /\bit\s+(?:admins?\b|administrators?\b|department\b|dept\b|support\b|team\b|cell\b|services?\b|help\b|division\b|wing\b)/i.test(text);
+        const pureReference = !namesExplicitEntity;
+
+        // Notification list follow-up: "show the details of the first one"
+        if (priorEntity.type === 'notification_list' && !explicitOtherTopic && !teachingTopic && pureReference && !/\b(staff|faculty|members?|directory)\b/i.test(text)) {
+            if (ordinalRaw || /\b(details?|show|open|read|more|that|the one|it|its)\b/i.test(text)) {
+                const items = priorEntity.items || [];
+                const index = ordinalIndex === -1 ? Math.max(0, items.length - 1) : ordinalIndex;
+                return {
+                    intent: 'institutional_query',
+                    toolCandidate: 'getUserNotifications',
+                    params: { filter: 'recent', index }
+                };
+            }
+        }
+
+        // Staff list follow-up: "show the details of the first staff member" or "first non-teaching staff member"
+        if (priorEntity.type === 'staff_list' && !explicitOtherTopic && pureReference) {
+            const isOrdinalFollowUp = !!ordinalRaw;
+            if (isOrdinalFollowUp || !teachingTopic) {
+                if (ordinalRaw || /\b(details?|profile|contact|email|department|position|one|them|those|staff|member)\b/i.test(text)) {
+                    const items = priorEntity.items || [];
+                    const index = ordinalIndex === -1 ? Math.max(0, items.length - 1) : ordinalIndex;
+                    const target = items[index];
+                    if (target) {
+                        // Prefer the exact staff ID so the referenced member is resolved
+                        // unambiguously (names are not unique); fall back to the name.
+                        const lookup = (target.staffId && target.staffId !== 'N/A') ? target.staffId : target.name;
+                        return {
+                            intent: 'institutional_query',
+                            toolCandidate: 'getStaffMembersByPosition',
+                            params: { query: lookup }
+                        };
+                    }
+                }
+            }
+        }
+
+        // Single staff entity follow-up: "what is his email?"
+        if (priorEntity.type === 'staff' && !explicitOtherTopic && !teachingTopic && pureReference && !itDepartmentRef && !/\b(staff|faculty|members?|directory)\b/i.test(text)) {
+            if (/\b(their|his|her|him|contact|email|phone|details?|department|shift|status|it|its)\b/i.test(text)) {
+                return {
+                    intent: 'institutional_query',
+                    toolCandidate: 'getStaffMembersByPosition',
+                    params: { staffPosition: priorEntity.staffPosition, name: priorEntity.name }
+                };
+            }
+        }
+    }
+
+    // 1.7 Notification Retrieval (all authenticated roles — own visible feed)
+    // e.g. "Any new notifications?", "Show my unread notifications", "Latest announcements"
+    if (
+        /\bnotifications?\b/i.test(text) &&
+        !/\b(proactive|fee|fees|reminder|deadline|security|system|publish|draft|broadcast|send|create|generate|compose|post)\b/i.test(text)
+    ) {
+        const filter = /\bunread\b/i.test(text) ? 'unread' : 'recent';
+        const limitMatch = message.match(/\b(\d{1,2})\b/);
+        return {
+            intent: 'institutional_query',
+            toolCandidate: 'getUserNotifications',
+            params: {
+                filter,
+                limit: limitMatch ? parseInt(limitMatch[1], 10) : undefined
             }
         };
     }
@@ -692,8 +937,33 @@ const classifyIntent = (message = '', userContext = {}, sessionContext = {}) => 
         }
     }
 
+    // 2.9 Student Registry & Directory (e.g. "Give me the list of students", "List students", "Show student registry", "How many students are registered?")
+    if (
+        /\b(?:list\s+of\s+(?:the\s+)?students?|students?\s+list|list\s+students?|student\s+registry|registered\s+students?|show\s+students?|view\s+students?|student\s+directory|enrolled\s+students?\s+list)\b/i.test(text) ||
+        (text.includes('students') && /\b(list|registry|directory|roster)\b/i.test(text) && !/\b(risk|attendance|fail|placement|drive|hostel|fee|fees)\b/i.test(text)) ||
+        text.includes('give me the list of students') || text.includes('list all students') || text.includes('give me the list of the students')
+    ) {
+        const isCount = /\b(how\s+many|count|total\s+number)\b/i.test(text);
+        return {
+            intent: 'institutional_query',
+            toolCandidate: 'getAdminStudentsList',
+            params: { queryType: isCount ? 'count' : 'list' }
+        };
+    }
+
     // ── ADMIN QUERIES (when role === 'admin') ────────────────────────────────
     if (userContext.role === 'admin') {
+        // 0. System Configuration Retrieval (read-only, whitelisted safe fields)
+        if (
+            /\b(?:system|portal)\s+(?:config(?:uration)?|settings?)\b/i.test(text) ||
+            /\b(?:config(?:uration)?|settings?)\s+(?:of|for)\s+(?:the\s+)?(?:system|portal|university)\b/i.test(text) ||
+            text.includes('system configuration') || text.includes('portal settings') ||
+            text.includes('system settings') || text.includes('list down the configuration') ||
+            (text.includes('configuration') && /\b(list|show|view|get|what|display|down)\b/i.test(text))
+        ) {
+            return { intent: 'institutional_query', toolCandidate: 'getSystemConfiguration' };
+        }
+
         // 1. Multi-Tool: Academic Calendar Event + Targeted Fee Notifications
         if (
             (text.includes('fee deadline') || text.includes('fee payment deadline')) &&
@@ -837,18 +1107,72 @@ const classifyIntent = (message = '', userContext = {}, sessionContext = {}) => 
             return { intent: 'analytics', toolCandidate: 'getAdminStudentRiskAnalysis' };
         }
 
-        // 7.9 Specific Non-Teaching Staff by Position (e.g. "List all Security Officers", "security guards")
+        // 7.8 Direct Staff Name / ID Lookup (e.g. "give details of Vikram Singh", "who is Amitabh Sharma", "details of Vivek Desai", "details of staff ID 20041090001")
+        const staffNameMatch = message.match(/(?:details?\s+(?:of|for)|who\s+is|show\s+(?:profile|details)?\s+of|profile\s+of|contact\s+(?:details?\s+of)?|staff\s+(?:member\s+|id\s+)?)\s+([A-Za-z0-9\s]+?)(?:\s*\?|$)/i);
+        // Category words must never be treated as a person's name (e.g. "profile of
+        // teaching staff", "details of non teaching staff members"). Those are directory
+        // requests and are resolved by the staff-directory rules below.
+        const CATEGORY_WORD_RE = /\b(?:staff|faculty|teaching|non[-\s]?teaching|members?|directory|departments?|dept|officers?|wardens?|librarians?|security|finance|transport|placement|registrar|administrator|administrative|list|all|every|entire)\b/i;
+        if (staffNameMatch && !/\b(fee|fees|attendance|timetable|exam|event|calendar|risk|health)\b/i.test(text)) {
+            const candidateName = staffNameMatch[1].trim();
+            if (
+                candidateName.length >= 3 &&
+                !/^(the|a|an|all|my|this|that|staff|student|faculty|him|her|them|first|second|third|fourth|fifth|last|latest)$/i.test(candidateName) &&
+                !CATEGORY_WORD_RE.test(candidateName)
+            ) {
+                return {
+                    intent: 'institutional_query',
+                    toolCandidate: 'getStaffMembersByPosition',
+                    params: { query: candidateName }
+                };
+            }
+        }
+
+        // 7.85 Follow-up Context for Previous Staff Queries (e.g. "What is their email?", "Show contact details", "Which department?", "What is his email?")
+        const lastStaffEntity = sessionContext?.lastMentionedEntity;
+        if (
+            lastStaffEntity?.type === 'staff' &&
+            (/\b(their|his|her|him|contact|email|phone|details?|department|shift|status)\b/i.test(text) || text.includes('how to contact') || text.includes('get in touch')) &&
+            !/\b(fee|fees|attendance|timetable|exam|exams|complaint|hostel\s+leave)\b/i.test(text) &&
+            !/(?:of|for)\s+[A-Za-z]{3,}/i.test(text)
+        ) {
+            return {
+                intent: 'institutional_query',
+                toolCandidate: 'getStaffMembersByPosition',
+                params: {
+                    staffPosition: lastStaffEntity.staffPosition,
+                    name: lastStaffEntity.name
+                }
+            };
+        }
+
+        // 7.9 Specific Non-Teaching Staff by Position or Name (e.g. "List all Security Officers", "List all Finance Officers", "Show the IT Administrator's details", "Who is the IT Administrator")
         if (
             /\b(?:security\s+officers?|security\s+guards?|security\s+staff)\b/i.test(text) ||
-            (/\b(?:list|show|view|get)\b/i.test(text) && /\b(?:security|wardens?|librarians?|drivers?|peons?)\b/i.test(text)) ||
-            text.includes('security officer') || text.includes('security officers')
+            /\b(?:finance\s+officers?|accountants?|accounts?\s+officers?)\b/i.test(text) ||
+            /\b(?:it\s+administrators?|it\s+admin|system\s+administrators?)\b/i.test(text) ||
+            /\b(?:placement\s+officers?|tpo)\b/i.test(text) ||
+            /\b(?:hostel\s+wardens?|wardens?)\b/i.test(text) ||
+            /\b(?:librarians?|library\s+staff)\b/i.test(text) ||
+            /\b(?:transport\s+managers?|transport\s+incharge|bus\s+managers?)\b/i.test(text) ||
+            /\b(?:examination\s+officers?|exam\s+officers?|exam\s+incharge)\b/i.test(text) ||
+            /\b(?:registrars?)\b/i.test(text) ||
+            /\b(?:administrative\s+officers?|admin\s+officers?)\b/i.test(text) ||
+            (/\b(?:list|show|view|get|who\s+is|details\s+of|contact)\b/i.test(text) && /\b(?:security|warden|wardens|librarian|librarians|driver|drivers|finance|accountant|registrar|placement|transport|examination|it\s+admin|administrator|administrative\s+officer)\b/i.test(text)) ||
+            text.includes('security officer') || text.includes('finance officer') || text.includes('it administrator') ||
+            text.includes('placement officer') || text.includes('hostel warden') || text.includes('transport manager') ||
+            text.includes('examination officer') || text.includes('administrative officer') || text.includes('registrar')
         ) {
             let pos = 'Security Officer';
             if (/warden/i.test(text)) pos = 'Hostel Warden';
             else if (/librar/i.test(text)) pos = 'Librarian';
-            else if (/finance/i.test(text)) pos = 'Finance Officer';
-            else if (/transport/i.test(text)) pos = 'Transport Manager';
-            else if (/placement/i.test(text)) pos = 'Placement Officer';
+            else if (/finance|account/i.test(text)) pos = 'Finance Officer';
+            else if (/transport|bus|driver/i.test(text)) pos = 'Transport Manager';
+            else if (/placement|tpo/i.test(text)) pos = 'Placement Officer';
+            else if (/it\s*admin|information\s*tech/i.test(text)) pos = 'IT Administrator';
+            else if (/exam/i.test(text)) pos = 'Examination Officer';
+            else if (/registrar/i.test(text)) pos = 'Registrar';
+            else if (/administrative\s*officer|admin\s*officer/i.test(text)) pos = 'Administrative Officer';
 
             return {
                 intent: 'institutional_query',
@@ -857,26 +1181,51 @@ const classifyIntent = (message = '', userContext = {}, sessionContext = {}) => 
             };
         }
 
-        // 8. Non-Teaching Staff Operations & Distribution
+        // 7.95 Ordinal Non-Teaching Staff Lookup (e.g. "Show me the details of the first non-teaching staff member", "first staff member")
+        const ordinalMatch = message.match(/\b(first|1st|second|2nd|third|3rd|fourth|4th|fifth|5th|last)\b/i);
+        if (ordinalMatch && /\b(?:staff|employee|officer|member)\b/i.test(text) && !/\b(timetable|notification|config|class|lecture|room)\b/i.test(text)) {
+            const ordWord = ordinalMatch[1].toLowerCase();
+            const idx = /second|2nd/.test(ordWord) ? 1
+                : /third|3rd/.test(ordWord) ? 2
+                : /fourth|4th/.test(ordWord) ? 3
+                : /fifth|5th/.test(ordWord) ? 4
+                : 0;
+            return {
+                intent: 'institutional_query',
+                toolCandidate: 'getStaffMembersByPosition',
+                params: { index: idx }
+            };
+        }
+
+        // 8. Non-Teaching Staff Operations & Distribution (e.g. "List all non-teaching staff members", "How many non-teaching staff are registered?", "Give me the list of the non-teaching staff members.")
         if (
             text.includes('non-teaching') || text.includes('non teaching') ||
             text.includes('staff distribution') || text.includes('staff by position') ||
             text.includes('all staff') || text.includes('staff members') ||
-            text.includes('operational staff')
+            text.includes('operational staff') || text.includes('staff directory') ||
+            text.includes('list of staff') || text.includes('list of all staff')
         ) {
-            return { intent: 'institutional_query', toolCandidate: 'getAdminNonTeachingStaffDistribution' };
+            const isCountQuery = /\b(how\s+many|count|total|number\s+of)\b/i.test(text);
+            return {
+                intent: 'institutional_query',
+                toolCandidate: 'getAdminNonTeachingStaffDistribution',
+                params: { queryType: isCountQuery ? 'count' : 'list' }
+            };
         }
 
-        // 8.9 Faculty / Teaching Staff by Department (e.g. "Show Teaching Staff of CSE", "CSE Teaching Staff")
+        // 8.9 Faculty / Teaching Staff List / Directory (e.g. "Give me the teaching staff list", "Show Teaching Staff", "Show Teaching Staff of CSE", "CSE Teaching Staff")
         if (
             (/\b(?:teaching\s+staff|faculty|professors?|teachers?)\b/i.test(text) && /\b(?:cse|computer|it|civil|mech|electrical|department|dept)\b/i.test(text)) ||
-            /\b(?:cse\s+teaching\s+staff|teaching\s+staff\s+of\s+cse|cse\s+faculty|faculty\s+of\s+cse)\b/i.test(text)
+            /\b(?:cse\s+teaching\s+staff|teaching\s+staff\s+of\s+cse|cse\s+faculty|faculty\s+of\s+cse)\b/i.test(text) ||
+            /\b(?:list\s+(?:of\s+)?teaching\s+staff|teaching\s+staff\s+list|show\s+teaching\s+staff|list\s+faculty|faculty\s+list|faculty\s+directory)\b/i.test(text) ||
+            (text.includes('teaching staff') && !text.includes('non-teaching') && !text.includes('non teaching') && !/\b(workload|load|hours?|distribution|stats?|analysis)\b/i.test(text))
         ) {
-            let dept = 'Computer Science & Engineering';
+            let dept = 'all';
             if (/civil/i.test(text)) dept = 'Civil Engineering';
             else if (/mech/i.test(text)) dept = 'Mechanical Engineering';
             else if (/electr/i.test(text)) dept = 'Electrical Engineering';
             else if (/it|information/i.test(text)) dept = 'Information Technology';
+            else if (/cse|computer/i.test(text)) dept = 'Computer Science & Engineering';
 
             return {
                 intent: 'institutional_query',
@@ -887,10 +1236,10 @@ const classifyIntent = (message = '', userContext = {}, sessionContext = {}) => 
 
         // 9. Teaching Staff Workload
         if (
-            (text.includes('teaching staff') && !text.includes('non-teaching') && !text.includes('non teaching')) ||
             text.includes('faculty workload') || text.includes('highest workload') ||
             text.includes('teacher workload') || text.includes('workload analysis') ||
-            text.includes('workload distribution') || (text.includes('assigned subjects') && !text.includes('my subjects'))
+            text.includes('workload distribution') || (text.includes('assigned subjects') && !text.includes('my subjects')) ||
+            (text.includes('teaching staff') && /\b(workload|load|hours?|distribution|stats?)\b/i.test(text))
         ) {
             return { intent: 'institutional_query', toolCandidate: 'getAdminTeachingStaffWorkload' };
         }
@@ -905,24 +1254,40 @@ const classifyIntent = (message = '', userContext = {}, sessionContext = {}) => 
             return { intent: 'institutional_query', toolCandidate: 'getAdminTimetableConflicts' };
         }
 
-        // 10.9 Published / Active Department Timetable (e.g. "Show the CSE timetable", "CSE timetable")
+        // 10.9 Published / Active Department Timetable (e.g. "Show the CSE timetable", "CSE timetable", "Show the current timetable for 1CSE1", "Give me the timetable")
+        const divMatch = message.match(/\b([1-4])\s*(cse|it|ce|me|ee|civil|mech|electrical)\s*([0-9]+)\b/i);
         if (
-            (/\b(?:timetable|schedule|time\s*table)\b/i.test(text) && /\b(?:cse|computer|it|civil|mech|electrical)\b/i.test(text) && !text.includes('proposal') && !text.includes('generate') && !text.includes('create') && !text.includes('conflict')) ||
+            divMatch ||
+            (/\b(?:timetable|time\s*table)\b/i.test(text) && !text.includes('proposal') && !text.includes('generate') && !text.includes('create') && !text.includes('conflict') && !text.includes('exam')) ||
             text.includes('cse timetable') || text.includes('the cse timetable') || text.includes('published timetable')
         ) {
-            let dept = 'Computer Science & Engineering';
-            if (/civil/i.test(text)) dept = 'Civil Engineering';
-            else if (/mech/i.test(text)) dept = 'Mechanical Engineering';
-            else if (/electr/i.test(text)) dept = 'Electrical Engineering';
-            else if (/it|information/i.test(text)) dept = 'Information Technology';
+            let dept = userContext.department || 'Computer Science & Engineering';
+            if (divMatch) {
+                const code = divMatch[2].toLowerCase();
+                if (code === 'cse') dept = 'Computer Science and Engineering';
+                else if (code === 'it') dept = 'Information Technology';
+                else if (code === 'ce' || code === 'civil') dept = 'Civil Engineering';
+                else if (code === 'me' || code === 'mech') dept = 'Mechanical Engineering';
+                else if (code === 'ee' || code === 'electrical') dept = 'Electrical Engineering';
+            } else {
+                if (/civil/i.test(text)) dept = 'Civil Engineering';
+                else if (/mech/i.test(text)) dept = 'Mechanical Engineering';
+                else if (/electr/i.test(text)) dept = 'Electrical Engineering';
+                else if (/it|information/i.test(text)) dept = 'Information Technology';
+                else if (/cse|computer/i.test(text)) dept = 'Computer Science and Engineering';
+            }
 
             const semMatch = message.match(/(?:sem(?:ester)?\s*)(\d+)/i);
+            const sem = divMatch ? parseInt(divMatch[1], 10) : (semMatch ? parseInt(semMatch[1], 10) : 1);
+            const divisionStr = divMatch ? `${divMatch[1]}${divMatch[2].toUpperCase()}${divMatch[3]}` : undefined;
+
             return {
                 intent: 'institutional_query',
                 toolCandidate: 'getDepartmentTimetable',
                 params: {
                     department: dept,
-                    semester: semMatch ? parseInt(semMatch[1], 10) : undefined
+                    semester: sem,
+                    division: divisionStr
                 }
             };
         }
@@ -971,17 +1336,25 @@ const classifyIntent = (message = '', userContext = {}, sessionContext = {}) => 
             };
         }
 
-        // 13. Document Verifications Overview (e.g. "How many pending document verifications?")
+        // 13. Document Verifications Overview (e.g. "How many pending document verifications?", "Show pending staff verifications", "Show pending document submissions")
         if (
-            /\b(?:pending|document)\s+(?:document\s+)?verifications?\b/i.test(text) ||
+            /\b(?:pending|overdue|unverified|review)\b.*\b(?:verifications?|documents?|submissions?)\b/i.test(text) ||
+            /\b(?:staff|student|faculty)\s+(?:document\s+)?verifications?\b/i.test(text) ||
             text.includes('document verification') ||
             text.includes('verification status') ||
             text.includes('pending verifications') ||
             text.includes('document requirements') ||
             text.includes('unverified students') ||
-            text.includes('overdue documents')
+            text.includes('overdue documents') ||
+            text.includes('pending staff verifications') ||
+            text.includes('pending document submissions')
         ) {
-            return { intent: 'institutional_query', toolCandidate: 'getAdminDocumentVerificationsOverview' };
+            const targetRole = text.includes('staff') ? 'staff' : text.includes('student') ? 'student' : text.includes('faculty') ? 'faculty' : undefined;
+            return {
+                intent: 'institutional_query',
+                toolCandidate: 'getAdminDocumentVerificationsOverview',
+                params: { targetRole }
+            };
         }
 
         // 13.5 Subject Master Creation & Query (Admin)
@@ -1413,7 +1786,7 @@ const classifyIntent = (message = '', userContext = {}, sessionContext = {}) => 
     }
 
     // 3. Location / Campus Navigation
-    if (text.includes('where is') || text.includes('how to reach') || text.includes('location of') || /\b(lab|room|block)\b/i.test(text)) {
+    if (!isDomainAdministrativeQuery && (text.includes('where is') || text.includes('how to reach') || text.includes('location of') || /\b(lab|room|block)\b/i.test(text))) {
         const cleanLoc = message
             .replace(/^\s*(where\s+is|where\s+are|how\s+do\s+i\s+reach|how\s+to\s+reach|location\s+of|navigate\s+to|find)\s+/i, '')
             .replace(/^the\s+/i, '')
@@ -1454,8 +1827,50 @@ const classifyIntent = (message = '', userContext = {}, sessionContext = {}) => 
  * @param {string} userQuery 
  * @returns {string} Structured response
  */
+/**
+ * Structured metadata describing the expected result shape/type of each tool.
+ * Used to validate that a tool result actually answers the requested intent
+ * before it is presented, so an unexpected result is never shown as an answer.
+ */
+const TOOL_RESULT_KINDS = {
+    getSystemConfiguration: { kind: 'system_configuration', required: ['found'] },
+    getUserNotifications: { kind: 'notification_list', required: ['notifications'] },
+    getAdminNonTeachingStaffDistribution: { kind: 'staff_directory', required: ['staffMembers', 'totalStaff'] },
+    getStaffMembersByPosition: { kind: 'staff_directory' },
+    getAdminTeachingStaffWorkload: { kind: 'teaching_workload' },
+    getFacultyByDepartment: { kind: 'faculty_directory' },
+    getNavigationRoute: { kind: 'navigation_route', required: ['found'] },
+    prepareBuildingStructure: { kind: 'building_structure_preparation' },
+    executeBuildingStructure: { kind: 'building_structure_execution', required: ['success', 'building'] }
+};
+
+/**
+ * Validates that a tool result has the shape expected for its tool.
+ * @returns {{ valid: boolean, kind?: string, reason?: string }}
+ */
+const validateToolResult = (toolName, data) => {
+    const spec = TOOL_RESULT_KINDS[toolName];
+    if (!spec) return { valid: true };
+    if (!data || typeof data !== 'object') {
+        return { valid: false, kind: spec.kind, reason: `Tool '${toolName}' returned no usable result for a ${spec.kind} request.` };
+    }
+    for (const field of (spec.required || [])) {
+        if (data[field] === undefined) {
+            return { valid: false, kind: spec.kind, reason: `The ${spec.kind.replace(/_/g, ' ')} lookup did not return the expected '${field}' data, so it was not displayed.` };
+        }
+    }
+    return { valid: true, kind: spec.kind };
+};
+
 const formatToolResponse = (toolName, data, userQuery) => {
     if (!data) return 'I could not find that information in UniHub records.';
+
+    // Guard: never present a result whose type does not match the requested tool.
+    const validation = validateToolResult(toolName, data);
+    if (!validation.valid) {
+        console.error(`[AI Result Validation] ${validation.reason}`);
+        return `⚠️ **I couldn't reliably answer that from the requested data.** ${validation.reason}\n\nPlease rephrase your request or ask about a different capability.`;
+    }
 
     switch (toolName) {
         case 'getMyAcademicProfile': {
@@ -2531,6 +2946,47 @@ const formatToolResponse = (toolName, data, userQuery) => {
             return md;
         }
 
+        case 'getAdminStudentsList': {
+            if (data.isCountOnly) {
+                let md = `### 🎓 UniHub Student Registry & Enrollment Counts\n\n`;
+                md += `**FACT:** Total Registered Students: **${data.totalStudents}**\n`;
+                if (data.department) {
+                    md += `- **Filtered Scope (${data.department}):** **${data.matchingCount}** students\n`;
+                }
+                md += `\n**SOURCE:** UniHub Central Student Master Registry.`;
+                return md;
+            }
+            let md = `### 🎓 UniHub Student Registry & Enrolled Cohort\n\n`;
+            md += `**FACT:** Total Registered Students: **${data.totalStudents}** (Displaying **${data.returnedCount}** records)\n\n`;
+            if (data.students && data.students.length > 0) {
+                md += `| Enrollment No | Name | Department | Program | Semester | Division | Status |\n`;
+                md += `| :--- | :--- | :--- | :--- | :--- | :--- | :--- |\n`;
+                data.students.forEach(s => {
+                    md += `| \`${s.enrollmentNo}\` | **${s.name}** | ${s.department} | ${s.course} | Sem ${s.semester} | ${s.division} | \`${s.status}\` |\n`;
+                });
+            } else {
+                md += `⚠️ No student records found matching the specified criteria.\n`;
+            }
+            md += `\n**SOURCE:** UniHub Central Student Master Registry.`;
+            return md;
+        }
+
+        case 'prepareStaffLeave': {
+            if (!data.isComplete) {
+                return data.promptMessage || data.error || 'Please provide the missing details to apply for staff leave.';
+            }
+            return `**Action Prepared:** ${data.confirmationMessage}\n\nPlease review your leave details and click **Confirm & Submit** to submit your leave application for Administrative Officer review.`;
+        }
+
+        case 'executeStaffLeave': {
+            return `### 📑 Staff Leave Application Submitted\n\n` +
+                   `✅ **Application Status:** **${data.status}**\n` +
+                   `- **Reference ID:** \`#${data.leaveId.slice(-6).toUpperCase()}\`\n` +
+                   `- **Leave Type:** **${data.leaveType}**\n` +
+                   `- **Duration:** **${data.days} day${data.days > 1 ? 's' : ''}** (${data.startDate} → ${data.endDate})\n\n` +
+                   `Your request has been routed to the Administrative Officers for review and approval.`;
+        }
+
         case 'getAdminStudentRiskAnalysis': {
             let md = `### ⚠️ Student Academic & Attendance Risk Analysis (<${data.threshold}%)\n\n`;
             md += `**SUMMARY:** Identified **${data.totalStudentsAtRisk} student${data.totalStudentsAtRisk !== 1 ? 's' : ''}** falling below mandatory ${data.threshold}% attendance.\n\n`;
@@ -2568,17 +3024,40 @@ const formatToolResponse = (toolName, data, userQuery) => {
         }
 
         case 'getStaffMembersByPosition': {
+            if (data.count === 0) {
+                return `### 🛡️ Non-Teaching Staff Directory\n\n⚠️ No non-teaching staff matching **"${data.positionQueried}"** are currently registered in the database.\n\n**SOURCE:** UniHub Central Staff Directory.`;
+            }
+            if (data.isAmbiguous) {
+                let md = `### 🛡️ Non-Teaching Staff: Multiple Records Found\n\n`;
+                md += `ℹ️ Found **${data.count}** staff records matching **"${data.positionQueried}"**. Please refer to their Staff ID and department details below to identify the specific staff member:\n\n`;
+                md += `| Staff ID | Name | Position | Department | Email | Status |\n`;
+                md += `| :--- | :--- | :--- | :--- | :--- | :--- |\n`;
+                data.staff.forEach(s => {
+                    md += `| \`${s.staffId}\` | **${s.name}** | ${s.position} | ${s.department} | ${s.email} | ${s.workStatus} |\n`;
+                });
+                md += `\n**SOURCE:** UniHub Central Staff Directory.`;
+                return md;
+            }
+            if (data.count === 1) {
+                const s = data.staff[0];
+                let md = `### 🛡️ Non-Teaching Staff: ${s.name}\n\n`;
+                md += `- **Staff ID:** \`${s.staffId}\`\n`;
+                md += `- **Name:** **${s.name}**\n`;
+                md += `- **Position:** **${s.position}**\n`;
+                md += `- **Department:** ${s.department}\n`;
+                md += `- **Email:** \`${s.email}\`\n`;
+                md += `- **Work Status:** \`${s.workStatus}\`\n`;
+                md += `- **Shift Timing:** ${s.shiftTiming}\n`;
+                md += `\n**SOURCE:** UniHub Central Staff Directory.`;
+                return md;
+            }
             let md = `### 🛡️ Non-Teaching Staff: ${data.positionQueried} Records\n\n`;
             md += `**FACT:** Total **${data.count}** registered staff member${data.count !== 1 ? 's' : ''} found in active database.\n\n`;
-            if (data.count === 0) {
-                md += `⚠️ No non-teaching staff with position **"${data.positionQueried}"** are currently registered in the database.\n`;
-            } else {
-                md += `| Staff ID | Name | Position | Department | Email |\n`;
-                md += `| :--- | :--- | :--- | :--- | :--- |\n`;
-                data.staff.forEach(s => {
-                    md += `| \`${s.staffId}\` | **${s.name}** | ${s.position} | ${s.department} | ${s.email} |\n`;
-                });
-            }
+            md += `| Staff ID | Name | Position | Department | Email |\n`;
+            md += `| :--- | :--- | :--- | :--- | :--- |\n`;
+            data.staff.forEach(s => {
+                md += `| \`${s.staffId}\` | **${s.name}** | ${s.position} | ${s.department} | ${s.email} |\n`;
+            });
             md += `\n**SOURCE:** UniHub Central Staff Directory.`;
             return md;
         }
@@ -2630,8 +3109,19 @@ const formatToolResponse = (toolName, data, userQuery) => {
         }
 
         case 'getCampusBuildingInfo': {
-            if (!data.found) {
+            if (!data.found && !data.buildings) {
                 return `### 🏢 Campus Building Directory\n\n⚠️ ${data.message || 'Building not found.'}`;
+            }
+            if (data.buildings && data.buildings.length > 0) {
+                let md = `### 🏢 Campus Infrastructure & Facilities Directory\n\n`;
+                md += `**FACT:** Found **${data.totalBuildings || data.buildings.length} registered campus buildings & academic blocks**.\n\n`;
+                md += `| Code | Building Name | Floors | Location Area |\n`;
+                md += `| :--- | :--- | :--- | :--- |\n`;
+                data.buildings.forEach(b => {
+                    md += `| \`${b.code}\` | **${b.name}** | ${b.numberOfFloors} Floors | ${b.locationArea} |\n`;
+                });
+                md += `\n**SOURCE:** UniHub Campus Infrastructure & Facilities Registry.`;
+                return md;
             }
             const b = data.building;
             let md = `### 🏢 Campus Facilities: ${b.name} (${b.code})\n\n`;
@@ -2647,6 +3137,101 @@ const formatToolResponse = (toolName, data, userQuery) => {
                 });
             }
             md += `\n**SOURCE:** UniHub Campus Infrastructure & Facilities Registry.`;
+            return md;
+        }
+
+        case 'getSystemConfiguration': {
+            if (!data.found) {
+                return `### ⚙️ System Configuration\n\n⚠️ ${data.message || 'No persisted system configuration is available.'}`;
+            }
+            const c = data.config || {};
+            const onOff = (v) => (v ? '✅ Enabled' : '⛔ Disabled');
+            let md = `### ⚙️ UniHub System Configuration\n\n`;
+            md += `**FACT:** Retrieved **${data.fieldCount}** persisted configuration field${data.fieldCount !== 1 ? 's' : ''}.\n\n`;
+            md += `**GENERAL SETTINGS:**\n`;
+            md += `- **Portal Name:** ${c.portalName || 'UniHub'}\n`;
+            if (c.universityName) md += `- **University Name:** ${c.universityName}\n`;
+            if (c.supportEmail) md += `- **Support Email:** \`${c.supportEmail}\`\n`;
+            if (c.contactPhone) md += `- **Contact Phone:** ${c.contactPhone}\n`;
+            if (c.websiteUrl) md += `- **Website:** ${c.websiteUrl}\n`;
+            md += `\n**SECURITY & SESSION:**\n`;
+            md += `- **Session Timeout:** ${c.sessionTimeoutMinutes} minutes\n`;
+            md += `- **Max Login Attempts:** ${c.maxLoginAttempts}\n`;
+            md += `- **Minimum Password Length:** ${c.passwordMinLength} characters\n`;
+            md += `\n**NOTIFICATIONS & PORTAL STATE:**\n`;
+            md += `- **Email Notifications:** ${onOff(c.emailNotificationsEnabled)}\n`;
+            md += `- **System Alerts:** ${onOff(c.systemAlertsEnabled)}\n`;
+            md += `- **Maintenance Mode:** ${onOff(c.maintenanceMode)}\n`;
+            if (c.maintenanceMode && c.maintenanceMessage) md += `- **Maintenance Message:** "${c.maintenanceMessage}"\n`;
+            if (c.updatedAt) md += `\n**Last Updated:** ${new Date(c.updatedAt).toLocaleString('en-GB')}\n`;
+            md += `\n**SOURCE:** UniHub System Configuration (sensitive secrets are never exposed).`;
+            return md;
+        }
+
+        case 'getUserNotifications': {
+            const items = data.notifications || [];
+            const detailIndex = Number.isInteger(data.detailIndex) ? data.detailIndex : null;
+            const fmtTime = (ts) => {
+                if (!ts) return 'N/A';
+                return new Date(ts).toLocaleString('en-GB', {
+                    day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit'
+                });
+            };
+
+            if (detailIndex !== null && items[detailIndex]) {
+                const n = items[detailIndex];
+                let md = `### 📢 Notification Details\n\n`;
+                md += `- **Title:** ${n.title}\n`;
+                md += `- **Message:** ${n.message}\n`;
+                md += `- **Source:** \`${n.source}\`\n`;
+                md += `- **Recipient Scope:** \`${n.targetRole || 'all'}\`\n`;
+                md += `- **Status:** ${n.isRead ? '✅ Read' : '🔵 Unread'}\n`;
+                md += `- **Timestamp:** ${fmtTime(n.createdAt)}\n`;
+                md += `- **Notification ID:** \`${n.id}\`\n`;
+                md += `\n**SOURCE:** UniHub Notification Center.`;
+                return md;
+            }
+
+            if (items.length === 0) {
+                return `### 📢 University Notifications\n\nℹ️ No ${data.filter === 'unread' ? 'unread ' : ''}notifications are currently visible to your account.\n\n**Unread count:** **${data.unreadCount ?? 0}**\n\n**SOURCE:** UniHub Notification Center.`;
+            }
+
+            let md = `### 📢 University Notifications\n\n`;
+            md += `**FACT:** Showing **${items.length}** ${data.filter === 'unread' ? 'unread ' : data.filter === 'recent' ? 'most recent ' : ''}notification${items.length !== 1 ? 's' : ''} · **Unread total: ${data.unreadCount ?? 0}**\n\n`;
+            md += `| # | Status | Title | Source | Timestamp |\n`;
+            md += `| :--- | :--- | :--- | :--- | :--- |\n`;
+            items.forEach((n, idx) => {
+                md += `| ${idx + 1} | ${n.isRead ? '✅ Read' : '🔵 Unread'} | ${n.title} | ${n.source} | ${fmtTime(n.createdAt)} |\n`;
+            });
+            md += `\n> 💡 Ask "show me the details of the first one" to view a full notification.`;
+            md += `\n\n**SOURCE:** UniHub Notification Center.`;
+            return md;
+        }
+
+        case 'prepareBuildingStructure': {
+            if (data.isComplete === false) {
+                return data.error ? `⚠️ **${data.error}**` : (data.promptMessage || 'Please provide the missing building details.');
+            }
+            const s = data.summary || {};
+            let md = `### 🏗️ Building Structure Prepared\n\n`;
+            md += `- **Name:** **${s.name}**\n`;
+            md += `- **Code:** \`${s.code}\`\n`;
+            md += `- **Floors:** ${s.numberOfFloors}\n`;
+            md += `- **Location Area:** ${s.locationArea}\n`;
+            md += `- **Status:** ${s.status}\n`;
+            return md;
+        }
+
+        case 'executeBuildingStructure': {
+            const b = data.building || {};
+            let md = `### ✅ Building Structure Created\n\n`;
+            md += `${data.message || 'Building structure created successfully.'}\n\n`;
+            md += `- **Name:** **${b.name}**\n`;
+            md += `- **Code:** \`${b.code}\`\n`;
+            md += `- **Floors Created:** ${data.floorsCreated ?? b.numberOfFloors ?? 0}\n`;
+            md += `- **Location Area:** ${b.locationArea || 'Main Campus'}\n`;
+            md += `- **Status:** ${b.status || 'Active'}\n`;
+            md += `\n**SOURCE:** UniHub Campus Facilities Registry (record confirmed in database, audit logged).`;
             return md;
         }
 
@@ -2668,8 +3253,19 @@ const formatToolResponse = (toolName, data, userQuery) => {
         }
 
         case 'getAdminNonTeachingStaffDistribution': {
-            let md = `### 🛠️ Non-Teaching Staff Operations & Position Distribution\n\n`;
-            md += `**FACT:** Total Operational Staff: **${data.totalStaff}**\n\n`;
+            const isCountOnly = /\b(how\s+many|count|total|breakdown|distribution)\b/i.test(userQuery || '') && !/\b(list|names?|members?|who\s+are|show\s+all|details)\b/i.test(userQuery || '');
+            let md = `### 🛠️ Non-Teaching Staff Operations & Directory\n\n`;
+            md += `**FACT:** Total Operational Non-Teaching Staff: **${data.totalStaff}**\n\n`;
+
+            if (data.staffMembers && data.staffMembers.length > 0 && !isCountOnly) {
+                md += `| Staff ID | Name | Position | Department | Email | Status |\n`;
+                md += `| :--- | :--- | :--- | :--- | :--- | :--- |\n`;
+                data.staffMembers.forEach(s => {
+                    md += `| \`${s.staffId}\` | **${s.name}** | ${s.position} | ${s.department} | ${s.email} | ${s.status} |\n`;
+                });
+                md += `\n`;
+            }
+
             md += `**DISTRIBUTION BY POSITION:**\n`;
             Object.entries(data.byPosition || {}).forEach(([pos, cnt]) => {
                 md += `- **${pos}:** ${cnt} member${cnt !== 1 ? 's' : ''}\n`;
@@ -2678,7 +3274,7 @@ const formatToolResponse = (toolName, data, userQuery) => {
             Object.entries(data.byDepartment || {}).forEach(([dept, cnt]) => {
                 md += `- **${dept}:** ${cnt} staff\n`;
             });
-            md += `\n**SOURCE:** UniHub Staff Registry.`;
+            md += `\n**SOURCE:** UniHub Central Staff Registry.`;
             return md;
         }
 
@@ -2737,7 +3333,10 @@ const formatToolResponse = (toolName, data, userQuery) => {
         }
 
         case 'getAdminDocumentVerificationsOverview': {
-            let md = `### 📑 University-wide Document Verification Overview\n\n`;
+            const isStaffQuery = userQuery && /staff/i.test(userQuery);
+            let md = isStaffQuery
+                ? `### 📑 Pending Staff Document Verifications & Overview\n\n`
+                : `### 📑 University-wide Document Verification Overview\n\n`;
             md += `**FACT:** Total Documents Managed: **${data.totalDocumentsInSystem}**\n`;
             md += `- ✅ **Approved & Verified:** **${data.approvedCount}**\n`;
             md += `- ⏳ **Awaiting Review:** **${data.awaitingReviewCount}**\n`;
@@ -3308,6 +3907,41 @@ const getRoleAwareGreeting = (userContext) => {
 };
 
 /**
+ * Returns true only for genuine greeting / salutation messages, so that the
+ * conversational fallback is not consumed by unmatched operational queries.
+ * @param {string} message
+ * @returns {boolean}
+ */
+const isGenuineGreeting = (message = '') => {
+    const normalized = String(message).trim().toLowerCase().replace(/[!.,?]+$/g, '');
+    if (!normalized) return false;
+    if (normalized.length > 40) return false;
+    return /^(hi|hii+|hello+|hey+|yo|hola|namaste|greetings|good\s+(morning|afternoon|evening)|howdy|sup|what'?s\s+up)(\s+(there|unihub|ai|assistant|team|buddy))?$/.test(normalized);
+};
+
+/**
+ * Builds a concise clarification response for operational queries the assistant
+ * could not map to a specific capability, instead of the generic greeting.
+ * @param {Object} userContext
+ * @returns {string}
+ */
+const getClarificationResponse = (userContext) => {
+    const role = userContext.role;
+    let hints = 'Try asking about campus locations, academic calendar, announcements, or your account data.';
+    if (role === 'admin') {
+        hints = 'Try asking about the student registry, staff workload, timetables, fee analytics, campus facilities, system configuration, notifications, or an operational task such as "Create a building structure".';
+    } else if (role === 'student') {
+        hints = 'Try asking about attendance, subjects, timetable, exams, fees, library, hostel leave, or campus navigation.';
+    } else if (role === 'faculty') {
+        hints = 'Try asking about your assigned subjects, teaching timetable, class attendance, or classroom locations.';
+    } else if (role === 'staff') {
+        const pos = userContext.facultyPosition || userContext.staffPosition || userContext.adminRole || '';
+        hints = `Try asking about your ${pos ? pos + ' operations, ' : ''}campus facilities, announcements, or notifications.`;
+    }
+    return `I wasn't able to map that request to a specific UniHub capability just yet. Could you rephrase it or add a detail (a name, date, department, or module)?\n\n💡 ${hints}`;
+};
+
+/**
  * Main AI Request Handler
  * @param {Object} req - Express request
  * @returns {Promise<Object>} Processed AI response
@@ -3316,6 +3950,10 @@ const processAiMessage = async (req) => {
     const startTime = Date.now();
     const { message, pendingAction: clientPendingAction, conversationHistory } = req.body;
     const rawUser = req.user;
+    // Unique identifier for THIS request/turn. Every tool result, response and
+    // conversation-memory entry is tagged with it so results can never be
+    // mis-associated with a different request.
+    const requestId = `req_${startTime}_${Math.random().toString(36).slice(2, 10)}`;
 
     if (!message || typeof message !== 'string') {
         throw new Error('Message is required');
@@ -3342,12 +3980,13 @@ const processAiMessage = async (req) => {
     const session = getOrCreateUserSession(userContext.userId);
     const sessionContext = {
         pendingAction: clientPendingAction || session?.pendingAction,
-        lastNavigation: session?.lastNavigation || null
+        lastNavigation: session?.lastNavigation || null,
+        lastMentionedEntity: session?.lastMentionedEntity || null
     };
 
     // 3. Classify intent (considering session context)
     const classified = classifyIntent(message, userContext, sessionContext);
-    const { intent, toolCandidate, params } = classified;
+    let { intent, toolCandidate, params } = classified;
 
     // Merge client-provided geolocation if provided in req.body
     if (params && req.body?.userLocation) {
@@ -3499,7 +4138,7 @@ const processAiMessage = async (req) => {
                         updateUserSession(userContext.userId, returnPendingAction);
                         responseText = formatToolResponse(toolCandidate, toolResult, message);
                     }
-                } else if (toolCandidate === 'executeHostelLeave') {
+                } else if (toolCandidate === 'executeHostelLeave' || toolCandidate === 'executeStaffLeave') {
                     clearUserSession(userContext.userId);
                     returnPendingAction = null;
                     responseText = formatToolResponse(toolCandidate, toolResult, message);
@@ -3517,18 +4156,28 @@ const processAiMessage = async (req) => {
                         updateUserSession(userContext.userId, returnPendingAction);
                         responseText = `**Action Prepared:** ${toolResult.confirmationMessage}\n\nPlease review the details in the confirmation widget below and click **Confirm & Submit** to execute this operation.`;
                     } else if (toolResult.isComplete === false) {
-                        returnPendingAction = {
-                            tool: toolCandidate,
-                            params: params || {},
-                            missingFields: toolResult.missingFields || [],
-                            readyToExecute: false,
-                            isComplete: false
-                        };
-                        updateUserSession(userContext.userId, returnPendingAction);
-                        if (toolResult.error) {
+                        const missing = toolResult.missingFields || [];
+                        // A blocking validation error with nothing left to fill
+                        // (e.g. duplicate building code) should not leave a stale
+                        // draft that hijacks the next unrelated message.
+                        if (toolResult.error && missing.length === 0 && toolCandidate === 'prepareBuildingStructure') {
+                            clearUserSession(userContext.userId);
+                            returnPendingAction = null;
                             responseText = `⚠️ **${toolResult.error}**`;
                         } else {
-                            responseText = toolResult.promptMessage || 'Please provide the missing details to complete this request.';
+                            returnPendingAction = {
+                                tool: toolCandidate,
+                                params: params || {},
+                                missingFields: missing,
+                                readyToExecute: false,
+                                isComplete: false
+                            };
+                            updateUserSession(userContext.userId, returnPendingAction);
+                            if (toolResult.error) {
+                                responseText = `⚠️ **${toolResult.error}**`;
+                            } else {
+                                responseText = toolResult.promptMessage || 'Please provide the missing details to complete this request.';
+                            }
                         }
                     } else {
                         if (toolCandidate.startsWith('execute')) {
@@ -3553,12 +4202,48 @@ const processAiMessage = async (req) => {
                         }
                     }
 
-                    // Entity Memory Tracking
+                    // Entity Memory Tracking (tagged with the request turn that produced it)
                     if (['getMyExamCountdown', 'getMyExamSchedule', 'getStudentComplexExamStudyPlan'].includes(toolCandidate)) {
                         const examSubj = toolResult.nextExamSubject || toolResult.subject || params?.subject;
                         if (examSubj) {
-                            updateUserSession(userContext.userId, session?.pendingAction, { lastMentionedEntity: { type: 'exam', subject: examSubj } });
+                            updateUserSession(userContext.userId, session?.pendingAction, { lastMentionedEntity: { type: 'exam', turnId: requestId, subject: examSubj } });
                         }
+                    }
+                    if (['getStaffMembersByPosition', 'getAdminNonTeachingStaffDistribution'].includes(toolCandidate)) {
+                        const staffList = toolResult.staffMembers || toolResult.staff || [];
+                        const items = staffList.map(s => ({
+                            staffId: s.staffId,
+                            name: s.name,
+                            position: s.position || s.staffPosition,
+                            department: s.department,
+                            email: s.email
+                        }));
+                        if (items.length === 1) {
+                            const firstStaff = items[0];
+                            updateUserSession(userContext.userId, session?.pendingAction, {
+                                lastMentionedEntity: {
+                                    type: 'staff',
+                                    turnId: requestId,
+                                    staffPosition: params?.staffPosition || firstStaff.position,
+                                    name: firstStaff.name,
+                                    email: firstStaff.email,
+                                    department: firstStaff.department
+                                }
+                            });
+                        } else if (items.length > 1) {
+                            updateUserSession(userContext.userId, session?.pendingAction, {
+                                lastMentionedEntity: { type: 'staff_list', turnId: requestId, items }
+                            });
+                        }
+                    }
+                    if (toolCandidate === 'getUserNotifications' && Array.isArray(toolResult.notifications) && toolResult.notifications.length > 0) {
+                        updateUserSession(userContext.userId, session?.pendingAction, {
+                            lastMentionedEntity: {
+                                type: 'notification_list',
+                                turnId: requestId,
+                                items: toolResult.notifications.map(n => ({ id: n.id, title: n.title, message: n.message }))
+                            }
+                        });
                     }
 
                     // Interruption Handling: Preserve pendingAction if user asked an informational query
@@ -3578,8 +4263,14 @@ const processAiMessage = async (req) => {
                 authorizationResult = 'DENIED';
                 denialReason = classified.denialReason || 'Students are not authorized to perform administrative operations.';
                 responseText = `🚫 **Access Denied:** ${denialReason}\n\n*UniHub AI strictly enforces student-scoped permissions and institutional data security boundaries.*`;
+            } else if (isCapabilityDiscoveryQuery(message)) {
+                intent = 'capability_discovery';
+                responseText = formatRoleAwareCapabilityList(userContext);
+            } else if (isGenuineGreeting(message)) {
+                intent = 'greeting';
+                responseText = formatShortGreeting(userContext);
             } else {
-                responseText = getRoleAwareGreeting(userContext);
+                responseText = getClarificationResponse(userContext);
             }
         }
     } catch (err) {
@@ -3614,9 +4305,37 @@ const processAiMessage = async (req) => {
         console.error('[AI Audit Logging Failed]:', auditErr);
     }
 
+    if (process.env.AI_TRACE === 'true') {
+        try {
+            const responseSource = preparedAction
+                ? 'prepared_action'
+                : toolCandidate
+                    ? `tool:${toolCandidate}`
+                    : isGenuineGreeting(message)
+                        ? 'greeting'
+                        : 'clarification';
+            console.log(`[AI_TRACE] ${JSON.stringify({
+                requestId,
+                normalizedMessage: String(message || '').slice(0, 200),
+                intent,
+                toolCandidate: toolCandidate || null,
+                resultKind: toolCandidate ? (TOOL_RESULT_KINDS[toolCandidate]?.kind || null) : null,
+                authorizationResult,
+                toolExecuted: toolsExecuted.map(t => t.toolName),
+                responseSource,
+                latencyMs
+            })}`);
+        } catch (traceErr) {
+            console.error('[AI_TRACE Error]:', traceErr.message);
+        }
+    }
+
     return {
         message: responseText,
+        requestId,
         intent,
+        toolUsed: toolsExecuted.length > 0 ? toolsExecuted[toolsExecuted.length - 1].toolName : (toolCandidate || null),
+        resultKind: toolCandidate ? (TOOL_RESULT_KINDS[toolCandidate]?.kind || null) : null,
         preparedAction,
         pendingAction: returnPendingAction,
         navigationRoute,
@@ -3646,6 +4365,7 @@ const executeConfirmedAction = async (req) => {
 
     let executionTool = null;
     if (actionType === 'APPLY_HOSTEL_LEAVE') executionTool = 'executeHostelLeave';
+    if (actionType === 'APPLY_STAFF_LEAVE') executionTool = 'executeStaffLeave';
     if (actionType === 'SUBMIT_COMPLAINT') executionTool = 'executeComplaint';
     if (actionType === 'RESERVE_LIBRARY_BOOK') executionTool = 'executeLibraryReservation';
     if (actionType === 'PUBLISH_NOTIFICATION') executionTool = 'executeAdminNotificationDraft';
@@ -3663,6 +4383,7 @@ const executeConfirmedAction = async (req) => {
     if (actionType === 'PUBLISH_SECURITY_ALERT') executionTool = 'executeSecurityAlert';
     if (actionType === 'CREATE_DOCUMENT_REQUIREMENT') executionTool = 'executeAdminDocumentRequirement';
     if (actionType === 'CREATE_SUBJECT') executionTool = 'executeAdminSubject';
+    if (actionType === 'CREATE_BUILDING_STRUCTURE') executionTool = 'executeBuildingStructure';
 
     if (!executionTool) {
         throw new Error(`Unrecognized action type: ${actionType}`);

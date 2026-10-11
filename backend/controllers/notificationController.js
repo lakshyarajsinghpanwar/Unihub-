@@ -404,6 +404,7 @@ const deleteAllNotifications = async (req, res) => {
 };
 
 module.exports = {
+    buildVisibilityQuery,
     createNotification,
     getNotificationsByRole,
     getUnreadCount,

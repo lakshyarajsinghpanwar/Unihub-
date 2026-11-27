@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
+import API_BASE_URL from '../../config/api.js';
 import axios from 'axios';
 import { toast } from 'react-toastify';
 import {
@@ -11,7 +12,7 @@ import AdminPageHeader from '../../components/Admin/AdminPageHeader';
 import AdminMetricCard from '../../components/Admin/AdminMetricCard';
 import AdminModal from '../../components/Admin/AdminModal';
 
-const API = 'http://localhost:5001';
+const API = `${API_BASE_URL}`;
 
 const STATUS_STYLES = {
     Scheduled: 'bg-blue-50 text-blue-700 border-blue-200/80',

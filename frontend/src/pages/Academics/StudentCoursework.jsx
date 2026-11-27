@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import API_BASE_URL from '../../config/api.js';
 import { 
     FaBookOpen, FaClipboardList, FaAward, 
     FaSearch, FaFilter, FaEye, FaDownload, FaClock, 
@@ -9,7 +10,7 @@ import axios from 'axios';
 import useAuth from '../../hooks/useAuth';
 import { toast } from 'react-toastify';
 
-const API = "http://localhost:5001/api/assignments";
+const API = `${API_BASE_URL}/api/assignments`;
 
 const StudentCoursework = () => {
     const { user } = useAuth();
@@ -222,7 +223,7 @@ const StudentCoursework = () => {
                                         </button>
                                         {assignment.fileUrl && (
                                             <a 
-                                                href={`http://localhost:5001${assignment.fileUrl}`}
+                                                href={`${API_BASE_URL}${assignment.fileUrl}`}
                                                 download={assignment.originalFileName}
                                                 target="_blank"
                                                 rel="noopener noreferrer"
@@ -509,7 +510,7 @@ const StudentCoursework = () => {
 
                             {selectedAssignment.fileUrl && (
                                 <a 
-                                    href={`http://localhost:5001${selectedAssignment.fileUrl}`}
+                                    href={`${API_BASE_URL}${selectedAssignment.fileUrl}`}
                                     download={selectedAssignment.originalFileName}
                                     target="_blank"
                                     rel="noopener noreferrer"

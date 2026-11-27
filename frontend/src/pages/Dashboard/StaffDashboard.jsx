@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import API_BASE_URL from '../../config/api.js';
 import { Link } from 'react-router-dom';
 import {
     FaBed, FaUtensils, FaTools, FaBell, FaExclamationCircle,
@@ -38,7 +39,7 @@ const StaffDashboard = () => {
         const fetchSecurityStats = async () => {
             if (!isSecurityOfficer) return;
             try {
-                const res = await axios.get('http://localhost:5001/api/security/stats', config);
+                const res = await axios.get(`${API_BASE_URL}/api/security/stats`, config);
                 setSecurityStats(res.data);
             } catch (error) {
                 console.error('Failed to fetch security stats', error);
@@ -50,9 +51,9 @@ const StaffDashboard = () => {
             setLoadingStats(true);
             try {
                 const [docsRes, regsRes, studentsRes] = await Promise.all([
-                    axios.get('http://localhost:5001/api/documents/registrar/queue', config).catch(() => ({ data: {} })),
-                    axios.get('http://localhost:5001/api/registrar/registrations', config).catch(() => ({ data: {} })),
-                    axios.get('http://localhost:5001/api/registrar/students?limit=1', config).catch(() => ({ data: [] }))
+                    axios.get(`${API_BASE_URL}/api/documents/registrar/queue`, config).catch(() => ({ data: {} })),
+                    axios.get(`${API_BASE_URL}/api/registrar/registrations`, config).catch(() => ({ data: {} })),
+                    axios.get(`${API_BASE_URL}/api/registrar/students?limit=1`, config).catch(() => ({ data: [] }))
                 ]);
 
                 setRegistrarStats({
@@ -75,10 +76,10 @@ const StaffDashboard = () => {
             setLoadingStats(true);
             try {
                 const [sumRes, schRes, vehRes, drvRes] = await Promise.all([
-                    axios.get('http://localhost:5001/api/transport/summary', config).catch(() => ({ data: null })),
-                    axios.get('http://localhost:5001/api/transport/schedules', config).catch(() => ({ data: [] })),
-                    axios.get('http://localhost:5001/api/transport/vehicles', config).catch(() => ({ data: [] })),
-                    axios.get('http://localhost:5001/api/transport/drivers', config).catch(() => ({ data: [] }))
+                    axios.get(`${API_BASE_URL}/api/transport/summary`, config).catch(() => ({ data: null })),
+                    axios.get(`${API_BASE_URL}/api/transport/schedules`, config).catch(() => ({ data: [] })),
+                    axios.get(`${API_BASE_URL}/api/transport/vehicles`, config).catch(() => ({ data: [] })),
+                    axios.get(`${API_BASE_URL}/api/transport/drivers`, config).catch(() => ({ data: [] }))
                 ]);
 
                 const summary = sumRes.data;
@@ -174,12 +175,12 @@ const StaffDashboard = () => {
             setLoadingStats(true);
             try {
                 const [scopeRes, studentsRes, availRes, compRes, visRes, leaveRes] = await Promise.all([
-                    axios.get('http://localhost:5001/api/hostel/scope', config).catch(() => ({ data: {} })),
-                    axios.get('http://localhost:5001/api/hostel/students', config).catch(() => ({ data: { students: [], total: 0 } })),
-                    axios.get('http://localhost:5001/api/hostel/availability', config).catch(() => ({ data: { totalBeds: 0, occupied: 0, available: 0, floors: [] } })),
-                    axios.get('http://localhost:5001/api/hostel/complaints', config).catch(() => ({ data: [] })),
-                    axios.get('http://localhost:5001/api/hostel/visitors', config).catch(() => ({ data: [] })),
-                    axios.get('http://localhost:5001/api/hostel/leaves', config).catch(() => ({ data: [] }))
+                    axios.get(`${API_BASE_URL}/api/hostel/scope`, config).catch(() => ({ data: {} })),
+                    axios.get(`${API_BASE_URL}/api/hostel/students`, config).catch(() => ({ data: { students: [], total: 0 } })),
+                    axios.get(`${API_BASE_URL}/api/hostel/availability`, config).catch(() => ({ data: { totalBeds: 0, occupied: 0, available: 0, floors: [] } })),
+                    axios.get(`${API_BASE_URL}/api/hostel/complaints`, config).catch(() => ({ data: [] })),
+                    axios.get(`${API_BASE_URL}/api/hostel/visitors`, config).catch(() => ({ data: [] })),
+                    axios.get(`${API_BASE_URL}/api/hostel/leaves`, config).catch(() => ({ data: [] }))
                 ]);
 
                 setHostelStats({
@@ -203,7 +204,7 @@ const StaffDashboard = () => {
             if (!isITAdmin) return;
             setLoadingStats(true);
             try {
-                const res = await axios.get('http://localhost:5001/api/it-admin/stats', config);
+                const res = await axios.get(`${API_BASE_URL}/api/it-admin/stats`, config);
                 setItStats(res.data);
             } catch (error) {
                 console.error('Failed to fetch IT admin stats', error);

@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import API_BASE_URL from '../../config/api.js';
 import {
     FaUserCheck, FaCalendarAlt, FaClock, FaCheckCircle,
     FaTimesCircle, FaSave, FaCheckDouble, FaTimes, FaEdit,
@@ -8,7 +9,7 @@ import axios from 'axios';
 import { toast } from 'react-toastify';
 import useAuth from '../../hooks/useAuth';
 
-const API = 'http://localhost:5001/api/academic/attendance';
+const API = `${API_BASE_URL}/api/academic/attendance`;
 
 const SLOT_TIMINGS = {
     A: ['7:30–8:20', '8:20–9:10', '9:30–10:25', '10:25–11:20', '12:20–1:15', '1:15–2:10'],
@@ -442,7 +443,7 @@ const FacultyAttendance = () => {
             if (error.response?.status === 404) {
                 // 2. Fetch student list for new attendance
                 try {
-                    const studentRes = await axios.get(`http://localhost:5001/api/users/students/${slot.division}`, auth);
+                    const studentRes = await axios.get(`${API_BASE_URL}/api/users/students/${slot.division}`, auth);
                     const stuList = studentRes.data || [];
                     setStudents(stuList);
                     const initial = {};

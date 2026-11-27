@@ -1,4 +1,5 @@
 import { createContext, useEffect, useState, useContext } from 'react';
+import API_BASE_URL from '../config/api.js';
 import io from 'socket.io-client';
 import useAuth from '../hooks/useAuth';
 import { toast } from 'react-toastify';
@@ -15,7 +16,7 @@ export const SocketProvider = ({ children }) => {
 
     useEffect(() => {
         if (user) {
-            const newSocket = io('http://localhost:5001');
+            const newSocket = io(`${API_BASE_URL}`);
             setSocket(newSocket);
 
             newSocket.on('connect', () => {

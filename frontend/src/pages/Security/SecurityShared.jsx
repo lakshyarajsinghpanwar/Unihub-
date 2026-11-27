@@ -1,7 +1,8 @@
 import { useMemo } from 'react';
+import API_BASE_URL from '../../config/api.js';
 import { FaSpinner, FaExclamationCircle } from 'react-icons/fa';
 
-export const SECURITY_API = 'http://localhost:5001/api/security';
+export const SECURITY_API = `${API_BASE_URL}/api/security`;
 
 export const INCIDENT_TYPES = [
     'Unauthorized Access',

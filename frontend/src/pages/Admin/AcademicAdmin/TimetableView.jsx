@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo } from 'react';
+import API_BASE_URL from '../../../config/api.js';
 import axios from 'axios';
 import { toast } from 'react-toastify';
 import { 
@@ -74,7 +75,7 @@ const TimetableView = () => {
     const fetchDepartments = async () => {
         try {
             const token = localStorage.getItem('token');
-            const res = await axios.get('http://localhost:5001/api/academic-master/departments', {
+            const res = await axios.get(`${API_BASE_URL}/api/academic-master/departments`, {
                 headers: { Authorization: `Bearer ${token}` }
             });
             setDepartmentsList(res.data);
@@ -91,7 +92,7 @@ const TimetableView = () => {
             if (selectedDept) params.department = selectedDept;
             if (selectedSemester) params.semester = selectedSemester;
 
-            const res = await axios.get('http://localhost:5001/api/timetable/admin-view', {
+            const res = await axios.get(`${API_BASE_URL}/api/timetable/admin-view`, {
                 params,
                 headers: { Authorization: `Bearer ${token}` }
             });
@@ -132,7 +133,7 @@ const TimetableView = () => {
         setValidating(true);
         try {
             const token = localStorage.getItem('token');
-            const res = await axios.post(`http://localhost:5001/api/timetable/${activeTimetable._id}/validate`, {}, {
+            const res = await axios.post(`${API_BASE_URL}/api/timetable/${activeTimetable._id}/validate`, {}, {
                 headers: { Authorization: `Bearer ${token}` }
             });
             const conflicts = res.data.conflicts || [];
@@ -157,7 +158,7 @@ const TimetableView = () => {
         setPublishConflicts([]);
         try {
             const token = localStorage.getItem('token');
-            const res = await axios.post(`http://localhost:5001/api/timetable/${activeTimetable._id}/validate`, {}, {
+            const res = await axios.post(`${API_BASE_URL}/api/timetable/${activeTimetable._id}/validate`, {}, {
                 headers: { Authorization: `Bearer ${token}` }
             });
             setPublishConflicts(res.data.conflicts || []);
@@ -175,7 +176,7 @@ const TimetableView = () => {
         setPublishing(true);
         try {
             const token = localStorage.getItem('token');
-            const res = await axios.patch(`http://localhost:5001/api/timetable/${activeTimetable._id}/publish`, {}, {
+            const res = await axios.patch(`${API_BASE_URL}/api/timetable/${activeTimetable._id}/publish`, {}, {
                 headers: { Authorization: `Bearer ${token}` }
             });
             toast.success(res.data.message || 'Timetable validated and published successfully!');

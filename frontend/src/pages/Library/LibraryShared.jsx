@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
+import API_BASE_URL from '../../config/api.js';
 
-export const LIBRARY_API = 'http://localhost:5001/api/library';
+export const LIBRARY_API = `${API_BASE_URL}/api/library`;
 
 export const COPY_STATUSES = ['Available', 'Issued', 'Reserved', 'Damaged', 'Lost', 'Retired'];
 export const BOOK_STATUSES = ['Active', 'Inactive', 'Retired'];

@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import API_BASE_URL from '../../config/api.js';
 import axios from 'axios';
 import { toast } from 'react-toastify';
 import {
@@ -11,7 +12,7 @@ import {
     PieChart, Pie, Cell, Label
 } from 'recharts';
 
-const API = 'http://localhost:5001/api/academic';
+const API = `${API_BASE_URL}/api/academic`;
 
 const getStatusColor = (status) => {
     switch (status) {

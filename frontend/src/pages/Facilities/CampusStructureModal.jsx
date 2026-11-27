@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
+import API_BASE_URL from '../../config/api.js';
 import axios from 'axios';
 import { toast } from 'react-toastify';
 import {
@@ -7,7 +8,7 @@ import {
     FaChevronRight, FaExclamationTriangle, FaEdit
 } from 'react-icons/fa';
 
-const API = import.meta.env.VITE_API_URL || 'http://localhost:5001/api';
+const API = import.meta.env.VITE_API_URL || `${API_BASE_URL}/api`;
 
 const ROOM_TYPES = [
     'Classroom',

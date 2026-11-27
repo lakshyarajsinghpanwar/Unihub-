@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import API_BASE_URL from '../../../config/api.js';
 import axios from 'axios';
 import { toast } from 'react-toastify';
 import { 
@@ -36,9 +37,9 @@ const StudentRecords = () => {
         try {
             const token = localStorage.getItem('token');
             const [progRes, courseRes, deptRes] = await Promise.all([
-                axios.get('http://localhost:5001/api/academic-master/programs', { headers: { Authorization: `Bearer ${token}` } }),
-                axios.get('http://localhost:5001/api/academic-master/courses', { headers: { Authorization: `Bearer ${token}` } }),
-                axios.get('http://localhost:5001/api/academic-master/departments', { headers: { Authorization: `Bearer ${token}` } })
+                axios.get(`${API_BASE_URL}/api/academic-master/programs`, { headers: { Authorization: `Bearer ${token}` } }),
+                axios.get(`${API_BASE_URL}/api/academic-master/courses`, { headers: { Authorization: `Bearer ${token}` } }),
+                axios.get(`${API_BASE_URL}/api/academic-master/departments`, { headers: { Authorization: `Bearer ${token}` } })
             ]);
             setProgramsList(progRes.data);
             setCoursesList(courseRes.data);
@@ -60,7 +61,7 @@ const StudentRecords = () => {
             if (selectedSemester) params.semester = selectedSemester;
             if (selectedYear) params.year = selectedYear;
 
-            const res = await axios.get('http://localhost:5001/api/users/student-records', {
+            const res = await axios.get(`${API_BASE_URL}/api/users/student-records`, {
                 params,
                 headers: { Authorization: `Bearer ${token}` }
             });

@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import API_BASE_URL from '../../config/api.js';
 import axios from 'axios';
 import { toast } from 'react-toastify';
 import {
@@ -83,7 +84,7 @@ const HostelComplaints = () => {
         setSaving(true);
 
         try {
-            await axios.put(`http://localhost:5001/api/complaints/${activeComplaint._id}`, {
+            await axios.put(`${API_BASE_URL}/api/complaints/${activeComplaint._id}`, {
                 status: newStatus,
                 adminResponse: responseText.trim()
             }, config);

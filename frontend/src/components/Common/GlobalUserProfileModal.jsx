@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import API_BASE_URL from '../../config/api.js';
 import { createPortal } from 'react-dom';
 import axios from 'axios';
 import { toast } from 'react-toastify';
@@ -13,7 +14,7 @@ import {
     FaSearch, FaTools, FaCheck, FaEdit, FaSignOutAlt
 } from 'react-icons/fa';
 
-const API = import.meta.env.VITE_API_URL || 'http://localhost:5001/api';
+const API = import.meta.env.VITE_API_URL || `${API_BASE_URL}/api`;
 
 const ROLE_LABELS = {
     admin: 'Administrator',

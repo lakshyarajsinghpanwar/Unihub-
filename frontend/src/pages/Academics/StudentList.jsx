@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
+import API_BASE_URL from '../../config/api.js';
 import axios from 'axios';
 import {
     FaUsers, FaSearch, FaFileCsv, FaEye, FaTimes,
@@ -396,7 +397,7 @@ const StudentList = () => {
         setLoading(true);
         setError(false);
         try {
-            const res = await axios.get('http://localhost:5001/api/academic/faculty/students', {
+            const res = await axios.get(`${API_BASE_URL}/api/academic/faculty/students`, {
                 headers: { Authorization: `Bearer ${localStorage.getItem('token')}` }
             });
             setStudents(res.data.students || []);

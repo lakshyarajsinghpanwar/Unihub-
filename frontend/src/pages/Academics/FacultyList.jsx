@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import API_BASE_URL from '../../config/api.js';
 import axios from 'axios';
 import { toast } from 'react-toastify';
 import {
@@ -6,7 +7,7 @@ import {
     FaUniversity, FaCalendarCheck, FaBookOpen, FaUsers, FaEnvelope, FaPhone
 } from 'react-icons/fa';
 
-const API = 'http://localhost:5001/api/academic';
+const API = `${API_BASE_URL}/api/academic`;
 
 const positionColorConfig = {
     'Professor': { bg: 'bg-purple-50', text: 'text-purple-700', border: 'border-purple-200' },

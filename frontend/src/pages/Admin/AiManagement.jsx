@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import API_BASE_URL from '../../config/api.js';
 import axios from 'axios';
 import { 
     FaRobot, FaShieldAlt, FaSync, FaCheckCircle, 
@@ -8,7 +9,7 @@ import {
 import { toast } from 'react-toastify';
 import AdminPageHeader from '../../components/Admin/AdminPageHeader';
 
-const API = 'http://localhost:5001/api/ai/admin';
+const API = `${API_BASE_URL}/api/ai/admin`;
 
 const AiManagement = () => {
     const token = localStorage.getItem('token');
@@ -75,7 +76,7 @@ const AiManagement = () => {
         setShowReindexModal(false);
         setReindexing(true);
         try {
-            const res = await axios.post('http://localhost:5001/api/ai/rag/reindex', {}, authConfig);
+            const res = await axios.post(`${API_BASE_URL}/api/ai/rag/reindex`, {}, authConfig);
             toast.success(res.data.message || 'RAG documents reindexed successfully!');
             fetchDashboardData();
         } catch {

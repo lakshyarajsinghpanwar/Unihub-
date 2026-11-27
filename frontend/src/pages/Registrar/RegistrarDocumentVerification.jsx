@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import API_BASE_URL from '../../config/api.js';
 import axios from 'axios';
 import { toast, ToastContainer } from 'react-toastify';
 import 'react-toastify/dist/ReactToastify.css';
@@ -34,7 +35,7 @@ const RegistrarDocumentVerification = () => {
             if (typeFilter) params.documentType = typeFilter;
             if (searchQuery) params.search = searchQuery;
 
-            const res = await axios.get('http://localhost:5001/api/documents/registrar/queue', {
+            const res = await axios.get(`${API_BASE_URL}/api/documents/registrar/queue`, {
                 headers: { Authorization: `Bearer ${token}` },
                 params
             });
@@ -66,7 +67,7 @@ const RegistrarDocumentVerification = () => {
 
         try {
             setActionLoading(true);
-            await axios.patch(`http://localhost:5001/api/documents/${selectedDoc._id}/decision`, {
+            await axios.patch(`${API_BASE_URL}/api/documents/${selectedDoc._id}/decision`, {
                 status: decision,
                 remarks: decision === 'APPROVED' ? approvalRemarks : undefined,
                 rejectionReason: decision === 'REJECTED' ? rejectionReason : undefined,
@@ -97,7 +98,7 @@ const RegistrarDocumentVerification = () => {
         if (!selectedDoc) return;
         try {
             setAiAnalyzing(true);
-            const res = await axios.post(`http://localhost:5001/api/documents/${selectedDoc._id}/ai-analyze`, {}, {
+            const res = await axios.post(`${API_BASE_URL}/api/documents/${selectedDoc._id}/ai-analyze`, {}, {
                 headers: { Authorization: `Bearer ${token}` }
             });
             setSelectedDoc(prev => ({ ...prev, aiMetadata: res.data }));
@@ -400,7 +401,7 @@ const RegistrarDocumentVerification = () => {
                                         {selectedDoc.fileUrl ? (
                                             <div className="space-y-2">
                                                 <a
-                                                    href={`http://localhost:5001${selectedDoc.fileUrl}`}
+                                                    href={`${API_BASE_URL}${selectedDoc.fileUrl}`}
                                                     target="_blank"
                                                     rel="noreferrer"
                                                     className="inline-flex items-center gap-1.5 text-xs text-blue-600 font-semibold hover:underline"

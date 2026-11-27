@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import API_BASE_URL from '../../config/api.js';
 import { FaCheckCircle, FaTimesCircle, FaSpinner, FaShieldAlt } from 'react-icons/fa';
 import axios from 'axios';
 import { toast } from 'react-toastify';
@@ -14,7 +15,7 @@ const ActionConfirmationCard = ({ action, onExecuted, onCancelled }) => {
     const handleConfirm = async () => {
         setLoading(true);
         try {
-            const res = await axios.post('http://localhost:5001/api/ai/execute-action', {
+            const res = await axios.post(`${API_BASE_URL}/api/ai/execute-action`, {
                 actionType: action.actionType,
                 params: action.summary
             }, authConfig);

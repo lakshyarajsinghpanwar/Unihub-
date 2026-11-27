@@ -1,4 +1,5 @@
 import { useEffect, useState, useCallback } from 'react';
+import API_BASE_URL from '../../config/api.js';
 import { toast } from 'react-toastify';
 import axios from 'axios';
 import {
@@ -11,7 +12,7 @@ import {
     useAuthConfig, StatCard, inputCls, labelCls, btnPrimary, btnGhost, modalBackdrop, modalPanel, EmptyState
 } from './PlacementShared';
 
-const TRANSPORT_API = 'http://localhost:5001/api/transport';
+const TRANSPORT_API = `${API_BASE_URL}/api/transport`;
 
 const CompanyTransport = () => {
     const { user } = useAuth();

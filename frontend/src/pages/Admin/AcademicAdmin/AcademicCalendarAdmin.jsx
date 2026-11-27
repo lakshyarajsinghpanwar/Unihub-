@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import API_BASE_URL from '../../../config/api.js';
 import axios from 'axios';
 import { toast } from 'react-toastify';
 import { 
@@ -39,7 +40,7 @@ const AcademicCalendarAdmin = () => {
         setLoading(true);
         try {
             const token = localStorage.getItem('token');
-            const res = await axios.get('http://localhost:5001/api/calendar/events/admin', {
+            const res = await axios.get(`${API_BASE_URL}/api/calendar/events/admin`, {
                 headers: { Authorization: `Bearer ${token}` }
             });
             // API returns { success: true, data: [...] }
@@ -92,10 +93,10 @@ const AcademicCalendarAdmin = () => {
             const config = { headers: { Authorization: `Bearer ${token}` } };
             
             if (editingEvent) {
-                await axios.put(`http://localhost:5001/api/calendar/events/${editingEvent._id}`, formData, config);
+                await axios.put(`${API_BASE_URL}/api/calendar/events/${editingEvent._id}`, formData, config);
                 toast.success('Calendar event updated successfully!');
             } else {
-                await axios.post('http://localhost:5001/api/calendar/events', formData, config);
+                await axios.post(`${API_BASE_URL}/api/calendar/events`, formData, config);
                 toast.success('Calendar event created successfully!');
             }
             setShowModal(false);
@@ -112,7 +113,7 @@ const AcademicCalendarAdmin = () => {
         if (!window.confirm('Are you sure you want to delete this event? This will remove it from all university portals.')) return;
         try {
             const token = localStorage.getItem('token');
-            await axios.delete(`http://localhost:5001/api/calendar/events/${id}`, {
+            await axios.delete(`${API_BASE_URL}/api/calendar/events/${id}`, {
                 headers: { Authorization: `Bearer ${token}` }
             });
             toast.success('Event deleted successfully');

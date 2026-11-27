@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
+import API_BASE_URL from '../../config/api.js';
 import {
     FaRandom, FaCheckCircle, FaPaperPlane, FaUpload, FaCalendarAlt,
     FaClock, FaSync, FaFlask, FaCaretDown, FaCaretRight, FaExclamationTriangle,
@@ -10,7 +11,7 @@ import axios from 'axios';
 import { toast } from 'react-toastify';
 import useAuth from '../../hooks/useAuth';
 
-const API = 'http://localhost:5001/api/timetable';
+const API = `${API_BASE_URL}/api/timetable`;
 const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
 const SLOT_PATTERNS = {

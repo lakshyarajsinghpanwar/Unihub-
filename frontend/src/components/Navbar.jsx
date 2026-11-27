@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
+import API_BASE_URL from '../config/api.js';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { 
     FaUserCircle, FaShieldAlt, FaSignOutAlt, FaUser, FaBell
@@ -55,11 +56,11 @@ const Navbar = () => {
             const token = localStorage.getItem('token');
             const authHeader = { headers: { Authorization: `Bearer ${token}` } };
 
-            const profileReq = axios.get('http://localhost:5001/api/users/profile', authHeader)
-                .catch(() => axios.get('http://localhost:5001/api/auth/me', authHeader));
+            const profileReq = axios.get(`${API_BASE_URL}/api/users/profile`, authHeader)
+                .catch(() => axios.get(`${API_BASE_URL}/api/auth/me`, authHeader));
 
             const financeReq = (user?.role === 'student')
-                ? axios.get('http://localhost:5001/api/finance/me', authHeader).catch(() => ({ data: [] }))
+                ? axios.get(`${API_BASE_URL}/api/finance/me`, authHeader).catch(() => ({ data: [] }))
                 : Promise.resolve({ data: [] });
 
             const [profileRes, financeRes] = await Promise.all([profileReq, financeReq]);

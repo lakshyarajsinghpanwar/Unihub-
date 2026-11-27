@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
+import API_BASE_URL from '../../config/api.js';
 import { createPortal } from 'react-dom';
 import { MapContainer, TileLayer, Marker, Popup, Polyline, useMap, useMapEvents } from 'react-leaflet';
 import 'leaflet/dist/leaflet.css';
@@ -362,7 +363,7 @@ const CampusMap = () => {
     const [formCategories, setFormCategories] = useState([]);
 
     useEffect(() => {
-        const catUrl = `http://localhost:5001/api/locations/categories`;
+        const catUrl = `${API_BASE_URL}/api/locations/categories`;
         axios.get(catUrl, authConfig)
             .then(res => {
                 const cats = Array.isArray(res.data) ? res.data : [];
@@ -407,7 +408,7 @@ const CampusMap = () => {
     const fetchLocations = async () => {
         setLoading(true);
         try {
-            const url = `http://localhost:5001/api/locations${selectedCategory !== 'All' ? `?category=${encodeURIComponent(selectedCategory)}` : ''}`;
+            const url = `${API_BASE_URL}/api/locations${selectedCategory !== `All' ? `?category=${encodeURIComponent(selectedCategory)}` : ''}`;
             const res = await axios.get(url, authConfig);
             setLocations(res.data);
         } catch (error) {
@@ -506,7 +507,7 @@ const CampusMap = () => {
             console.log(`[CampusNav][4] Navigation destination: id = ${payload.destination.id || 'N/A'}, name = ${dest.name}, latitude = ${dLat}, longitude = ${dLng}`);
             console.log('[CampusNav][5] Route request payload:', JSON.stringify(payload, null, 2));
 
-            const res = await axios.post('http://localhost:5001/api/locations/route', payload, authConfig);
+            const res = await axios.post(`${API_BASE_URL}/api/locations/route`, payload, authConfig);
 
             // Stale response guard (Requirement 13: Prevent Race Conditions)
             if (latestRouteReqIdRef.current !== currentReqId) {
@@ -715,7 +716,7 @@ const CampusMap = () => {
     const handleFindNextClass = async () => {
         setLoadingNextClass(true);
         try {
-            const res = await axios.get('http://localhost:5001/api/locations/next-class', authConfig);
+            const res = await axios.get(`${API_BASE_URL}/api/locations/next-class`, authConfig);
             const data = res.data;
 
             if (data.status === 'MAPPED' || (data.isVerifiedOnMap && data.location)) {
@@ -779,7 +780,7 @@ const CampusMap = () => {
     const fetchMySuggestions = async () => {
         setLoadingMySuggestions(true);
         try {
-            const res = await axios.get('http://localhost:5001/api/locations/my-suggestions', authConfig);
+            const res = await axios.get(`${API_BASE_URL}/api/locations/my-suggestions`, authConfig);
             setMySuggestions(res.data.suggestions || []);
         } catch (error) {
             console.error('Failed to load suggestions history:', error);
@@ -822,7 +823,7 @@ const CampusMap = () => {
 
         setSubmittingSuggest(true);
         try {
-            const res = await axios.post('http://localhost:5001/api/locations/suggest', {
+            const res = await axios.post(`${API_BASE_URL}/api/locations/suggest`, {
                 name: suggestForm.name,
                 category: suggestForm.category,
                 latitude: pickedCoords.lat,
@@ -855,7 +856,7 @@ const CampusMap = () => {
 
         setSubmittingReport(true);
         try {
-            const res = await axios.post('http://localhost:5001/api/locations/report-incorrect', {
+            const res = await axios.post(`${API_BASE_URL}/api/locations/report-incorrect`, {
                 locationId: selectedLocation._id,
                 reportType: reportForm.reportType,
                 details: reportForm.details
@@ -875,7 +876,7 @@ const CampusMap = () => {
     const fetchAdminQueue = async () => {
         setLoadingQueue(true);
         try {
-            const res = await axios.get('http://localhost:5001/api/locations/admin/queue', authConfig);
+            const res = await axios.get(`${API_BASE_URL}/api/locations/admin/queue`, authConfig);
             setPendingQueue(res.data.pendingLocations || []);
         } catch (error) {
             toast.error('Failed to load pending review queue');
@@ -886,7 +887,7 @@ const CampusMap = () => {
 
     const handleVerifyAction = async (id, action) => {
         try {
-            await axios.put(`http://localhost:5001/api/locations/${id}/verify`, { action }, authConfig);
+            await axios.put(`${API_BASE_URL}/api/locations/${id}/verify`, { action }, authConfig);
             toast.success(`Location contribution ${action === 'APPROVE' ? 'Approved & Published' : 'Rejected'}`);
             fetchAdminQueue();
             fetchLocations();
@@ -908,7 +909,7 @@ const CampusMap = () => {
         }
         setSubmittingAdminAdd(true);
         try {
-            const res = await axios.post('http://localhost:5001/api/locations/admin/add', {
+            const res = await axios.post(`${API_BASE_URL}/api/locations/admin/add`, {
                 name: adminAddForm.name,
                 code: adminAddForm.code,
                 category: adminAddForm.category,
@@ -942,7 +943,7 @@ const CampusMap = () => {
             if (manageFilter && manageFilter !== 'All') params.set('status', manageFilter);
             if (manageArchiveFilter) params.set('archived', 'true');
             if (manageSearch.trim()) params.set('search', manageSearch.trim());
-            const res = await axios.get(`http://localhost:5001/api/locations/admin/all?${params.toString()}`, authConfig);
+            const res = await axios.get(`${API_BASE_URL}/api/locations/admin/all?${params.toString()}`, authConfig);
             setManageLocations(res.data.locations || []);
         } catch (error) {
             toast.error('Failed to load location management data');
@@ -953,7 +954,7 @@ const CampusMap = () => {
 
     const fetchManageStats = async () => {
         try {
-            const res = await axios.get('http://localhost:5001/api/locations/admin/stats', authConfig);
+            const res = await axios.get(`${API_BASE_URL}/api/locations/admin/stats`, authConfig);
             setManageStats(res.data);
         } catch (error) { /* non-fatal */ }
     };
@@ -973,7 +974,7 @@ const CampusMap = () => {
 
     const handleSetStatus = async (loc, status, archive) => {
         try {
-            await axios.put(`http://localhost:5001/api/locations/${loc._id}/status`, { status, archive }, authConfig);
+            await axios.put(`${API_BASE_URL}/api/locations/${loc._id}/status`, { status, archive }, authConfig);
             toast.success('Location updated.');
             fetchManageAll();
             fetchManageStats();
@@ -1031,7 +1032,7 @@ const CampusMap = () => {
                 latitude: Number(editForm.latitude),
                 longitude: Number(editForm.longitude)
             };
-            const res = await axios.put(`http://localhost:5001/api/locations/${editingLocation._id}`, payload, authConfig);
+            const res = await axios.put(`${API_BASE_URL}/api/locations/${editingLocation._id}`, payload, authConfig);
             toast.success(res.data.message || 'Campus location updated successfully.');
             setEditingLocation(null);
             setEditForm(null);
@@ -1061,7 +1062,7 @@ const CampusMap = () => {
         const targetName = locationToDelete.name;
         setDeletingLocation(true);
         try {
-            const res = await axios.delete(`http://localhost:5001/api/locations/${targetId}`, authConfig);
+            const res = await axios.delete(`${API_BASE_URL}/api/locations/${targetId}`, authConfig);
             
             // 1. Immediately remove from local location state
             setLocations(prev => prev.filter(l => String(l._id) !== targetId && l.name !== targetName));
@@ -1113,7 +1114,7 @@ const CampusMap = () => {
             return;
         }
         try {
-            const res = await axios.put(`http://localhost:5001/api/locations/${repositioning._id}/reposition`, {
+            const res = await axios.put(`${API_BASE_URL}/api/locations/${repositioning._id}/reposition`, {
                 latitude: repoNewCoords.lat,
                 longitude: repoNewCoords.lng
             }, authConfig);
@@ -1133,7 +1134,7 @@ const CampusMap = () => {
         setHistoryLoading(true);
         setHistoryData([]);
         try {
-            const res = await axios.get(`http://localhost:5001/api/locations/${loc._id}/history`, authConfig);
+            const res = await axios.get(`${API_BASE_URL}/api/locations/${loc._id}/history`, authConfig);
             setHistoryData(res.data.history || []);
         } catch (error) {
             toast.error('Failed to load history');
@@ -1147,7 +1148,7 @@ const CampusMap = () => {
         setReviewHistoryLoading(true);
         setReviewHistoryError(false);
         try {
-            const res = await axios.get('http://localhost:5001/api/locations/admin/review-history', authConfig);
+            const res = await axios.get(`${API_BASE_URL}/api/locations/admin/review-history`, authConfig);
             setReviewHistoryList(res.data.ledger || []);
         } catch (error) {
             setReviewHistoryError(true);
@@ -1165,7 +1166,7 @@ const CampusMap = () => {
     // ── Add & Verify review-queue extended actions ──
     const handleRequestInfo = async (loc) => {
         try {
-            await axios.put(`http://localhost:5001/api/locations/${loc._id}/status`, { status: 'Under Review', reviewNotes: 'More information requested by campus administrator.' }, authConfig);
+            await axios.put(`${API_BASE_URL}/api/locations/${loc._id}/status`, { status: 'Under Review', reviewNotes: 'More information requested by campus administrator.' }, authConfig);
             toast.success('Marked as needing more information.');
             fetchAdminQueue();
         } catch (error) {
@@ -1175,7 +1176,7 @@ const CampusMap = () => {
 
     const handleMarkDuplicate = async (loc) => {
         try {
-            await axios.put(`http://localhost:5001/api/locations/${loc._id}/status`, { status: 'Rejected', reviewNotes: 'Marked as duplicate submission.' }, authConfig);
+            await axios.put(`${API_BASE_URL}/api/locations/${loc._id}/status`, { status: 'Rejected', reviewNotes: 'Marked as duplicate submission.' }, authConfig);
             toast.success('Marked as duplicate.');
             fetchAdminQueue();
         } catch (error) {
@@ -1185,7 +1186,7 @@ const CampusMap = () => {
 
     const handleMarkOutdatedReview = async (loc) => {
         try {
-            await axios.put(`http://localhost:5001/api/locations/${loc._id}/status`, { status: 'Outdated' }, authConfig);
+            await axios.put(`${API_BASE_URL}/api/locations/${loc._id}/status`, { status: 'Outdated' }, authConfig);
             toast.success('Marked as outdated.');
             fetchAdminQueue();
         } catch (error) {

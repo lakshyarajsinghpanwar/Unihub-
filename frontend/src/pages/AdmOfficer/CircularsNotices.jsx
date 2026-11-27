@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
+import API_BASE_URL from '../../config/api.js';
 import axios from 'axios';
 import { toast } from 'react-toastify';
 import {
@@ -11,7 +12,7 @@ import AdminPageHeader from '../../components/Admin/AdminPageHeader';
 import AdminMetricCard from '../../components/Admin/AdminMetricCard';
 import AdminModal from '../../components/Admin/AdminModal';
 
-const API = 'http://localhost:5001';
+const API = `${API_BASE_URL}`;
 
 const CATEGORY_STYLES = {
     Circular: 'bg-indigo-50 text-indigo-700 border-indigo-200/80',

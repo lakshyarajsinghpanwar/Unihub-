@@ -1,11 +1,12 @@
 import React from 'react';
+import API_BASE_URL from '../../config/api.js';
 
-export const EXAMS_API = 'http://localhost:5001/api/exams';
-export const HALLS_API = 'http://localhost:5001/api/exam-halls';
-export const RESULTS_API = 'http://localhost:5001/api/results';
-export const FACILITIES_API = 'http://localhost:5001/api/facilities';
-export const CAL_API = 'http://localhost:5001/api/calendar';
-export const NOTIFY_API = 'http://localhost:5001/api/notifications';
+export const EXAMS_API = `${API_BASE_URL}/api/exams`;
+export const HALLS_API = `${API_BASE_URL}/api/exam-halls`;
+export const RESULTS_API = `${API_BASE_URL}/api/results`;
+export const FACILITIES_API = `${API_BASE_URL}/api/facilities`;
+export const CAL_API = `${API_BASE_URL}/api/calendar`;
+export const NOTIFY_API = `${API_BASE_URL}/api/notifications`;
 
 export const statusConfig = {
     'draft': { bg: 'bg-slate-100 text-slate-700 border-slate-200', label: 'Draft' },

@@ -1,7 +1,8 @@
 import { useMemo } from 'react';
+import API_BASE_URL from '../../config/api.js';
 import { FaSpinner, FaExclamationCircle } from 'react-icons/fa';
 
-export const TRANSPORT_API = 'http://localhost:5001/api/transport';
+export const TRANSPORT_API = `${API_BASE_URL}/api/transport`;
 
 export const VEHICLE_TYPES = ['Bus', 'Mini Bus', 'Van', 'Car', 'Utility Vehicle'];
 export const VEHICLE_STATUSES = ['Active', 'In Maintenance', 'Inactive', 'Retired'];

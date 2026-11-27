@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo } from 'react';
+import API_BASE_URL from '../../config/api.js';
 import axios from 'axios';
 import { 
     FaCalendarAlt, FaFilter, FaCheckCircle, FaTimesCircle, 
@@ -74,16 +75,16 @@ const StudentAttendance = () => {
 
             // Parallel fetch: Attendance, Subjects, and Published Timetable
             const promises = [
-                axios.get('http://localhost:5001/api/academic/student/attendance', { 
+                axios.get(`${API_BASE_URL}/api/academic/student/attendance`, { 
                     params: apiFilters,
                     ...authHeaders 
                 }),
-                axios.get('http://localhost:5001/api/timetable/student-view', authHeaders).catch(() => ({ data: null }))
+                axios.get(`${API_BASE_URL}/api/timetable/student-view`, authHeaders).catch(() => ({ data: null }))
             ];
 
             if (apiFilters.semester) {
                 promises.push(
-                    axios.get('http://localhost:5001/api/subjects', {
+                    axios.get(`${API_BASE_URL}/api/subjects`, {
                         params: {
                             program: user?.programs,
                             course: user?.course,

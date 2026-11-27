@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import API_BASE_URL from '../../config/api.js';
 import { Link, useNavigate } from 'react-router-dom';
 import axios from 'axios';
 import { toast } from 'react-toastify';
@@ -6,7 +7,7 @@ import {
     FaPlaneDeparture, FaCalendarAlt, FaAlignLeft, FaPaperclip, FaArrowRight, FaClock
 } from 'react-icons/fa';
 
-const API = 'http://localhost:5001';
+const API = `${API_BASE_URL}`;
 const LEAVE_TYPES = ['Casual', 'Medical', 'Earned', 'Emergency', 'Other'];
 
 const ApplyLeave = () => {

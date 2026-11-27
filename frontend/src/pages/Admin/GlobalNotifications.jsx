@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import API_BASE_URL from '../../config/api.js';
 import { useSearchParams } from 'react-router-dom';
 import axios from 'axios';
 import { toast } from 'react-toastify';
@@ -76,7 +77,7 @@ const GlobalNotifications = () => {
     const fetchDepartments = async () => {
         try {
             const token = localStorage.getItem('token');
-            const res = await axios.get('http://localhost:5001/api/academic-master/departments', {
+            const res = await axios.get(`${API_BASE_URL}/api/academic-master/departments`, {
                 headers: { Authorization: `Bearer ${token}` }
             });
             setDepartmentsList(res.data || []);
@@ -87,7 +88,7 @@ const GlobalNotifications = () => {
 
     const fetchNotifications = async () => {
         try {
-            const res = await axios.get('http://localhost:5001/api/notifications');
+            const res = await axios.get(`${API_BASE_URL}/api/notifications`);
             setNotifications(res.data);
         } catch (error) {
             toast.error('Failed to fetch notifications');
@@ -97,7 +98,7 @@ const GlobalNotifications = () => {
     const fetchProfileRequests = async () => {
         setFetchingRequests(true);
         try {
-            const res = await axios.get('http://localhost:5001/api/profile-requests');
+            const res = await axios.get(`${API_BASE_URL}/api/profile-requests`);
             setProfileRequests(res.data);
         } catch (error) {
             toast.error('Failed to fetch profile requests');
@@ -120,7 +121,7 @@ const GlobalNotifications = () => {
                 ...(formData.targetDivision ? { targetDivision: formData.targetDivision } : {})
             };
 
-            await axios.post('http://localhost:5001/api/notifications', payload);
+            await axios.post(`${API_BASE_URL}/api/notifications`, payload);
             toast.success(
                 formData.targetRole === 'all' 
                     ? 'Global announcement dispatched successfully!' 
@@ -145,7 +146,7 @@ const GlobalNotifications = () => {
     const handleDelete = async (id) => {
         if (window.confirm('Are you sure you want to delete this notification?')) {
             try {
-                await axios.delete(`http://localhost:5001/api/notifications/${id}`);
+                await axios.delete(`${API_BASE_URL}/api/notifications/${id}`);
                 setNotifications(notifications.filter(n => n._id !== id));
                 toast.success('Notification removed');
             } catch (error) {
@@ -157,7 +158,7 @@ const GlobalNotifications = () => {
     const handleDeleteAll = async () => {
         if (window.confirm('Are you sure you want to permanently delete all announcements? This action cannot be undone.')) {
             try {
-                const res = await axios.delete('http://localhost:5001/api/notifications');
+                const res = await axios.delete(`${API_BASE_URL}/api/notifications`);
                 setNotifications([]);
                 toast.success(res.data.message || 'All announcements deleted successfully');
             } catch (error) {
@@ -171,7 +172,7 @@ const GlobalNotifications = () => {
         const adminComment = editComments[id];
 
         try {
-            const res = await axios.put(`http://localhost:5001/api/profile-requests/${id}`, {
+            const res = await axios.put(`${API_BASE_URL}/api/profile-requests/${id}`, {
                 status,
                 adminComment
             });

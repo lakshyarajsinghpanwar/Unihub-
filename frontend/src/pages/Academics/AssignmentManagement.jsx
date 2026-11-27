@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import API_BASE_URL from '../../config/api.js';
 import axios from 'axios';
 import { toast } from 'react-toastify';
 import {
@@ -8,7 +9,7 @@ import {
     FaBookOpen, FaFile
 } from 'react-icons/fa';
 
-const API = 'http://localhost:5001/api/assignments';
+const API = `${API_BASE_URL}/api/assignments`;
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
 const fmtDate = (d) => d ? new Date(d).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '—';
@@ -270,7 +271,7 @@ const UploadAssignmentTab = ({
                                 <div className="flex items-center gap-1">
                                     {a.fileUrl && (
                                         <a
-                                            href={`http://localhost:5001${a.fileUrl}`}
+                                            href={`${API_BASE_URL}${a.fileUrl}`}
                                             target="_blank"
                                             rel="noopener noreferrer"
                                             className="h-7 w-7 flex items-center justify-center rounded-md border border-slate-200 text-slate-500 hover:bg-blue-50 hover:text-blue-600 hover:border-blue-300 transition-colors"

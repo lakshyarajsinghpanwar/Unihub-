@@ -1,7 +1,8 @@
 import React from 'react';
+import API_BASE_URL from '../../config/api.js';
 import { FaSync, FaExclamationTriangle, FaEye } from 'react-icons/fa';
 
-export const HOSTEL_API = 'http://localhost:5001/api/hostel';
+export const HOSTEL_API = `${API_BASE_URL}/api/hostel`;
 
 // Semantic status styling for hostel operations
 export const STATUS_STYLES = {

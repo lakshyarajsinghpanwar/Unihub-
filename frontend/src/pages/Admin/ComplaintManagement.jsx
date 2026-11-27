@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import API_BASE_URL from '../../config/api.js';
 import axios from 'axios';
 import { toast } from 'react-toastify';
 import { 
@@ -12,7 +13,7 @@ import AdminPageHeader from '../../components/Admin/AdminPageHeader';
 import AdminMetricCard from '../../components/Admin/AdminMetricCard';
 import AdminModal from '../../components/Admin/AdminModal';
 
-const API = "http://localhost:5001/api/complaints";
+const API = `${API_BASE_URL}/api/complaints`;
 
 const CATEGORIES = [
     'Infrastructure Issues', 'Hostel Issues', 'Transport Issues', 'Library Issues', 
@@ -68,7 +69,7 @@ const ComplaintManagement = () => {
 
     const fetchDepartments = async () => {
         try {
-            const res = await axios.get('http://localhost:5001/api/academic-master/departments', authConfig);
+            const res = await axios.get(`${API_BASE_URL}/api/academic-master/departments`, authConfig);
             setDepartmentsList(res.data || []);
         } catch {
             // fallback gracefully
@@ -467,7 +468,7 @@ const ComplaintManagement = () => {
                             {selectedComplaint.attachmentUrl && (
                                 <div className="pt-1">
                                     <a 
-                                        href={`http://localhost:5001${selectedComplaint.attachmentUrl}`}
+                                        href={`${API_BASE_URL}${selectedComplaint.attachmentUrl}`}
                                         target="_blank"
                                         rel="noopener noreferrer"
                                         className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-700 rounded-lg font-bold text-xs transition"

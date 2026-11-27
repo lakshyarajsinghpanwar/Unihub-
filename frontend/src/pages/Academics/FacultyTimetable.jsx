@@ -1,10 +1,11 @@
 import { useState, useEffect, useMemo, useCallback } from 'react';
+import API_BASE_URL from '../../config/api.js';
 import axios from 'axios';
 import useAuth from '../../hooks/useAuth';
 import UniversalTimetable from '../../components/Timetable/UniversalTimetable';
 import SessionInfoModal from '../../components/Timetable/SessionInfoModal';
 
-const API = 'http://localhost:5001/api/timetable';
+const API = `${API_BASE_URL}/api/timetable`;
 
 const SLOT_PATTERNS = {
     A: ['07:30–08:20', '08:20–09:10', '09:30–10:25', '10:25–11:20', '12:20–01:15', '01:15–02:10'],

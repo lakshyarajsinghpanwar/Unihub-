@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import API_BASE_URL from '../../config/api.js';
 import axios from 'axios';
 import { toast, ToastContainer } from 'react-toastify';
 import 'react-toastify/dist/ReactToastify.css';
@@ -30,7 +31,7 @@ const StaffDocumentVerification = () => {
             if (statusFilter) params.status = statusFilter;
             if (searchQuery) params.search = searchQuery;
 
-            const res = await axios.get('http://localhost:5001/api/documents/staff/queue', {
+            const res = await axios.get(`${API_BASE_URL}/api/documents/staff/queue`, {
                 headers: { Authorization: `Bearer ${token}` },
                 params
             });
@@ -62,7 +63,7 @@ const StaffDocumentVerification = () => {
 
         try {
             setActionLoading(true);
-            await axios.patch(`http://localhost:5001/api/documents/${selectedDoc._id}/decision`, {
+            await axios.patch(`${API_BASE_URL}/api/documents/${selectedDoc._id}/decision`, {
                 status: decision,
                 remarks: decision === 'APPROVED' ? approvalRemarks : undefined,
                 rejectionReason: decision === 'REJECTED' ? rejectionReason : undefined,
@@ -239,7 +240,7 @@ const StaffDocumentVerification = () => {
                                 <div className="p-4 bg-gray-50 rounded-2xl border border-gray-200 text-center">
                                     <p className="text-xs font-bold text-gray-700 mb-2">Attached Document: {selectedDoc.fileName}</p>
                                     <a
-                                        href={`http://localhost:5001${selectedDoc.fileUrl}`}
+                                        href={`${API_BASE_URL}${selectedDoc.fileUrl}`}
                                         target="_blank"
                                         rel="noopener noreferrer"
                                         className="inline-flex items-center gap-1.5 px-4 py-2 bg-primary text-white rounded-xl text-xs font-bold hover:bg-primary-dark"

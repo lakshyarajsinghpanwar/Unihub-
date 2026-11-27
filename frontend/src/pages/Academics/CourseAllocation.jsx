@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo } from 'react';
+import API_BASE_URL from '../../config/api.js';
 import axios from 'axios';
 import { toast } from 'react-toastify';
 import {
@@ -8,7 +9,7 @@ import {
     FaTimes, FaLayerGroup, FaBuilding, FaUserPlus
 } from 'react-icons/fa';
 
-const API_BASE = 'http://localhost:5001/api/academic';
+const API_BASE = `${API_BASE_URL}/api/academic`;
 
 const initialFormState = {
     academicYear: '2026-2027',

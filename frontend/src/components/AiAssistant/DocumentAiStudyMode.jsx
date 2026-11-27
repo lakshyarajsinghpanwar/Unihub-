@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
+import API_BASE_URL from '../../config/api.js';
 import { 
     FaMagic, FaTimes, FaBookOpen, FaLightbulb, FaCheckCircle, 
     FaListOl, FaGraduationCap, FaQuestionCircle, FaPaperPlane, 
@@ -219,7 +220,7 @@ const DocumentAiStudyMode = ({ isOpen, onClose, note }) => {
                 setLoadingStructure(true);
                 try {
                     const res = await axios.get(
-                        `http://localhost:5001/api/ai/document/${note._id}/topics`,
+                        `${API_BASE_URL}/api/ai/document/${note._id}/topics`,
                         authHeaders
                     );
                     if (res.data.success) {
@@ -255,7 +256,7 @@ const DocumentAiStudyMode = ({ isOpen, onClose, note }) => {
         setStudyContent(null);
         try {
             const res = await axios.post(
-                `http://localhost:5001/api/ai/document/${note._id}/summarize`,
+                `${API_BASE_URL}/api/ai/document/${note._id}/summarize`,
                 { mode, topicId },
                 authHeaders
             );
@@ -293,7 +294,7 @@ const DocumentAiStudyMode = ({ isOpen, onClose, note }) => {
 
         try {
             const res = await axios.get(
-                `http://localhost:5001/api/ai/document/${note._id}/quiz`,
+                `${API_BASE_URL}/api/ai/document/${note._id}/quiz`,
                 authHeaders
             );
             if (res.data.success && Array.isArray(res.data.questions)) {
@@ -353,7 +354,7 @@ const DocumentAiStudyMode = ({ isOpen, onClose, note }) => {
 
         try {
             const res = await axios.post(
-                `http://localhost:5001/api/ai/document/${note._id}/ask`,
+                `${API_BASE_URL}/api/ai/document/${note._id}/ask`,
                 {
                     question: query,
                     conversationHistory: chatHistory,

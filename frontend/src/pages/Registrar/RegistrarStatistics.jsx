@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
+import API_BASE_URL from '../../config/api.js';
 import axios from 'axios';
 import {
     FaChartLine, FaSyncAlt, FaUserGraduate, FaUserCheck, FaBuilding,
@@ -9,7 +10,7 @@ import {
     BarChart, Bar, PieChart, Pie, Cell, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid
 } from 'recharts';
 
-const API = 'http://localhost:5001';
+const API = `${API_BASE_URL}`;
 
 const PALETTE = ['#2563eb', '#3b82f6', '#6366f1', '#8b5cf6', '#06b6d4', '#10b981', '#f59e0b', '#64748b'];
 

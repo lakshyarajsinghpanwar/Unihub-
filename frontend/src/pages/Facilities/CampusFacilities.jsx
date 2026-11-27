@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import API_BASE_URL from '../../config/api.js';
 import axios from 'axios';
 import { toast } from 'react-toastify';
 import {
@@ -13,7 +14,7 @@ import AdminMetricCard from '../../components/Admin/AdminMetricCard';
 import AdminStatusBadge from '../../components/Admin/AdminStatusBadge';
 import AdminModal from '../../components/Admin/AdminModal';
 
-const API = import.meta.env.VITE_API_URL || 'http://localhost:5001/api';
+const API = import.meta.env.VITE_API_URL || `${API_BASE_URL}/api`;
 
 const ROOM_TYPES = ['Classroom', 'Laboratory', 'Seminar Hall', 'Auditorium', 'Office', 'Other'];
 const STATUS_OPTIONS = ['Active', 'Inactive', 'Maintenance'];

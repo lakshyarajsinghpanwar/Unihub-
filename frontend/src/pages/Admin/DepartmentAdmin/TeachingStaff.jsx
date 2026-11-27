@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import API_BASE_URL from '../../../config/api.js';
 import axios from 'axios';
 import { toast } from 'react-toastify';
 import { 
@@ -32,7 +33,7 @@ const TeachingStaff = () => {
         setLoading(true);
         try {
             const token = localStorage.getItem('token');
-            const res = await axios.get('http://localhost:5001/api/users/teaching-staff', {
+            const res = await axios.get(`${API_BASE_URL}/api/users/teaching-staff`, {
                 headers: { Authorization: `Bearer ${token}` }
             });
             setFacultyList(Array.isArray(res.data) ? res.data : []);
@@ -64,7 +65,7 @@ const TeachingStaff = () => {
         setSaving(true);
         try {
             const token = localStorage.getItem('token');
-            await axios.put(`http://localhost:5001/api/users/${selectedFaculty._id}`, editForm, {
+            await axios.put(`${API_BASE_URL}/api/users/${selectedFaculty._id}`, editForm, {
                 headers: { Authorization: `Bearer ${token}` }
             });
             toast.success('Faculty details updated successfully');

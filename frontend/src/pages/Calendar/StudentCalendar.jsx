@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import API_BASE_URL from '../../config/api.js';
 import axios from 'axios';
 import { FaSpinner } from 'react-icons/fa';
 import useAuth from '../../hooks/useAuth';
@@ -12,7 +13,7 @@ import CalendarInsights from '../../components/Calendar/CalendarInsights';
 import EventDetailsModal from '../../components/Calendar/EventDetailsModal';
 import { CATEGORY_STYLES } from '../../components/Calendar/calendarConstants';
 
-const API = 'http://localhost:5001/api/calendar';
+const API = `${API_BASE_URL}/api/calendar`;
 
 export default function StudentCalendar() {
     const { user } = useAuth();

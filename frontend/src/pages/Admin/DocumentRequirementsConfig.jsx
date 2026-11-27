@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import API_BASE_URL from '../../config/api.js';
 import axios from 'axios';
 import { toast, ToastContainer } from 'react-toastify';
 import 'react-toastify/dist/ReactToastify.css';
@@ -28,7 +29,7 @@ const DocumentRequirementsConfig = () => {
     const fetchRequirements = async () => {
         try {
             setLoading(true);
-            const res = await axios.get('http://localhost:5001/api/documents/admin/requirements', {
+            const res = await axios.get(`${API_BASE_URL}/api/documents/admin/requirements`, {
                 headers: { Authorization: `Bearer ${token}` }
             });
             setRequirements(res.data);
@@ -79,12 +80,12 @@ const DocumentRequirementsConfig = () => {
         e.preventDefault();
         try {
             if (editingReq) {
-                await axios.put(`http://localhost:5001/api/documents/admin/requirements/${editingReq._id}`, formState, {
+                await axios.put(`${API_BASE_URL}/api/documents/admin/requirements/${editingReq._id}`, formState, {
                     headers: { Authorization: `Bearer ${token}` }
                 });
                 toast.success('Document requirement updated successfully.');
             } else {
-                await axios.post('http://localhost:5001/api/documents/admin/requirements', formState, {
+                await axios.post(`${API_BASE_URL}/api/documents/admin/requirements`, formState, {
                     headers: { Authorization: `Bearer ${token}` }
                 });
                 toast.success('New document requirement created.');
@@ -100,7 +101,7 @@ const DocumentRequirementsConfig = () => {
     const handleDelete = async (id) => {
         if (!window.confirm('Are you sure you want to remove this document requirement rule?')) return;
         try {
-            await axios.delete(`http://localhost:5001/api/documents/admin/requirements/${id}`, {
+            await axios.delete(`${API_BASE_URL}/api/documents/admin/requirements/${id}`, {
                 headers: { Authorization: `Bearer ${token}` }
             });
             toast.success('Requirement removed.');

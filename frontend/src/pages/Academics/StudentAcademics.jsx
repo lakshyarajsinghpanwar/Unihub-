@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import API_BASE_URL from '../../config/api.js';
 import axios from 'axios';
 import { 
     FaFilePdf, FaFileWord, FaFileAlt, FaDownload, 
@@ -23,7 +24,7 @@ const StudentAcademics = () => {
 
     const fetchNotes = async () => {
         try {
-            const res = await axios.get('http://localhost:5001/api/academic/notes');
+            const res = await axios.get(`${API_BASE_URL}/api/academic/notes`);
             setNotes(res.data || []);
         } catch (error) {
             console.error(error);
@@ -155,7 +156,7 @@ const StudentAcademics = () => {
                                                     <span>{typeLabel}</span>
                                                 </span>
                                                 <a
-                                                    href={note.fileUrl?.startsWith('http') ? note.fileUrl : `http://localhost:5001${note.fileUrl}`}
+                                                    href={note.fileUrl?.startsWith('http') ? note.fileUrl : `${API_BASE_URL}${note.fileUrl}`}
                                                     target="_blank"
                                                     rel="noopener noreferrer"
                                                     download
@@ -199,7 +200,7 @@ const StudentAcademics = () => {
                                         </button>
 
                                         <a
-                                            href={note.fileUrl?.startsWith('http') ? note.fileUrl : `http://localhost:5001${note.fileUrl}`}
+                                            href={note.fileUrl?.startsWith('http') ? note.fileUrl : `${API_BASE_URL}${note.fileUrl}`}
                                             target="_blank"
                                             rel="noopener noreferrer"
                                             download

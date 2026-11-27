@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
+import API_BASE_URL from '../../config/api.js';
 import axios from 'axios';
 import { toast } from 'react-toastify';
 import {
@@ -10,7 +11,7 @@ import {
 import AdminPageHeader from '../../components/Admin/AdminPageHeader';
 import AdminModal from '../../components/Admin/AdminModal';
 
-const API = 'http://localhost:5001';
+const API = `${API_BASE_URL}`;
 
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const MEALS = ['Breakfast', 'Lunch', 'Snacks', 'Dinner'];

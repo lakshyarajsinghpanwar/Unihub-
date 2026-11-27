@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import API_BASE_URL from '../../config/api.js';
 import axios from 'axios';
 import { toast } from 'react-toastify';
 import {
@@ -7,7 +8,7 @@ import {
     FaLayerGroup, FaCheckCircle, FaBookOpen, FaUniversity, FaPercentage
 } from 'react-icons/fa';
 
-const API_BASE = 'http://localhost:5001/api/academic';
+const API_BASE = `${API_BASE_URL}/api/academic`;
 
 const AcademicReports = () => {
     const [reportData, setReportData] = useState(null);

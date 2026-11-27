@@ -1,4 +1,5 @@
 import { useEffect, useState, useCallback } from 'react';
+import API_BASE_URL from '../../config/api.js';
 import { toast } from 'react-toastify';
 import axios from 'axios';
 import {
@@ -374,7 +375,7 @@ const PlacementStudent = () => {
                                     </div>
                                     <div className="space-y-1">
                                         <a
-                                            href={`http://localhost:5001${data.myResume.fileUrl}`}
+                                            href={`${API_BASE_URL}${data.myResume.fileUrl}`}
                                             target="_blank"
                                             rel="noreferrer"
                                             className="font-bold text-slate-900 text-sm hover:text-indigo-600 transition-colors inline-flex items-center gap-1.5"

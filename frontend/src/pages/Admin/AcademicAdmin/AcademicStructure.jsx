@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import API_BASE_URL from '../../../config/api.js';
 import axios from 'axios';
 import { toast } from 'react-toastify';
 import { 
@@ -61,11 +62,11 @@ const AcademicStructure = () => {
         try {
             const token = localStorage.getItem('token');
             const [pRes, cRes, dRes, sRes, subRes] = await Promise.all([
-                axios.get('http://localhost:5001/api/academic-master/programs?all=true', { headers: { Authorization: `Bearer ${token}` } }),
-                axios.get('http://localhost:5001/api/academic-master/courses?all=true', { headers: { Authorization: `Bearer ${token}` } }),
-                axios.get('http://localhost:5001/api/academic-master/departments?all=true', { headers: { Authorization: `Bearer ${token}` } }),
-                axios.get('http://localhost:5001/api/academic-master/specializations?all=true', { headers: { Authorization: `Bearer ${token}` } }),
-                axios.get('http://localhost:5001/api/subjects', { headers: { Authorization: `Bearer ${token}` } })
+                axios.get(`${API_BASE_URL}/api/academic-master/programs?all=true`, { headers: { Authorization: `Bearer ${token}` } }),
+                axios.get(`${API_BASE_URL}/api/academic-master/courses?all=true`, { headers: { Authorization: `Bearer ${token}` } }),
+                axios.get(`${API_BASE_URL}/api/academic-master/departments?all=true`, { headers: { Authorization: `Bearer ${token}` } }),
+                axios.get(`${API_BASE_URL}/api/academic-master/specializations?all=true`, { headers: { Authorization: `Bearer ${token}` } }),
+                axios.get(`${API_BASE_URL}/api/subjects`, { headers: { Authorization: `Bearer ${token}` } })
             ]);
             setPrograms(pRes.data);
             setCourses(cRes.data);
@@ -148,7 +149,7 @@ const AcademicStructure = () => {
         setCurriculumLoading(true);
         try {
             const token = localStorage.getItem('token');
-            const res = await axios.get('http://localhost:5001/api/academic-master/curriculum/subjects', {
+            const res = await axios.get(`${API_BASE_URL}/api/academic-master/curriculum/subjects`, {
                 params: {
                     program: selectedProgram,
                     course: selectedCourse,
@@ -181,7 +182,7 @@ const AcademicStructure = () => {
         setSavingCurriculum(true);
         try {
             const token = localStorage.getItem('token');
-            await axios.post('http://localhost:5001/api/academic-master/curriculums', {
+            await axios.post(`${API_BASE_URL}/api/academic-master/curriculums`, {
                 program: selectedProgram,
                 course: selectedCourse,
                 department: selectedDepartment,
@@ -265,42 +266,42 @@ const AcademicStructure = () => {
             
             if (modalType === 'program') {
                 if (editingItem) {
-                    await axios.put(`http://localhost:5001/api/academic-master/programs/${editingItem._id}`, modalForm, config);
+                    await axios.put(`${API_BASE_URL}/api/academic-master/programs/${editingItem._id}`, modalForm, config);
                     toast.success('Program updated');
                 } else {
-                    await axios.post('http://localhost:5001/api/academic-master/programs', modalForm, config);
+                    await axios.post(`${API_BASE_URL}/api/academic-master/programs`, modalForm, config);
                     toast.success('Program created');
                 }
             } else if (modalType === 'course') {
                 if (editingItem) {
-                    await axios.put(`http://localhost:5001/api/academic-master/courses/${editingItem._id}`, modalForm, config);
+                    await axios.put(`${API_BASE_URL}/api/academic-master/courses/${editingItem._id}`, modalForm, config);
                     toast.success('Course updated');
                 } else {
-                    await axios.post('http://localhost:5001/api/academic-master/courses', modalForm, config);
+                    await axios.post(`${API_BASE_URL}/api/academic-master/courses`, modalForm, config);
                     toast.success('Course created');
                 }
             } else if (modalType === 'dept') {
                 if (editingItem) {
-                    await axios.put(`http://localhost:5001/api/academic-master/departments/${editingItem._id}`, modalForm, config);
+                    await axios.put(`${API_BASE_URL}/api/academic-master/departments/${editingItem._id}`, modalForm, config);
                     toast.success('Department updated');
                 } else {
-                    await axios.post('http://localhost:5001/api/academic-master/departments', modalForm, config);
+                    await axios.post(`${API_BASE_URL}/api/academic-master/departments`, modalForm, config);
                     toast.success('Department created');
                 }
             } else if (modalType === 'spec') {
                 if (editingItem) {
-                    await axios.put(`http://localhost:5001/api/academic-master/specializations/${editingItem._id}`, modalForm, config);
+                    await axios.put(`${API_BASE_URL}/api/academic-master/specializations/${editingItem._id}`, modalForm, config);
                     toast.success('Specialization updated');
                 } else {
-                    await axios.post('http://localhost:5001/api/academic-master/specializations', modalForm, config);
+                    await axios.post(`${API_BASE_URL}/api/academic-master/specializations`, modalForm, config);
                     toast.success('Specialization created');
                 }
             } else if (modalType === 'subject') {
                 if (editingItem && editingItem._id) {
-                    await axios.put(`http://localhost:5001/api/subjects/${editingItem._id}`, modalForm, config);
+                    await axios.put(`${API_BASE_URL}/api/subjects/${editingItem._id}`, modalForm, config);
                     toast.success('Subject updated');
                 } else {
-                    await axios.post('http://localhost:5001/api/subjects', modalForm, config);
+                    await axios.post(`${API_BASE_URL}/api/subjects`, modalForm, config);
                     toast.success('Subject created');
                 }
             }
@@ -318,11 +319,11 @@ const AcademicStructure = () => {
         try {
             const token = localStorage.getItem('token');
             const config = { headers: { Authorization: `Bearer ${token}` } };
-            if (type === 'program') await axios.delete(`http://localhost:5001/api/academic-master/programs/${id}`, config);
-            if (type === 'course') await axios.delete(`http://localhost:5001/api/academic-master/courses/${id}`, config);
-            if (type === 'dept') await axios.delete(`http://localhost:5001/api/academic-master/departments/${id}`, config);
-            if (type === 'spec') await axios.delete(`http://localhost:5001/api/academic-master/specializations/${id}`, config);
-            if (type === 'subject') await axios.delete(`http://localhost:5001/api/subjects/${id}`, config);
+            if (type === 'program') await axios.delete(`${API_BASE_URL}/api/academic-master/programs/${id}`, config);
+            if (type === 'course') await axios.delete(`${API_BASE_URL}/api/academic-master/courses/${id}`, config);
+            if (type === 'dept') await axios.delete(`${API_BASE_URL}/api/academic-master/departments/${id}`, config);
+            if (type === 'spec') await axios.delete(`${API_BASE_URL}/api/academic-master/specializations/${id}`, config);
+            if (type === 'subject') await axios.delete(`${API_BASE_URL}/api/subjects/${id}`, config);
             toast.success('Record deleted successfully');
             fetchAllMasterData();
         } catch (error) {
@@ -335,7 +336,7 @@ const AcademicStructure = () => {
         if (!window.confirm('Run database curriculum synchronization from legacy files?')) return;
         try {
             const token = localStorage.getItem('token');
-            const res = await axios.post('http://localhost:5001/api/academic-master/import-legacy', {}, {
+            const res = await axios.post(`${API_BASE_URL}/api/academic-master/import-legacy`, {}, {
                 headers: { Authorization: `Bearer ${token}` }
             });
             toast.success(`Migration completed! Created ${res.data.totalCurriculumsCreated} curriculums.`);

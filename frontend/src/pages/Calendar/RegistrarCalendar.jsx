@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import API_BASE_URL from '../../config/api.js';
 import axios from 'axios';
 import { toast } from 'react-toastify';
 import {
@@ -9,7 +10,7 @@ import {
 } from 'react-icons/fa';
 import useAuth from '../../hooks/useAuth';
 
-const API = 'http://localhost:5001/api/calendar';
+const API = `${API_BASE_URL}/api/calendar`;
 
 const getAuthHeaders = () => {
     const token = localStorage.getItem('token');

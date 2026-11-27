@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import API_BASE_URL from '../../config/api.js';
 import axios from 'axios';
 import { toast } from 'react-toastify';
 import {
@@ -10,7 +11,7 @@ import CreateEventModal from '../../components/Calendar/CreateEventModal';
 import EventDetailsModal from '../../components/Calendar/EventDetailsModal';
 import { getCategoryStyle } from '../../components/Calendar/calendarConstants';
 
-const API = 'http://localhost:5001/api/calendar';
+const API = `${API_BASE_URL}/api/calendar`;
 
 const DEPT_EVENT_TYPES = [
     'Workshop', 'Seminar', 'Industrial Visit', 'Guest Lecture', 'Coding Competition',

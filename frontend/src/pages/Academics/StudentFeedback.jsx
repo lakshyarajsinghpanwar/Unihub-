@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import API_BASE_URL from '../../config/api.js';
 import axios from 'axios';
 import { 
     FaCommentDots, FaStar, FaRegClock, FaCheckCircle, 
@@ -39,7 +40,7 @@ const StudentFeedback = () => {
 
     const fetchEligibleSubjects = async () => {
         try {
-            const res = await axios.get('http://localhost:5001/api/feedback/eligible');
+            const res = await axios.get(`${API_BASE_URL}/api/feedback/eligible`);
             setSubjects(res.data);
             setLoading(false);
         } catch (error) {
@@ -76,7 +77,7 @@ const StudentFeedback = () => {
         if (!selectedSubject) return;
         setSubmitting(true);
         try {
-            await axios.post('http://localhost:5001/api/feedback/submit', {
+            await axios.post(`${API_BASE_URL}/api/feedback/submit`, {
                 facultyId: selectedSubject.facultyId,
                 subject: selectedSubject.subject,
                 ratings,

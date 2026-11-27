@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo } from 'react';
+import API_BASE_URL from '../../config/api.js';
 import { Link } from 'react-router-dom';
 import axios from 'axios';
 import {
@@ -15,7 +16,7 @@ import DashboardModuleGrid from '../../components/Dashboard/DashboardModuleGrid'
 import useNotifications from '../../hooks/useNotifications';
 import NotificationPanel from '../../components/Common/NotificationPanel';
 
-const API = import.meta.env.VITE_API_URL || 'http://localhost:5001/api';
+const API = import.meta.env.VITE_API_URL || `${API_BASE_URL}/api`;
 
 const AdminDashboard = () => {
     const { user } = useAuth();

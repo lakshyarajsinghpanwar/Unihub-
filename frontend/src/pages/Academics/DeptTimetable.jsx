@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
+import API_BASE_URL from '../../config/api.js';
 import { FaCalendarAlt, FaFlask, FaSave, FaUpload, FaCheckCircle, FaEdit, FaSync, FaDoorOpen, FaBuilding } from 'react-icons/fa';
 import axios from 'axios';
 import { toast } from 'react-toastify';
@@ -85,7 +86,7 @@ const DeptTimetable = () => {
     // Load divisions for the dept/semester
     useEffect(() => {
         if (!config.department || !config.semester || !config.program || !config.course) return;
-        axios.get('http://localhost:5001/api/timetable/divisions', {
+        axios.get(`${API_BASE_URL}/api/timetable/divisions`, {
             params: { 
                 department: config.department, 
                 semester: config.semester,
@@ -99,7 +100,7 @@ const DeptTimetable = () => {
     // Load subjects for the dept
     useEffect(() => {
         if (!config.department || !config.program || !config.course) return;
-        axios.get('http://localhost:5001/api/subjects', { // Changed from /api/timetable/subjects to /api/subjects for consistency
+        axios.get(`${API_BASE_URL}/api/subjects`, { // Changed from /api/timetable/subjects to /api/subjects for consistency
             params: { 
                 department: config.department,
                 program: config.program,
@@ -116,7 +117,7 @@ const DeptTimetable = () => {
         }
         setLoading(true);
         try {
-            const res = await axios.get('http://localhost:5001/api/timetable', {
+            const res = await axios.get(`${API_BASE_URL}/api/timetable`, {
                 params: { 
                     department: config.department, 
                     semester: config.semester, 
@@ -150,7 +151,7 @@ const DeptTimetable = () => {
             return;
         }
         try {
-            const res = await axios.get('http://localhost:5001/api/timetable/faculty', {
+            const res = await axios.get(`${API_BASE_URL}/api/timetable/faculty`, {
                 params: { subject, department: config.department, semester: config.semester },
                 ...authHeader
             });
@@ -200,7 +201,7 @@ const DeptTimetable = () => {
     const handleSaveDraft = async () => {
         setSaving(true);
         try {
-            await axios.post('http://localhost:5001/api/timetable', {
+            await axios.post(`${API_BASE_URL}/api/timetable`, {
                 program: config.program,
                 course: config.course,
                 department: config.department,
@@ -225,14 +226,14 @@ const DeptTimetable = () => {
     const handlePublish = async () => {
         setPublishing(true);
         try {
-            await axios.post('http://localhost:5001/api/timetable', {
+            await axios.post(`${API_BASE_URL}/api/timetable`, {
                 department: config.department,
                 semester: parseInt(config.semester),
                 division: config.division,
                 slotPattern: config.slotPattern,
                 schedule
             }, authHeader);
-            await axios.patch('http://localhost:5001/api/timetable/publish', {
+            await axios.patch(`${API_BASE_URL}/api/timetable/publish`, {
                 program: config.program,
                 course: config.course,
                 department: config.department,

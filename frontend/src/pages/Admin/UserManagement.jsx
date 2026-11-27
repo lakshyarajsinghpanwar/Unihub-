@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import API_BASE_URL from '../../config/api.js';
 import axios from 'axios';
 import { toast, ToastContainer } from 'react-toastify';
 import 'react-toastify/dist/ReactToastify.css';
@@ -17,7 +18,7 @@ import AdminModal from '../../components/Admin/AdminModal';
 import UserProfileModal from '../../components/Admin/UserProfileModal';
 import UserEditModal from '../../components/Admin/UserEditModal';
 
-const API = 'http://localhost:5001/api';
+const API = `${API_BASE_URL}/api`;
 
 // Authoritative values from the backend User model — do not add positions that
 // do not exist in the database.
@@ -139,8 +140,8 @@ const UserManagement = () => {
             try {
                 const token = localStorage.getItem('token');
                 const [deptRes, hostelRes] = await Promise.allSettled([
-                    axios.get('http://localhost:5001/api/academic-master/departments?all=true', { headers: { Authorization: `Bearer ${token}` } }),
-                    axios.get('http://localhost:5001/api/hostel-admin/availability', { headers: { Authorization: `Bearer ${token}` } })
+                    axios.get(`${API_BASE_URL}/api/academic-master/departments?all=true`, { headers: { Authorization: `Bearer ${token}` } }),
+                    axios.get(`${API_BASE_URL}/api/hostel-admin/availability`, { headers: { Authorization: `Bearer ${token}` } })
                 ]);
                 if (deptRes.status === 'fulfilled') setDepartmentsList(deptRes.value.data || []);
                 if (hostelRes.status === 'fulfilled') setHostelTree(hostelRes.value.data || []);

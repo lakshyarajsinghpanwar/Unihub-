@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
+import API_BASE_URL from '../../config/api.js';
 import axios from 'axios';
 import { toast } from 'react-toastify';
 import {
@@ -7,7 +8,7 @@ import {
 } from 'react-icons/fa';
 import useAuth from '../../hooks/useAuth';
 
-const API = 'http://localhost:5001';
+const API = `${API_BASE_URL}`;
 
 const STATUS_META = {
     submitted: { label: 'Pending / Submitted', cls: 'bg-yellow-100 text-yellow-700', icon: <FaHourglassHalf /> },

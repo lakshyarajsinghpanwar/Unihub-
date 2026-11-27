@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
+import API_BASE_URL from '../../config/api.js';
 import axios from 'axios';
 import { toast } from 'react-toastify';
 import {
@@ -13,7 +14,7 @@ import AdminMetricCard from '../../components/Admin/AdminMetricCard';
 import AdminStatusBadge from '../../components/Admin/AdminStatusBadge';
 import AdminModal from '../../components/Admin/AdminModal';
 
-const API = 'http://localhost:5001';
+const API = `${API_BASE_URL}`;
 
 const HostelAllocation = () => {
     const [auth, setAuth] = useState(true);

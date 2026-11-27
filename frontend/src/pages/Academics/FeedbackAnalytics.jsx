@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import API_BASE_URL from '../../config/api.js';
 import axios from 'axios';
 import {
     FaChartBar, FaUserTie, FaSearch, FaStar, FaBuilding, FaTimes,
@@ -6,7 +7,7 @@ import {
 } from 'react-icons/fa';
 import { toast } from 'react-toastify';
 
-const API = 'http://localhost:5001/api/feedback';
+const API = `${API_BASE_URL}/api/feedback`;
 
 const RatingBar = ({ label, val }) => {
     const score = parseFloat(val) || 0;

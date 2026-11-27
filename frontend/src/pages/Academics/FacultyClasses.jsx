@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
+import API_BASE_URL from '../../config/api.js';
 import axios from 'axios';
 import { toast } from 'react-toastify';
 import {
@@ -244,7 +245,7 @@ const ResourceForm = ({
 // ─── SUBCOMPONENT: MaterialActions ──────────────────────────────────────────
 const MaterialActions = ({ note, user, startEditing, handleDelete }) => {
     const isTeachingAssistant = (user?.facultyPosition || user?.staffPosition) === 'Teaching Assistant';
-    const fileUrl = note.fileUrl.startsWith('http') ? note.fileUrl : `http://localhost:5001${note.fileUrl}`;
+    const fileUrl = note.fileUrl.startsWith('http') ? note.fileUrl : `${API_BASE_URL}${note.fileUrl}`;
 
     return (
         <div className="flex items-center justify-end gap-1.5">
@@ -465,7 +466,7 @@ const FacultyClasses = () => {
 
     const fetchMyMaterials = async () => {
         try {
-            const res = await axios.get('http://localhost:5001/api/academic/notes?mine=true');
+            const res = await axios.get(`${API_BASE_URL}/api/academic/notes?mine=true`);
             setMyMaterials(res.data || []);
         } catch (error) {
             console.error('Failed to fetch materials:', error);
@@ -514,7 +515,7 @@ const FacultyClasses = () => {
         formData.append('file', file);
 
         try {
-            await axios.post('http://localhost:5001/api/academic/notes', formData, {
+            await axios.post(`${API_BASE_URL}/api/academic/notes`, formData, {
                 headers: { 'Content-Type': 'multipart/form-data' },
                 onUploadProgress: (progressEvent) => {
                     const progress = Math.round((progressEvent.loaded * 100) / progressEvent.total);
@@ -537,7 +538,7 @@ const FacultyClasses = () => {
     const handleUpdate = async () => {
         setLoading(true);
         try {
-            await axios.put(`http://localhost:5001/api/academic/notes/${editingNote._id}`, noteData);
+            await axios.put(`${API_BASE_URL}/api/academic/notes/${editingNote._id}`, noteData);
             toast.success('Material updated successfully');
             setEditingNote(null);
             setNoteData({ title: '', description: '', subject: '', department: user?.department || '' });
@@ -552,7 +553,7 @@ const FacultyClasses = () => {
     const handleDelete = async (id) => {
         if (!window.confirm('Are you sure you want to delete this material?')) return;
         try {
-            await axios.delete(`http://localhost:5001/api/academic/notes/${id}`);
+            await axios.delete(`${API_BASE_URL}/api/academic/notes/${id}`);
             toast.success('Material deleted successfully');
             fetchMyMaterials();
         } catch (error) {

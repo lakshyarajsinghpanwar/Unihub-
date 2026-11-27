@@ -1,4 +1,5 @@
 import { createContext, useState, useEffect, useCallback } from 'react';
+import API_BASE_URL from '../config/api.js';
 import { useNavigate } from 'react-router-dom';
 import { jwtDecode } from 'jwt-decode';
 import axios from 'axios';
@@ -25,7 +26,7 @@ export const AuthProvider = ({ children }) => {
 
     const fetchUser = useCallback(async () => {
         try {
-            const res = await axios.get('http://localhost:5001/api/auth/me');
+            const res = await axios.get(`${API_BASE_URL}/api/auth/me`);
             setUser(res.data);
         } catch {
             logout();
@@ -82,7 +83,7 @@ export const AuthProvider = ({ children }) => {
 
     const login = async (email, password, role) => {
         try {
-            const res = await axios.post('http://localhost:5001/api/auth/login', { email, password, role });
+            const res = await axios.post(`${API_BASE_URL}/api/auth/login`, { email, password, role });
             const { token, sessionTimeoutMinutes, ...userData } = res.data;
 
             localStorage.setItem('token', token);

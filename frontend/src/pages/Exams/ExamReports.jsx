@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState, useCallback } from 'react';
+import API_BASE_URL from '../../config/api.js';
 import axios from 'axios';
 import { toast } from 'react-toastify';
 import {
@@ -49,7 +50,7 @@ const ExamReports = () => {
             const [deptRes, divRes, yrRes] = await Promise.all([
                 axios.get(`${EXAMS_API}/dropdowns/departments`, config),
                 axios.get(`${EXAMS_API}/dropdowns/divisions`, config),
-                axios.get('http://localhost:5001/api/calendar/years', config),
+                axios.get(`${API_BASE_URL}/api/calendar/years`, config),
             ]);
             setDepartments(deptRes.data || []);
             setDivisions(divRes.data || []);

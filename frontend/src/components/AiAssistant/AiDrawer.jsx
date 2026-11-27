@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
+import API_BASE_URL from '../../config/api.js';
 import { createPortal } from 'react-dom';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { 
@@ -432,7 +433,7 @@ const AiDrawer = ({ isOpen, onClose }) => {
                 userLocation = await getDeviceCoordinates();
             }
 
-            const res = await axios.post('http://localhost:5001/api/ai/chat', {
+            const res = await axios.post(`${API_BASE_URL}/api/ai/chat`, {
                 message: query,
                 pendingAction: pendingAction,
                 userLocation: userLocation,

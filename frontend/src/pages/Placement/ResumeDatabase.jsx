@@ -1,4 +1,5 @@
 import { useEffect, useState, useCallback, useMemo } from 'react';
+import API_BASE_URL from '../../config/api.js';
 import { toast } from 'react-toastify';
 import axios from 'axios';
 import {
@@ -194,7 +195,7 @@ const ResumeDatabase = () => {
                                                 </button>
                                                 {r.fileUrl && (
                                                     <a
-                                                        href={`http://localhost:5001${r.fileUrl}`}
+                                                        href={`${API_BASE_URL}${r.fileUrl}`}
                                                         target="_blank"
                                                         rel="noreferrer"
                                                         title="Download resume file"
@@ -278,7 +279,7 @@ const ResumeDatabase = () => {
                             {viewModal.fileUrl && (
                                 <div className="pt-2 flex justify-start">
                                     <a
-                                        href={`http://localhost:5001${viewModal.fileUrl}`}
+                                        href={`${API_BASE_URL}${viewModal.fileUrl}`}
                                         target="_blank"
                                         rel="noreferrer"
                                         className="inline-flex items-center gap-2 px-3 py-1.5 text-xs font-semibold text-blue-700 bg-blue-50 border border-blue-200 rounded-lg hover:bg-blue-100 transition-colors"

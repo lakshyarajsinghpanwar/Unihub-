@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
+import API_BASE_URL from '../../config/api.js';
 import {
     FaBullhorn, FaPlus, FaSearch, FaEye, FaTrash, FaTimes,
     FaSpinner, FaExclamationCircle, FaCheckCircle, FaInfoCircle,
@@ -8,7 +9,7 @@ import axios from 'axios';
 import { toast } from 'react-toastify';
 import useAuth from '../../hooks/useAuth';
 
-const API_BASE = 'http://localhost:5001/api/notifications';
+const API_BASE = `${API_BASE_URL}/api/notifications`;
 
 // ─── Helper: format date compactly ───────────────────────────────────────────
 const formatDate = (dateStr) => {

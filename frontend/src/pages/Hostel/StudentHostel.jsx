@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import API_BASE_URL from '../../config/api.js';
 import axios from 'axios';
 import { toast } from 'react-toastify';
 import {
@@ -6,7 +7,7 @@ import {
     FaPaperPlane, FaTrashAlt, FaClock, FaUserCheck, FaPhoneAlt, FaMapMarkerAlt, FaInfoCircle
 } from 'react-icons/fa';
 
-const API = 'http://localhost:5001/api/student/hostel';
+const API = `${API_BASE_URL}/api/student/hostel`;
 
 const statusColor = {
     'Pending': 'bg-amber-50 text-amber-700 border-amber-200',

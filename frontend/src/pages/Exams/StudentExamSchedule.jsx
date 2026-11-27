@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo } from 'react';
+import API_BASE_URL from '../../config/api.js';
 import axios from 'axios';
 import { toast } from 'react-toastify';
 import {
@@ -7,7 +8,7 @@ import {
     FaTimes, FaEye, FaSpinner, FaFilter, FaGraduationCap, FaStar, FaHourglassHalf
 } from 'react-icons/fa';
 
-const API = 'http://localhost:5001/api/exams';
+const API = `${API_BASE_URL}/api/exams`;
 
 const typeColors = {
     'Mid Semester': 'bg-blue-50 text-blue-700 border-blue-100',

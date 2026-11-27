@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
+import API_BASE_URL from '../../config/api.js';
 import axios from 'axios';
 import { toast } from 'react-toastify';
 import {
@@ -6,7 +7,7 @@ import {
     FaClipboardCheck, FaBook, FaFileCsv, FaEye, FaHourglassHalf
 } from 'react-icons/fa';
 
-const API = 'http://localhost:5001';
+const API = `${API_BASE_URL}`;
 
 const STATUS_META = {
     submitted: { label: 'Pending', cls: 'bg-amber-50 text-amber-700 border-amber-200' },

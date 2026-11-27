@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
+import API_BASE_URL from '../../config/api.js';
 
-export const PLACEMENT_API = 'http://localhost:5001/api/placement';
+export const PLACEMENT_API = `${API_BASE_URL}/api/placement`;
 
 export const POSTING_STATUSES = ['Open', 'Closed', 'Completed', 'Cancelled'];
 export const APPLICATION_STATUSES = ['Applied', 'Shortlisted', 'Rejected', 'Selected', 'Withdrawn'];

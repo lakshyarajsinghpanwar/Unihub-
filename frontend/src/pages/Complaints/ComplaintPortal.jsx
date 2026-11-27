@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import API_BASE_URL from '../../config/api.js';
 import axios from 'axios';
 import { toast } from 'react-toastify';
 import { 
@@ -9,7 +10,7 @@ import {
 } from 'react-icons/fa';
 import useAuth from '../../hooks/useAuth';
 
-const API = "http://localhost:5001/api/complaints";
+const API = `${API_BASE_URL}/api/complaints`;
 
 const ComplaintPortal = () => {
     const { user } = useAuth();
@@ -92,7 +93,7 @@ const ComplaintPortal = () => {
         try {
             const token = localStorage.getItem('token');
             const res = await axios.post(
-                'http://localhost:5001/api/ai/classify-complaint',
+                `${API_BASE_URL}/api/ai/classify-complaint`,
                 {
                     subject: formData.subject,
                     description: formData.description,
@@ -660,7 +661,7 @@ const ComplaintPortal = () => {
 
                         {selectedComplaint.attachmentUrl && (
                             <a 
-                                href={`http://localhost:5001${selectedComplaint.attachmentUrl}`}
+                                href={`${API_BASE_URL}${selectedComplaint.attachmentUrl}`}
                                 target="_blank"
                                 rel="noopener noreferrer"
                                 className="flex items-center justify-between p-3 bg-blue-50/50 border border-blue-200 rounded-xl text-xs hover:bg-blue-50 transition"

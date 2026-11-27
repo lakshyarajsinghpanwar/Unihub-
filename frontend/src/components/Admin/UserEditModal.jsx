@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import API_BASE_URL from '../../config/api.js';
 import axios from 'axios';
 import { toast } from 'react-toastify';
 import { FaEdit, FaSave } from 'react-icons/fa';
@@ -11,7 +12,7 @@ import FacultyFields from './UserForm/FacultyFields';
 import StaffFields from './UserForm/StaffFields';
 import AdminFields from './UserForm/AdminFields';
 
-const API = 'http://localhost:5001/api';
+const API = `${API_BASE_URL}/api`;
 
 const UserEditModal = ({
     user,

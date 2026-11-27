@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import API_BASE_URL from '../../config/api.js';
 import axios from 'axios';
 import { toast, ToastContainer } from 'react-toastify';
 import 'react-toastify/dist/ReactToastify.css';
@@ -176,10 +177,10 @@ const UserRegistration = () => {
             try {
                 const token = localStorage.getItem('token');
                 const [deptRes, hostelRes] = await Promise.allSettled([
-                    axios.get('http://localhost:5001/api/academic-master/departments?all=true', {
+                    axios.get(`${API_BASE_URL}/api/academic-master/departments?all=true`, {
                         headers: { Authorization: `Bearer ${token}` }
                     }),
-                    axios.get('http://localhost:5001/api/hostel-admin/availability', {
+                    axios.get(`${API_BASE_URL}/api/hostel-admin/availability`, {
                         headers: { Authorization: `Bearer ${token}` }
                     })
                 ]);
@@ -386,7 +387,7 @@ const UserRegistration = () => {
             const dataToSend = assemblePayload();
             const token = localStorage.getItem('token');
 
-            await axios.post('http://localhost:5001/api/auth/register', dataToSend, {
+            await axios.post(`${API_BASE_URL}/api/auth/register`, dataToSend, {
                 headers: { Authorization: `Bearer ${token}` }
             });
 

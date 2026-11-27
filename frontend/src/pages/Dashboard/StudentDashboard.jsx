@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo } from 'react';
+import API_BASE_URL from '../../config/api.js';
 import { Link } from 'react-router-dom';
 import { 
     FaBookOpen, FaCalendarAlt, FaArrowRight, FaExternalLinkAlt, FaChevronRight
@@ -48,15 +49,15 @@ const StudentDashboard = () => {
         const loadDashboardData = async () => {
             try {
                 // Fetch academic notes
-                const notesRes = await axios.get('http://localhost:5001/api/academic/notes').catch(() => ({ data: [] }));
+                const notesRes = await axios.get(`${API_BASE_URL}/api/academic/notes`).catch(() => ({ data: [] }));
                 setRecentNotes((notesRes.data || []).slice(0, 4));
 
                 // Fetch personalized real academic data in parallel
                 const [ttRes, attRes, feesRes, examsRes] = await Promise.all([
-                    axios.get('http://localhost:5001/api/timetable/student-view', authHeaders).catch(() => ({ data: null })),
-                    axios.get('http://localhost:5001/api/academic/student/attendance', authHeaders).catch(() => ({ data: [] })),
-                    axios.get('http://localhost:5001/api/finance/me', authHeaders).catch(() => ({ data: [] })),
-                    axios.get('http://localhost:5001/api/exams/student', authHeaders).catch(() => ({ data: [] }))
+                    axios.get(`${API_BASE_URL}/api/timetable/student-view`, authHeaders).catch(() => ({ data: null })),
+                    axios.get(`${API_BASE_URL}/api/academic/student/attendance`, authHeaders).catch(() => ({ data: [] })),
+                    axios.get(`${API_BASE_URL}/api/finance/me`, authHeaders).catch(() => ({ data: [] })),
+                    axios.get(`${API_BASE_URL}/api/exams/student`, authHeaders).catch(() => ({ data: [] }))
                 ]);
 
                 if (ttRes.data) setTimetable(ttRes.data);

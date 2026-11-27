@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import API_BASE_URL from '../../config/api.js';
 import { Link } from 'react-router-dom';
 import {
     FaChalkboardTeacher, FaUserCheck, FaBullhorn, FaBell, FaFileAlt,
@@ -12,7 +13,7 @@ import NotificationPanel from '../../components/Common/NotificationPanel';
 import DashboardModuleGrid from '../../components/Dashboard/DashboardModuleGrid';
 import { getAuthorizedNavigation } from '../../utils/moduleRegistry';
 
-const API_BASE = 'http://localhost:5001/api';
+const API_BASE = `${API_BASE_URL}/api`;
 
 const POSITION_COLORS = {
     'HOD': 'bg-purple-50 text-purple-700 border-purple-200',

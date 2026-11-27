@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import API_BASE_URL from '../../config/api.js';
 import axios from 'axios';
 import { toast, ToastContainer } from 'react-toastify';
 import 'react-toastify/dist/ReactToastify.css';
@@ -26,7 +27,7 @@ const StudentDocumentVerification = () => {
     const fetchDocuments = async () => {
         try {
             setLoading(true);
-            const res = await axios.get('http://localhost:5001/api/documents/my-documents', {
+            const res = await axios.get(`${API_BASE_URL}/api/documents/my-documents`, {
                 headers: { Authorization: `Bearer ${token}` }
             });
             setChecklistData(res.data);
@@ -58,7 +59,7 @@ const StudentDocumentVerification = () => {
             if (uploadingDoc.requirement) formData.append('requirementId', uploadingDoc.requirement);
             if (uploadDescription) formData.append('description', uploadDescription);
 
-            await axios.post('http://localhost:5001/api/documents/upload', formData, {
+            await axios.post(`${API_BASE_URL}/api/documents/upload`, formData, {
                 headers: {
                     Authorization: `Bearer ${token}`,
                     'Content-Type': 'multipart/form-data'
@@ -398,7 +399,7 @@ const StudentDocumentVerification = () => {
                                 <div className="flex flex-wrap items-center gap-2 pt-2 md:pt-0 shrink-0">
                                     {doc.fileUrl && (
                                         <a
-                                            href={`http://localhost:5001${doc.fileUrl}`}
+                                            href={`${API_BASE_URL}${doc.fileUrl}`}
                                             target="_blank"
                                             rel="noopener noreferrer"
                                             className="px-3 py-1.5 bg-gray-50 hover:bg-gray-100 text-gray-700 text-xs font-bold rounded-xl border border-gray-200 flex items-center gap-1.5 transition"

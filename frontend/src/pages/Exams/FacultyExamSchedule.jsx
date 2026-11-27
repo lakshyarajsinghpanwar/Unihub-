@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo } from 'react';
+import API_BASE_URL from '../../config/api.js';
 import axios from 'axios';
 import { toast } from 'react-toastify';
 import {
@@ -8,9 +9,9 @@ import {
 } from 'react-icons/fa';
 import useAuth from '../../hooks/useAuth';
 
-const API = 'http://localhost:5001/api/exams';
-const CAL_API = 'http://localhost:5001/api/calendar';
-const SUB_API = 'http://localhost:5001/api/subjects';
+const API = `${API_BASE_URL}/api/exams`;
+const CAL_API = `${API_BASE_URL}/api/calendar`;
+const SUB_API = `${API_BASE_URL}/api/subjects`;
 
 const typeColors = {
     'Mid Semester': 'bg-blue-50 text-blue-700 border-blue-200',

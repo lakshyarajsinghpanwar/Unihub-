@@ -1,4 +1,5 @@
 import { useEffect, useState, useCallback, useMemo } from 'react';
+import API_BASE_URL from '../../config/api.js';
 import { toast } from 'react-toastify';
 import axios from 'axios';
 import {
@@ -20,7 +21,7 @@ const AUDIENCE_OPTIONS = [
     { key: 'staff-route', label: 'Staff on Specific Route' }
 ];
 
-const HEADERS_API = 'http://localhost:5001/api';
+const HEADERS_API = `${API_BASE_URL}/api`;
 
 const BusNews = () => {
     const { user } = useAuth();

@@ -1,10 +1,11 @@
 import { useState, useEffect } from 'react';
+import API_BASE_URL from '../../config/api.js';
 import { Link } from 'react-router-dom';
 import axios from 'axios';
 import { toast } from 'react-toastify';
 import { FaClock, FaPlus, FaCalendarAlt, FaTimesCircle } from 'react-icons/fa';
 
-const API = 'http://localhost:5001';
+const API = `${API_BASE_URL}`;
 
 const STATUS_STYLES = {
     Pending: 'bg-amber-50 text-amber-700 border-amber-200',

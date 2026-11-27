@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
+import API_BASE_URL from '../../config/api.js';
 import axios from 'axios';
 import { toast } from 'react-toastify';
 import {
@@ -7,7 +8,7 @@ import {
     FaUserTag, FaClipboardCheck, FaFileAlt, FaUndo, FaSpinner
 } from 'react-icons/fa';
 
-const API = 'http://localhost:5001';
+const API = `${API_BASE_URL}`;
 
 const REPORT_TYPES = [
     { key: 'enrollment', label: 'Student Enrollment Report', icon: <FaUserGraduate /> },

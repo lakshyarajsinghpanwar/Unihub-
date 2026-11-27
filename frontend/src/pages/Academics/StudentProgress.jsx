@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo } from 'react';
+import API_BASE_URL from '../../config/api.js';
 import axios from 'axios';
 import { toast } from 'react-toastify';
 import {
@@ -8,7 +9,7 @@ import {
     FaUser, FaClock, FaStar, FaTrophy, FaExclamationTriangle, FaPercentage
 } from 'react-icons/fa';
 
-const API = 'http://localhost:5001/api/academic';
+const API = `${API_BASE_URL}/api/academic`;
 
 const statusConfig = {
     'Excellent':         { bg: 'bg-emerald-50',   text: 'text-emerald-700',  dot: 'bg-emerald-500',  border: 'border-emerald-200' },

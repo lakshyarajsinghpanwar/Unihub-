@@ -1,6 +1,7 @@
 import React from 'react';
+import API_BASE_URL from '../../config/api.js';
 
-export const FINANCE_API = 'http://localhost:5001/api/finance';
+export const FINANCE_API = `${API_BASE_URL}/api/finance`;
 
 // Full dropdown contract returned by GET /finance/options. Every page initializes
 // its filter state to this exact shape so no key is ever undefined at render time.

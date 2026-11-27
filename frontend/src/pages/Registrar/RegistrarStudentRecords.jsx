@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
+import API_BASE_URL from '../../config/api.js';
 import axios from 'axios';
 import { toast } from 'react-toastify';
 import {
@@ -6,7 +7,7 @@ import {
     FaTimes, FaEdit, FaCheck, FaExclamationTriangle, FaEye
 } from 'react-icons/fa';
 
-const API = 'http://localhost:5001';
+const API = `${API_BASE_URL}`;
 
 const STATUS_OPTIONS = ['Active', 'Inactive', 'Graduated', 'Suspended', 'Withdrawn'];
 const STATUS_COLORS = {

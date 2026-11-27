@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo } from 'react';
+import API_BASE_URL from '../../config/api.js';
 import axios from 'axios';
 import {
     FaCommentDots, FaStar, FaUsers, FaBook, FaCalendarAlt,
@@ -6,7 +7,7 @@ import {
 } from 'react-icons/fa';
 import { toast } from 'react-toastify';
 
-const API_BASE = 'http://localhost:5001/api/feedback';
+const API_BASE = `${API_BASE_URL}/api/feedback`;
 
 const METRIC_DEFINITIONS = [
     { key: 'clarity', label: 'Concept Clarity', desc: 'Subject explanation & transparency' },

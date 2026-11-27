@@ -1,4 +1,5 @@
 import { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
+import API_BASE_URL from '../config/api.js';
 import axios from 'axios';
 import { toast } from 'react-toastify';
 import useAuth from '../hooks/useAuth';
@@ -6,7 +7,7 @@ import { useSocket } from './SocketContext';
 
 const NotificationContext = createContext(null);
 
-const API = 'http://localhost:5001/api/notifications';
+const API = `${API_BASE_URL}/api/notifications`;
 
 export const NotificationProvider = ({ children }) => {
     const { user } = useAuth();

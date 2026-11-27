@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import API_BASE_URL from '../../config/api.js';
 import axios from 'axios';
 import { toast } from 'react-toastify';
 import { FaSpinner } from 'react-icons/fa';
@@ -13,8 +14,8 @@ import CalendarInsights from '../../components/Calendar/CalendarInsights';
 import EventDetailsModal from '../../components/Calendar/EventDetailsModal';
 import CreateEventModal from '../../components/Calendar/CreateEventModal';
 
-const API = 'http://localhost:5001/api/calendar';
-const ASSIGN_API = 'http://localhost:5001/api/assignments';
+const API = `${API_BASE_URL}/api/calendar`;
+const ASSIGN_API = `${API_BASE_URL}/api/assignments`;
 
 const FACULTY_EVENT_TYPES = [
     'Assignment Deadline', 'Internal Test', 'Quiz', 'Practical Session', 'Viva Schedule',

@@ -1,7 +1,8 @@
 import React from 'react';
+import API_BASE_URL from '../../config/api.js';
 import { FaSyncAlt, FaExclamationTriangle, FaInfoCircle, FaCheckCircle, FaTimes } from 'react-icons/fa';
 
-export const IT_API = 'http://localhost:5001/api/it-admin';
+export const IT_API = `${API_BASE_URL}/api/it-admin`;
 
 export const useAuthConfig = () => {
     const token = localStorage.getItem('token');

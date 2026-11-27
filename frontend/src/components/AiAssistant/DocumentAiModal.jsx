@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import API_BASE_URL from '../../config/api.js';
 import axios from 'axios';
 import { 
     FaTimes, FaBook, FaMagic, FaFileAlt, FaSpinner, 
@@ -173,7 +174,7 @@ const DocumentAiModal = ({ isOpen, onClose, note }) => {
 
         try {
             const res = await axios.post(
-                `http://localhost:5001/api/ai/document/${note._id}/summarize`,
+                `${API_BASE_URL}/api/ai/document/${note._id}/summarize`,
                 { mode },
                 authHeaders
             );
@@ -207,7 +208,7 @@ const DocumentAiModal = ({ isOpen, onClose, note }) => {
 
         try {
             const res = await axios.post(
-                `http://localhost:5001/api/ai/document/${note._id}/ask`,
+                `${API_BASE_URL}/api/ai/document/${note._id}/ask`,
                 { question: q },
                 authHeaders
             );
